@@ -128,6 +128,7 @@ local function sync(player, p, awardName)
 	put(player, "Trail", p.col.trail or "")
 	put(player, "Ribbon", p.col.ribbon or "")
 	put(player, "Aura", p.col.aura or "")
+	put(player, "Bag", p.col.bag or "")
 	-- What a Gold Bundle would pay right now, for the Shop to show.
 	put(player, "GoldBundle", Store.goldCrate(p))
 	put(player, "StarterBought", p.store.starter == true)
@@ -621,6 +622,7 @@ local function action(player, key, option, value)
 		and key ~= "BuyPass"
 		and key ~= "BuyProduct"
 		and key ~= "VipChest"
+		and key ~= "Redeem"
 	then
 		return
 	end
@@ -738,6 +740,15 @@ local function action(player, key, option, value)
 			net.Feedback:FireClient(player, "close")
 		end
 		net.Feedback:FireClient(player, "hint", message)
+	elseif key == "Redeem" and type(option) == "string" then
+		times[actionKey] = now + 2
+		local given, why = require(script.Codes).redeem(p, option, os.time(), require(game:GetService("ReplicatedStorage").Shared.Earnings))
+		if given then
+			sync(player, p)
+			net.Feedback:FireClient(player, "milestone", "CODE REDEEMED", "You got " .. given, Color3.fromRGB(120, 230, 140))
+		else
+			net.Feedback:FireClient(player, "hint", why)
+		end
 	elseif key == "Title" then
 		if Profile.equipTitle(p, option) then
 			sync(player, p)
@@ -935,13 +946,38 @@ local function sendBack()
 	end
 	table.clear(returns)
 end
--- Miners who join mid-hour hear which theme the mine is in and what it favours.
+-- Miners who join mid-hour hear which theme the mine is in and what it favours, and about the weekend
+-- event (shared/Events) if it is on.
+local Events = require(game:GetService("ReplicatedStorage").Shared.Events)
+local function weekendLine()
+	return string.format("%s · %d× XP and %d× luck all weekend", Events.weekend.name, Events.weekend.xp, Events.weekend.luck)
+end
 Players.PlayerAdded:Connect(function(player)
 	task.delay(25, function()
 		if player.Parent == Players and world.theme then
 			net.Feedback:FireClient(player, "hint", world.theme.name .. " · " .. world.theme.perk)
 		end
 	end)
+	task.delay(32, function()
+		if player.Parent == Players and Events.weekendOn(workspace:GetServerTimeNow()) then
+			net.Feedback:FireClient(player, "milestone", string.upper(Events.weekend.name), weekendLine(), Color3.fromRGB(255, 200, 80))
+		end
+	end)
+end)
+task.spawn(function()
+	local wasOn = Events.weekendOn(workspace:GetServerTimeNow())
+	game:GetService("ReplicatedStorage"):SetAttribute("WeekendEvent", wasOn)
+	while true do
+		task.wait(30)
+		local on = Events.weekendOn(workspace:GetServerTimeNow())
+		if on ~= wasOn then
+			wasOn = on
+			game:GetService("ReplicatedStorage"):SetAttribute("WeekendEvent", on)
+			if on then
+				net.Feedback:FireAllClients("milestone", string.upper(Events.weekend.name) .. " STARTED", weekendLine(), Color3.fromRGB(255, 200, 80))
+			end
+		end
+	end
 end)
 local reopened = false
 task.spawn(function()

@@ -6,6 +6,7 @@
 --   trail   mining trail: colours the pickaxe's swing and sparks
 --   ribbon  player trail: a ribbon behind the miner as they walk
 --   aura    player aura: particles around the miner
+--   bag     bag skin: replaces the field pack on the miner's back (shared/BagLooks draws it)
 local rgb = Color3.fromRGB
 local C = {}
 
@@ -23,7 +24,7 @@ C.rarities = {
 C.rarityOrder = { "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Exclusive", "Limited" }
 
 -- What each kind is called on screen.
-C.kindNames = { trail = "Mining FX", ribbon = "Player FX", aura = "Player FX", item = "Item" }
+C.kindNames = { trail = "Mining FX", ribbon = "Player FX", aura = "Player FX", bag = "Bag skin", item = "Item" }
 
 -- Pets were removed. These stay empty so older saves still load (their pets are dropped).
 C.pets = {}
@@ -75,6 +76,18 @@ C.auras = {
 
 -- Items stack. Tonics last their duration; using another adds to it (up to four hours). Crates are
 -- opened from the inventory. Gold items pay minutes of the miner's own earnings when they arrive.
+-- Bag skins: looks only, no bonus. `color` tints the Inventory tile; `rebirth` unlocks it free at that
+-- rebirth count (Profile.rebirth). Original designs (no outside characters or brands).
+C.bags = {
+	{ id = "FishBucket", name = "Bucket o' Fish", rarity = "Rare", color = rgb(150, 190, 220) },
+	{ id = "GoldfishJar", name = "Goldfish Jar", rarity = "Rare", color = rgb(255, 150, 60) },
+	{ id = "HotDog", name = "Hot Dog Pack", rarity = "Epic", color = rgb(222, 120, 70) },
+	{ id = "NinjaScroll", name = "Ninja Scroll", rarity = "Epic", color = rgb(238, 210, 160) },
+	{ id = "TreasureChest", name = "Treasure Chest", rarity = "Legendary", color = rgb(240, 190, 70) },
+	{ id = "ShrineBox", name = "Spirit Box", rarity = "Legendary", color = rgb(255, 120, 170) },
+	{ id = "StarfallSatchel", name = "Starfall Satchel", rarity = "Exclusive", color = rgb(190, 150, 255), rebirth = 1 },
+}
+
 C.items = {
 	{ id = "GoldTonic", name = "Gold Tonic", rarity = "Uncommon", kind = "boost", boost = "goldTonic", minutes = 10, detail = "+50% gold from sales for 10 min" },
 	{ id = "HasteTonic", name = "Haste Tonic", rarity = "Uncommon", kind = "boost", boost = "speedTonic", minutes = 10, detail = "+20% mining speed for 10 min" },
@@ -107,8 +120,9 @@ local function index(list)
 end
 C.petById = {}
 C.trailById, C.ribbonById, C.auraById, C.itemById = index(C.trails), index(C.ribbons), index(C.auras), index(C.items)
-C.lists = { trail = C.trails, ribbon = C.ribbons, aura = C.auras, item = C.items }
-local byKind = { trail = C.trailById, ribbon = C.ribbonById, aura = C.auraById, item = C.itemById }
+C.bagById = index(C.bags)
+C.lists = { trail = C.trails, ribbon = C.ribbons, aura = C.auras, bag = C.bags, item = C.items }
+local byKind = { trail = C.trailById, ribbon = C.ribbonById, aura = C.auraById, bag = C.bagById, item = C.itemById }
 
 -- The catalogue entry for a kind and id, or nil.
 function C.find(kind: string, id: string): any
@@ -117,9 +131,9 @@ function C.find(kind: string, id: string): any
 end
 
 -- Cosmetics are worn one per slot; the slot has the kind's name.
-C.cosmeticKinds = { "trail", "ribbon", "aura" }
+C.cosmeticKinds = { "trail", "ribbon", "aura", "bag" }
 function C.isCosmetic(kind: string): boolean
-	return kind == "trail" or kind == "ribbon" or kind == "aura"
+	return kind == "trail" or kind == "ribbon" or kind == "aura" or kind == "bag"
 end
 
 -- The two colours a cosmetic is drawn with.
