@@ -1669,6 +1669,33 @@ local function test()
 			assert(p:GetAttribute("Gold") == afterJob + double and p:GetAttribute("Capacity") == 2 and p:GetAttribute("Jobs") == 2)
 		end
 	end
+	local joinLogBy
+	-- The owner's join log (anyone, in Studio): /joins in chat opens it, with both miners and their @names.
+	do
+		-- The test server has no text channels, so there the panel is asked for the way Ctrl+Shift+J asks.
+		local channels = game:GetService("TextChatService"):WaitForChild("TextChannels", 3)
+		local channel = channels and channels:WaitForChild("RBXGeneral", 3)
+		if channel then
+			channel:SendAsync("/joins")
+		else
+			assert(p:GetAttribute("JoinLogViewer"), "the owner is marked as a join log viewer")
+			rep.EndlessMiningNet.JoinLog:FireServer("page")
+		end
+		joinLogBy = if channel then "/joins" else "its shortcut"
+		local log
+		waitFor(function()
+			log = p.PlayerGui:FindFirstChild("Join log")
+			return log and log.Enabled
+		end, 8, "/joins opens the join log")
+		local mine = log.Card.Players:FindFirstChild("Player " .. p.UserId)
+		assert(mine, "this miner is in the join log")
+		local named = false
+		for _, label in mine:GetChildren() do
+			if label:IsA("TextLabel") and string.find(label.Text, "@" .. p.Name, 1, true) then named = true end
+		end
+		assert(named and string.find(log.Card.Total.Text, "2 players have joined", 1, true), "the log names both miners: " .. log.Card.Total.Text)
+		log.Enabled = false
+	end
 	-- The podium statues are copies of miners: none may carry a miner's Fling prompt.
 	for _, item in workspace:GetDescendants() do
 		if item.Name == "Podium miner" then
@@ -1709,8 +1736,9 @@ local function test()
 		assert(stood and human.Health > 0, "a flung miner stands again: " .. table.concat(seen, " > "))
 	end
 	return string.format(
-		"40 blocks, %d gold sale, larger pack, physical ore index, settings, fling, entrance return (%.1fs)",
+		"40 blocks, %d gold sale, larger pack, physical ore index, settings, join log by %s, fling, entrance return (%.1fs)",
 		saleGold,
+		joinLogBy,
 		os.clock() - first
 	)
 end

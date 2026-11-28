@@ -913,6 +913,7 @@ Mining.start(world, net, sessions, sync, {
 })
 FriendsHere.start()
 require(script.Standings).start(site.court)
+require(script.JoinLog).start(net, { PIXELII_USER_ID })
 Players.PlayerAdded:Connect(join)
 Players.PlayerRemoving:Connect(leave)
 for _, player in Players:GetPlayers() do
