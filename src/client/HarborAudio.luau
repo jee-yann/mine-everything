@@ -441,4 +441,95 @@ function Audio.bind(button, cue)
 		end)
 	end
 end
+
+-- The game's celebration palette. Every reward, unlock and big moment used to play the same UI pop at
+-- a different pitch, so an upgrade, a level-up and a Starfall all sounded alike. Now they share one
+-- soft glass-bell synth (the film's "Star harmonics", like the ore finds) in their own shapes, plus a
+-- few recorded layers for the big ones. A separate pool of voices keeps cues from cutting off an ore
+-- find's run.
+local cueBells, nextCue = {}, 0
+for i = 1, 10 do
+	local s = sound("Cue bell " .. i, "rbxasset://sounds/volume_slider.ogg", 0, 1)
+	s.PlaybackRegionsEnabled, s.Looped = true, true
+	s.PlaybackRegion = NumberRange.new(BELL_FIRST, BELL_LAST)
+	s.LoopRegion = s.PlaybackRegion
+	local room = Instance.new("ReverbSoundEffect")
+	room.DecayTime, room.WetLevel, room.Parent = 1.8, -8, s
+	cueBells[i] = s
+end
+local function ring(hz, level, length)
+	nextCue = nextCue % #cueBells + 1
+	local s = cueBells[nextCue]
+	s:Stop()
+	s.PlaybackSpeed, s.Volume, s.TimePosition = hz / BELL_HZ, level, BELL_FIRST
+	s:Play()
+	local fade = TweenService:Create(s, TweenInfo.new(length, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), { Volume = 0 })
+	fade.Completed:Once(function(state)
+		if state == Enum.PlaybackState.Completed then s:Stop() end
+	end)
+	fade:Play()
+end
+-- Semitones above C5.
+local function note(semis)
+	return 523.25 * 2 ^ (semis / 12)
+end
+-- A recorded body for the biggest moments: the film's "Body of the break", kept short and low.
+local boom = sound("Cue boom", "rbxassetid://9043340902", 0.22, 0.9)
+boom.PlaybackRegionsEnabled, boom.PlaybackRegion = true, NumberRange.new(0, 1.6)
+equalize(boom, { 3, -6, -18 })
+local clink = sound("Cue clink", "rbxassetid://9116673915", 0.07, 1.9)
+clink.PlaybackRegionsEnabled, clink.PlaybackRegion = true, NumberRange.new(0, 0.18)
+equalize(clink, { -12, 0, 0 })
+local function layer(s, at, pitch)
+	task.delay(at, function()
+		s:Stop()
+		if pitch then s.PlaybackSpeed = pitch end
+		s.TimePosition = s.PlaybackRegion.Min
+		s:Play()
+	end)
+end
+-- Each cue: notes as { semitones, delay, level, ring }, plus optional recorded layers.
+local cuesByName = {
+	-- A small win (a job, a pack, a tonic): a rising fifth.
+	reward = { notes = { { 0, 0, 0.42, 0.4 }, { 7, 0.08, 0.38, 0.6 } } },
+	-- Upgrading gear: a metal clink and a rising fourth, fifth and octave.
+	upgrade = { notes = { { 0, 0.03, 0.4, 0.35 }, { 5, 0.1, 0.38, 0.35 }, { 7, 0.17, 0.4, 0.4 }, { 12, 0.24, 0.42, 0.8 } }, clink = true },
+	-- Selling: two bright notes over the coin run.
+	sale = { notes = { { 7, 0, 0.36, 0.3 }, { 12, 0.07, 0.4, 0.7 } } },
+	-- An unlock (skill, achievement): a major arpeggio.
+	unlock = { notes = { { 0, 0, 0.38, 0.4 }, { 4, 0.1, 0.38, 0.4 }, { 7, 0.2, 0.42, 0.9 } } },
+	-- A title, a level-up or a rebirth step: the arpeggio up to the octave, with sparkle.
+	title = { notes = { { 0, 0, 0.4, 0.4 }, { 4, 0.1, 0.4, 0.4 }, { 7, 0.2, 0.42, 0.45 }, { 12, 0.3, 0.46, 1.3 } }, sparkle = 0.32 },
+	-- A purchase: a full chord that blooms, sparkle and tinkle.
+	purchase = { notes = { { 0, 0, 0.36, 1.2 }, { 4, 0.02, 0.32, 1.2 }, { 7, 0.04, 0.32, 1.2 }, { 12, 0.16, 0.4, 1.6 } }, sparkle = 0.12, tinkle = 0.25 },
+	-- Lucky find and Server Luck: a quick shimmer up two octaves.
+	lucky = { notes = { { 0, 0, 0.32, 0.3 }, { 4, 0.05, 0.32, 0.3 }, { 7, 0.1, 0.34, 0.3 }, { 12, 0.15, 0.36, 0.3 }, { 16, 0.2, 0.36, 0.3 }, { 19, 0.25, 0.4, 0.8 } }, sparkle = 0.2 },
+	-- Starfall: a low boom, a long falling-star cascade, then it rings out.
+	starfall = { notes = { { 24, 0.15, 0.36, 0.5 }, { 19, 0.27, 0.36, 0.5 }, { 16, 0.39, 0.38, 0.5 }, { 12, 0.51, 0.4, 0.6 }, { 7, 0.63, 0.42, 0.7 }, { 4, 0.75, 0.42, 0.8 }, { 0, 0.87, 0.46, 1.8 }, { 12, 0.87, 0.3, 2.2 } },
+		boom = 0, sparkle = 0.5, tinkle = 0.9 },
+}
+function Audio.cue(name)
+	local cue = cuesByName[name]
+	if not cue then return end
+	for _, n in cue.notes do
+		task.delay(n[2], function() ring(note(n[1]), n[3], n[4]) end)
+	end
+	if cue.clink then layer(clink, 0, 1.9 * variation:NextNumber(0.97, 1.03)) end
+	if cue.boom then layer(boom, cue.boom, 0.9) end
+	if cue.sparkle then layer(sparkle, cue.sparkle) end
+	if cue.tinkle then layer(tinkle, cue.tinkle, 1.3) end
+end
+-- The old entry points now play cues. `pitch` (about 0.8 to 1.9) used to pick the pop's pitch: low
+-- ones become a small reward, high ones (1.75 and up, the big moments) a purchase bloom.
+function Audio.reward(pitch)
+	Audio.cue(if (pitch or 1) >= 1.75 then "purchase" else "reward")
+end
+function Audio.unlock(isTitle)
+	Audio.cue(if isTitle then "title" else "unlock")
+end
+-- One light bell tick (a crate's spin, a counter): `pitch` 1 is C5.
+function Audio.tick(pitch)
+	ring(523.25 * (pitch or 1), 0.22, 0.14)
+end
+
 return Audio

@@ -46,6 +46,7 @@ local hud = Hud.new(player, net, mobile)
 local minerFocus = require(script.MinerFocus).new()
 local Audio = require(script.HarborAudio)
 local fx = Effects.new()
+local Celebrate = require(script.Celebrate)
 require(script.PadAura).start(player, hud)
 local Swing = require(script.PickSwing)
 local held, rig
@@ -285,8 +286,9 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 	if kind == "hint" then hud.checkout:refused() end
 	if kind == "achievement" or kind == "titleUnlocked" or kind == "levelUp" then
 		hud.unlocks:show(kind, a)
+		if kind == "levelUp" then Celebrate.levelUp() end
 	elseif kind == "skillLearned" then
-		fx:chime(1.32)
+		fx:cue("unlock")
 		if hud.menu.map then
 			hud.menu.map:showPurchase(a)
 		end
@@ -294,7 +296,7 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		if skill then hud.unlocks:show("skill", skill.name, skill.detail, skill.icon) end
 	elseif kind == "pulse" then
 		if player:GetAttribute("MenuMotion") ~= false then fx:pulse(a, point) end
-		fx:chime(0.78)
+		fx:cue("reward")
 	elseif kind == "loot" then
 		expedition.lastCut = point
 		local best = Ores.byName.Dirt
@@ -315,6 +317,7 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		end
 		fx:burst(point, spread, best)
 		fx:labels(finds, a, normal)
+		if a.Starfall then Celebrate.starfall(finds.Starfall or point) end
 	elseif kind == "vein" then
 		-- Blocks a Reborn talent (Vein Miner, Wide Swing) took along with the cut: `a` lists
 		-- { centre, ore name }, `point` is the face normal.
@@ -325,7 +328,7 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 	elseif kind == "assay" then
 		fx:assay(a, point, spread, finds)
 	elseif kind == "caveCache" then
-		fx:chime(1.65)
+		fx:cue("reward")
 		hud:notice(
 			if point then "Drake egg cracked: a Starfall Crate!" else "Survey cache found",
 			"+" .. a .. " G" .. (if point then "   ·   open the crate from your Inventory" else ""),
@@ -335,7 +338,7 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		if a == "ORE DISCOVERED" then hud.unlocks:show("discovery", point) else hud:milestone(a, point, spread) end
 	elseif kind == "starfall" then
 		-- a = finder's name, point = their lifetime Starfall count, spread = this player found it
-		fx:chime(1.9)
+		fx:cue(if spread then "starfall" else "lucky")
 		hud:notice(
 			if spread then "★ You unearthed Starfall!" else "★ " .. a .. " unearthed Starfall!",
 			if point > 1 then "Their Starfall number " .. point .. ". The rarest ore in the mine." else "The rarest ore in the mine. Every one counts toward a rebirth.",
@@ -349,7 +352,7 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		passage:arrive(a)
 	elseif kind == "sale" then
 		if a > 0 then
-			fx:chime(1.45)
+			fx:cue("sale")
 			receipt:show(a, point, spread, finds)
 			hud.soldAt = os.clock()
 			if hud.overlay.Visible and hud.menu.page == "Sell" then
@@ -379,7 +382,7 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 	elseif kind == "close" then
 		hud:setShop(false)
 	elseif kind == "reward" then
-		fx:chime(1.8)
+		fx:cue("reward")
 		if hud.overlay.Visible and hud.menu.rewards then
 			hud.menu.rewards:claimed(a, point)
 		end
@@ -392,7 +395,7 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 			end)
 		end
 	elseif kind == "job" then
-		fx:chime(1.65)
+		fx:cue("reward")
 		hud.unlocks:show("job", a, "+" .. W.number(point) .. " gold", nil, point)
 	elseif kind == "resetSoon" then
 		hud:milestone("MINE RENEWAL", "New ore in " .. a .. " seconds", W.aqua)
@@ -449,7 +452,7 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 			hud.unlocks:show("upgrade", point, "+" .. W.goldAmount(a) .. " gold")
 		end
 	elseif kind == "itemUsed" then
-		fx:chime(1.4)
+		fx:cue("reward")
 		local item = Collectibles.itemById[a]
 		if item then hud:notice(item.name .. " used", item.detail, W.green) end
 	elseif kind == "purchase" then
@@ -458,7 +461,7 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		hud.checkout:purchased(a, point, spread)
 	elseif kind == "lucky" then
 		-- a = what the block looked like, point = the rare ore inside, spread = luck
-		fx:chime(1.85)
+		fx:cue("lucky")
 		local ore = Ores.byName[point]
 		hud:notice("Lucky find! " .. point .. " inside the " .. a, string.format("%g× luck", math.floor(spread * 100 + 0.5) / 100), ore and ore.color or W.green)
 	elseif kind == "flung" then
@@ -467,21 +470,23 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		hud:notice(a .. " flung you!", "Walk up to a miner and press E (or tap) to return the favour", W.pink)
 	elseif kind == "freeGeode" then
 		local item = Collectibles.itemById[a]
-		fx:chime(1.75)
+		fx:cue("reward")
 		hud:notice("Free " .. (if item then item.name else "crate") .. "!", "Open it from your Inventory", W.violet)
 	elseif kind == "skillsRefunded" then
 		local count = #a
 		hud:notice("Skill tree updated", string.format("%d skill%s came back as points to spend again: %s.", count,
 			if count == 1 then "" else "s", table.concat(a, ", ", 1, math.min(count, 4)) .. (if count > 4 then " and more" else "")), W.aqua)
 	elseif kind == "serverLuck" then
-		fx:chime(1.9)
+		fx:cue("lucky")
 		hud:milestone("SERVER LUCK", a .. " gave everyone 2× luck!", W.green)
 		hud:chatLine("🍀 " .. a .. " redeemed 2× Luck for the server!", "Everyone here has 2× luck for " .. point .. " minutes.", W.green)
 	elseif kind == "geodeAnnounce" then
 		local rarity = Collectibles.rarities[spread]
 		hud:chatLine("◆ " .. a .. " opened a " .. spread .. " " .. point .. "!", "", rarity and rarity.color or W.gold)
 	elseif kind == "upgrade" then
-		fx:chime(1.55)
+		fx:cue("upgrade")
+		local item = require(game.ReplicatedStorage.Shared.Upgrades).items[point]
+		Celebrate.upgrade(item and item.color)
 		hud:workshop(point, spread)
 		if hud.overlay.Visible then hud.menu.status.Text = a end
 	else

@@ -90,8 +90,12 @@ function Effects.breakRig()
 	rig.light.Name, rig.light.Brightness, rig.light.Shadows, rig.light.Parent = "Find light", 0, false, at
 	return rig
 end
+-- A celebration sound (HarborAudio cues). `pitch` under 1.52 is a crate-spin tick; higher, a reward.
 function Effects:chime(pitch)
-	Audio.reward(pitch)
+	if pitch < 1.52 then Audio.tick(pitch) else Audio.reward(pitch) end
+end
+function Effects:cue(name)
+	Audio.cue(name)
 end
 local function newMarker(brightness)
 	local marker = Instance.new("Part")
