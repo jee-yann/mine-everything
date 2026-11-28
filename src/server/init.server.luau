@@ -954,11 +954,18 @@ local function weekendLine()
 end
 Players.PlayerAdded:Connect(function(player)
 	task.delay(25, function()
-		if player.Parent == Players and world.theme then
-			net.Feedback:FireClient(player, "hint", world.theme.name .. " · " .. world.theme.perk)
+		-- A first visit opens with the film (the client sets IntroSeen when it ends): wait for it, so
+		-- these land once the miner can play, and give up if they never finish it.
+		local waited = 0
+		while player.Parent == Players and not player:GetAttribute("IntroSeen") and waited < 300 do
+			waited += task.wait(2)
 		end
-	end)
-	task.delay(32, function()
+		if waited > 0 then task.wait(8) end
+		if player.Parent ~= Players or not player:GetAttribute("IntroSeen") then return end
+		if world.theme then
+			net.Feedback:FireClient(player, "milestone", string.upper(world.theme.name), world.theme.perk, world.theme.accent)
+		end
+		task.wait(7)
 		if player.Parent == Players and Events.weekendOn(workspace:GetServerTimeNow()) then
 			net.Feedback:FireClient(player, "milestone", string.upper(Events.weekend.name), weekendLine(), Color3.fromRGB(255, 200, 80))
 		end

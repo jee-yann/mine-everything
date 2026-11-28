@@ -418,8 +418,16 @@ do
 			assert(visited[parent], "unreachable prerequisite on " .. node.id)
 		end
 		visited[node.id] = true
+		-- Reborn skills also need rebirths (Skills.rebirthNeed): refused one short, learned with enough.
+		local need = Skills.rebirthNeed[node.id]
+		if need then
+			specialist.rebirths = need - 1
+			assert(not Profile.learn(specialist, node.id), node.id .. " needs " .. need .. " rebirths")
+			specialist.rebirths = need
+		end
 		assert(specialist.skills[node.id] or Profile.learn(specialist, node.id))
 	end
+	specialist.rebirths = 0 -- the XP checks below are for a miner with no rebirth multiplier
 	local owned = specialist.skills
 	assert(points() == 0 and specialist.earned.Branch)
 	assert(
@@ -1858,5 +1866,20 @@ do
 	visibility:update(0, 0, 25, 34)
 	assert(air.Parent == Lighting and Lighting.FogColor == color and Lighting.FogStart == first and Lighting.FogEnd == last)
 	print("PASS tunnel sight follows lamp range, depth, camera offset and restores coastal atmosphere")
+end
+do
+	-- Redeem codes: once per miner, and the save remembers them.
+	local Codes, Earnings = require(Server.Codes), require(Shared.Earnings)
+	local miner = Profile.new()
+	assert(Codes.redeem(miner, " launch ", os.time(), Earnings) and miner.col.items.StarfallGeode == 1)
+	assert(not Codes.redeem(miner, "LAUNCH", os.time(), Earnings) and not Codes.redeem(miner, "NOPE", os.time(), Earnings))
+	local saved = Data.snapshot(miner)
+	assert(saved.store.codes.LAUNCH == true and Profile.valid(saved), "redeemed codes are saved")
+	assert(not Codes.redeem(saved, "launch", os.time(), Earnings), "a saved code stays redeemed")
+	-- Free crates: one for a Starfall, one for a fifth level, and none for levels that didn't change.
+	local Mining = require(Server.MiningService)
+	local col = Profile.new().col
+	assert(#Mining.progressGeodes(col, 4, 5, "Starfall") == 2 and #Mining.progressGeodes(col, 5, 5, nil) == 0)
+	print("PASS redeem codes are once per miner and saved; free crates per Starfall and level")
 end
 print("MINING_TESTS_PASSED")

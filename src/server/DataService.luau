@@ -66,6 +66,7 @@ function Data.snapshot(p)
 		store = {
 			receipts = table.clone(p.store.receipts), order = table.clone(p.store.order), starter = p.store.starter,
 			vipAt = p.store.vipAt, testGems = p.store.testGems, limited = if p.store.limited then table.clone(p.store.limited) else nil,
+			codes = if p.store.codes then table.clone(p.store.codes) else nil,
 		},
 	}
 end

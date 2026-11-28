@@ -272,7 +272,7 @@ function Mining.start(world, net, sessions, sync, hooks)
 		-- straight behind the cut. Each extra block needs pack space, the pick's Power and the server's
 		-- cell budget like any other cut, and Starfall is never taken this way: it is always mined by hand.
 		local veinCount, wideCount = Skills.bonus(profile.skills, "vein"), Skills.bonus(profile.skills, "wide")
-		local extras = {}
+		local extras, extraDiscoveries = {}, {}
 		if (veinCount > 0 and not ore.host) or wideCount > 0 then
 			local grid, power = world.grid, Profile.stat(profile, "Power")
 			local levelBefore = Expeditions.level(profile.xp)
@@ -287,6 +287,7 @@ function Mining.start(world, net, sessions, sync, hooks)
 				if not taken then return nil end
 				world.removed += 1
 				credit -= 1
+				if not taken.host and not profile.discoveries[taken.name] then table.insert(extraDiscoveries, taken) end
 				local more, _, extraUnits = Profile.recordCut(profile, taken.name, depthBlocks, nil, xpBoost)
 				for _, award in more do table.insert(awards, award) end
 				loot[taken.name] = (loot[taken.name] or 0) + extraUnits
@@ -324,7 +325,8 @@ function Mining.start(world, net, sessions, sync, hooks)
 					if not takeExtra(cell) then break end
 				end
 			end
-			for _, id in Mining.progressGeodes(profile.col, levelBefore, Expeditions.level(profile.xp), name) do
+			-- Crates for levels gained from the extra blocks only: the cut's own Starfall crate is given above.
+			for _, id in Mining.progressGeodes(profile.col, levelBefore, Expeditions.level(profile.xp), nil) do
 				table.insert(freeGeodes, id)
 			end
 		end
@@ -352,6 +354,9 @@ function Mining.start(world, net, sessions, sync, hooks)
 		if purity then net.Feedback:FireClient(player, "assay", name, purity, units, record) end
 		if discovery then
 			net.Feedback:FireClient(player, "milestone", "ORE DISCOVERED", ore.name, ore.color)
+		end
+		for _, found in extraDiscoveries do
+			net.Feedback:FireClient(player, "milestone", "ORE DISCOVERED", found.name, found.color)
 		end
 		if Profile.used(profile) >= Profile.stat(profile, "Capacity") and hooks.autoSell then
 			hooks.autoSell(player)

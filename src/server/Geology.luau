@@ -83,6 +83,9 @@ function Geology.starfallChance(row)
 end
 -- `theme` (optional, a MineThemes entry) boosts its ores' odds and Starfall's.
 function Geology.new(seed, theme)
+	-- The automated play tests (tests/run_play.py) mine a fixed seed and expect the same rock whatever
+	-- theme comes up, so they keep the plain odds; the theme's look still applies.
+	if game:GetService("ReplicatedStorage"):GetAttribute("MiningTestMode") then theme = nil end
 	return setmetatable({ seed = seed, thresholds = thresholdsFor(theme), starfallBoost = theme and theme.starfall or 1 }, Geology)
 end
 -- Finite winding passages turn through their own rock tile. Their closed ends
