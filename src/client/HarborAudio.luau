@@ -171,6 +171,7 @@ local familyMix = {
 	crystal = { level = 0.11, eq = { -6, 0, 3 } },
 	celestial = { level = 0.12, eq = { -4, 0, 4 } },
 }
+local flat = { 0, 0, 0 }
 local function equalize(s, gains)
 	local eq = s:FindFirstChildOfClass("EqualizerSoundEffect")
 	if not gains then
@@ -256,7 +257,9 @@ function Audio.dig(ore, emitter)
 			voice.Parent = emitter
 		end
 		voice.SoundId, voice.PlaybackRegion, voice.Volume = cue.asset, cue.region, cue.volume
-		equalize(voice, cue.eq)
+		-- A tap with no EQ flattens the voice's effect instead of destroying it, so swapping ores
+		-- doesn't make and remove an instance on every swing.
+		if cue.eq or voice:FindFirstChildOfClass("EqualizerSoundEffect") then equalize(voice, cue.eq or flat) end
 		voice.PlaybackSpeed = cue.pitch * variation:NextNumber(0.97, 1.03)
 		voice.TimePosition = cue.region.Min
 		voice:Play()

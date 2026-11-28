@@ -488,7 +488,7 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		hud:chatLine("◆ " .. a .. " opened a " .. spread .. " " .. point .. "!", "", rarity and rarity.color or W.gold)
 	elseif kind == "upgrade" then
 		fx:cue("upgrade")
-		local item = require(game.ReplicatedStorage.Shared.Upgrades).items[point]
+		local item = Upgrades.items[point]
 		Celebrate.upgrade(item and item.color)
 		hud:workshop(point, spread)
 		if hud.overlay.Visible then hud.menu.status.Text = a end
