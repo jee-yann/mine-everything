@@ -404,18 +404,19 @@ local function test()
 				played = true
 			end)
 			local flourishes = {}
-			for i = 1, 5 do
+			for i = 1, 6 do
 				table.insert(
 					flourishes,
-					harbor["Discovery note " .. i].Played:Connect(function()
+					harbor["Find bell " .. i].Played:Connect(function()
 						notes += 1
 					end)
 				)
 			end
 			audio.ore({ [ore.name] = 1 })
-			-- One rising note for a Rare find, one more per rarity step, five for Starfall.
+			-- The reward bell run: two notes for a Rare find, one more per rarity step, six for Starfall.
 			local Ores = require(rep.Shared.Ores)
-			local expected = math.clamp(Ores.rarityRank[ore.rarity] - Ores.rarityRank.Rare + 1, 0, 5)
+			local rank = Ores.rarityRank[ore.rarity]
+			local expected = if rank >= Ores.rarityRank.Rare then math.min(rank, 7) - 1 else 0
 			waitFor(function()
 				return played and notes == expected
 			end, 2, ore.name .. " break and reward notes")

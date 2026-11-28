@@ -94,7 +94,7 @@ end
 -- An XP orb arriving. Soft, and a step higher for each orb of a block.
 local orbs = {}
 for i = 1, 5 do
-	local voice = sound("XP orb " .. i, pop, 0.085, 1.5 * 2 ^ ((i - 1) * 2 / 12))
+	local voice = sound("XP orb " .. i, pop, 0.06, 1.5 * 2 ^ ((i - 1) * 2 / 12))
 	voice.PlaybackRegionsEnabled, voice.PlaybackRegion = true, NumberRange.new(0, 0.16)
 	orbs[i] = voice
 end
@@ -147,32 +147,78 @@ local signatures = {
 	{ "Voidshard", 9116394545, 0.24, 0.70, 0.90 },
 	{ "Starfall", 9116395089, 0.24, 1.6, 0.90 },
 }
--- A padded landing gives loose earth a short, low thud.
-local dirt = sound("Dirt break", "rbxasset://sounds/action_jump_land.mp3", 0.34, 0.87)
+-- Every ore belongs to a material family, and the family sets how its break feels and how loud it
+-- is: loose earth is a soft, dull crumble, rock a solid knock, metal a clean clink with the boom
+-- taken out, crystal a glassy crack with a tinkle, and Starfall all of that with a shimmer. Levels
+-- are matched per family so no sample (Iron's clank was the worst) jumps out of the mix. How rare an
+-- ore is lives in a separate reward chime (see Audio.ore), so a find never sounds like a dig.
+local family = {
+	Dirt = "earth",
+	Stone = "rock", Coal = "rock", Pyrite = "rock", Brimstone = "rock", Obsidian = "rock",
+	Copper = "metal", Iron = "metal", Silver = "metal", Gold = "metal", Platinum = "metal",
+	Mithril = "metal", Adamantite = "metal", Meteorite = "metal",
+	Starfall = "celestial",
+}
+local function familyOf(ore)
+	return family[ore] or "crystal"
+end
+-- Break level and EQ (low, mid, high dB) for each family.
+local familyMix = {
+	rock = { level = 0.12, eq = { 0, 0, -2 } },
+	metal = { level = 0.085, eq = { -10, 0, -1 } },
+	crystal = { level = 0.11, eq = { -6, 0, 3 } },
+	celestial = { level = 0.12, eq = { -4, 0, 4 } },
+}
+local function equalize(s, gains)
+	local eq = s:FindFirstChildOfClass("EqualizerSoundEffect")
+	if not gains then
+		if eq then eq:Destroy() end
+		return
+	end
+	if not eq then
+		eq = Instance.new("EqualizerSoundEffect")
+		eq.Parent = s
+	end
+	eq.LowGain, eq.MidGain, eq.HighGain = gains[1], gains[2], gains[3]
+end
+
+-- Loose earth: a padded landing, quiet and dulled, with a little low grit for the crumble.
+local dirt = sound("Dirt break", "rbxasset://sounds/action_jump_land.mp3", 0.16, 0.87)
 dirt.PlaybackRegionsEnabled = true
 dirt.PlaybackRegion = NumberRange.new(0.026, 0.20)
-local grit = sound("Rock grit", "rbxassetid://9114657970", 0.16, 1.02)
+equalize(dirt, { 2, -2, -9 })
+local crumble = sound("Dirt crumble", "rbxassetid://9114657970", 0.07, 0.72)
+crumble.PlaybackRegionsEnabled, crumble.PlaybackRegion = true, NumberRange.new(0.04, 0.24)
+equalize(crumble, { 0, -2, -10 })
+local grit = sound("Rock grit", "rbxassetid://9114657970", 0.09, 1.02)
 grit.PlaybackRegionsEnabled, grit.PlaybackRegion = true, NumberRange.new(0.04, 0.19)
+-- Crystal fragments (Pro Sound Effects, also in the film) give gems their tinkle.
+local tinkle = sound("Crystal tinkle", "rbxassetid://9114601216", 0.07, 1)
+tinkle.PlaybackRegionsEnabled, tinkle.PlaybackRegion = true, NumberRange.new(1.0, 1.45)
+equalize(tinkle, { -20, -2, 2 })
 local variation = Random.new()
 
 local oreVoices = {}
 for _, cue in signatures do
-	local s = sound(cue[1] .. " break", "rbxassetid://" .. cue[2], cue[3], cue[4])
+	local mix = familyMix[familyOf(cue[1])]
+	local s = sound(cue[1] .. " break", "rbxassetid://" .. cue[2], mix.level, cue[4])
 	s.PlaybackRegionsEnabled = true
 	s.PlaybackRegion = NumberRange.new(0, cue[5])
+	equalize(s, mix.eq)
 	oreVoices[cue[1]] = s
 end
 
--- Short contact transients leave room for the longer break and discovery sounds.
-local function tap(source, from, to, pitch, volume)
-	return { asset = source.SoundId, region = NumberRange.new(from, to), pitch = pitch, volume = volume }
+-- Short contact transients leave room for the longer break and discovery sounds. `eq` (optional)
+-- shapes the tap the same way as its family's break.
+local function tap(source, from, to, pitch, volume, eq)
+	return { asset = source.SoundId, region = NumberRange.new(from, to), pitch = pitch, volume = volume, eq = eq }
 end
 local digSounds = {
-	Dirt = { tap(dirt, 0.033, 0.16, 1.06, 0.23) },
-	Stone = { tap(oreVoices.Stone, 0.025, 0.15, 0.90, 0.20) },
-	Coal = { tap(oreVoices.Coal, 0, 0.13, 0.86, 0.18) },
-	Copper = { tap(oreVoices.Copper, 0, 0.12, 1.16, 0.19), tap(oreVoices.Iron, 0.02, 0.10, 1.42, 0.06) },
-	Iron = { tap(oreVoices.Iron, 0.012, 0.16, 0.84, 0.19) },
+	Dirt = { tap(dirt, 0.033, 0.16, 1.0, 0.12, { 2, -2, -9 }), tap(crumble, 0.05, 0.16, 0.8, 0.05, { 0, -2, -10 }) },
+	Stone = { tap(oreVoices.Stone, 0.025, 0.15, 0.90, 0.16) },
+	Coal = { tap(oreVoices.Coal, 0, 0.13, 0.86, 0.15) },
+	Copper = { tap(oreVoices.Copper, 0, 0.12, 1.16, 0.14, familyMix.metal.eq), tap(oreVoices.Iron, 0.02, 0.10, 1.42, 0.05, familyMix.metal.eq) },
+	Iron = { tap(oreVoices.Iron, 0.012, 0.13, 0.96, 0.11, familyMix.metal.eq) },
 	Gold = { tap(oreVoices.Stone, 0.03, 0.11, 1.08, 0.13), tap(oreVoices.Gold, 0.09, 0.17, 1.18, 0.13) },
 	Diamond = { tap(oreVoices.Copper, 0, 0.09, 1.52, 0.14), tap(oreVoices.Diamond, 0.12, 0.31, 1.55, 0.12) },
 	Emerald = { tap(oreVoices.Stone, 0.025, 0.14, 1.18, 0.15), tap(oreVoices.Emerald, 0.15, 0.34, 1.03, 0.12) },
@@ -188,8 +234,8 @@ for index, cue in signatures do
 	if not digSounds[cue[1]] then
 		local from = 0.007 * index
 		digSounds[cue[1]] = {
-			tap(oreVoices.Stone, 0.025, 0.14, 1.04, 0.15),
-			tap(voice, from, math.min(cue[5], from + 0.2), cue[4], 0.12),
+			tap(oreVoices.Stone, 0.025, 0.14, 1.04, 0.13),
+			tap(voice, from, math.min(cue[5], from + 0.2), cue[4], 0.11, familyMix[familyOf(cue[1])].eq),
 		}
 	end
 end
@@ -208,16 +254,52 @@ function Audio.dig(ore, emitter)
 			voice.Parent = emitter
 		end
 		voice.SoundId, voice.PlaybackRegion, voice.Volume = cue.asset, cue.region, cue.volume
+		equalize(voice, cue.eq)
 		voice.PlaybackSpeed = cue.pitch * variation:NextNumber(0.97, 1.03)
 		voice.TimePosition = cue.region.Min
 		voice:Play()
 	end
 end
-local notes = {}
-for i = 1, 5 do
-	local voice = voices.Reward:Clone()
-	voice.Name, voice.PlaybackSpeed, voice.Parent = "Discovery note " .. i, 1.15 * 2 ^ ((i * 4) / 12), bus
-	notes[i] = voice
+-- The reward chime for a rare find: a soft glass bell (the film's "Star harmonics", a single cycle
+-- looped into a pure tone), played as a rising pentatonic run. Rarer ores get more notes, reach
+-- higher, ring longer, and from Legendary add the film's facet sparkle and the crystal tinkle.
+-- None of it shares a sample with digging, coins or XP orbs, so a find stands apart.
+local BELL_FIRST, BELL_LAST = 0.154422, 0.157030
+local BELL_HZ = 1 / (BELL_LAST - BELL_FIRST)
+local bells = {}
+for i = 1, 6 do
+	local s = sound("Find bell " .. i, "rbxasset://sounds/volume_slider.ogg", 0, 1)
+	s.PlaybackRegionsEnabled, s.Looped = true, true
+	s.PlaybackRegion = NumberRange.new(BELL_FIRST, BELL_LAST)
+	s.LoopRegion = s.PlaybackRegion
+	local room = Instance.new("ReverbSoundEffect")
+	room.DecayTime, room.WetLevel, room.Parent = 1.6, -9, s
+	bells[i] = s
+end
+local sparkle = sound("Find sparkle", "rbxassetid://9119448154", 0.05, 1)
+sparkle.PlaybackRegionsEnabled, sparkle.PlaybackRegion = true, NumberRange.new(1.6, 2.7)
+equalize(sparkle, { -14, -2, 2 })
+-- C-major pentatonic, C5 to G6.
+local scale = { 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1318.5, 1568.0 }
+-- Rarity rank (Ores.rarityRank) to the run it plays: scale steps, the bell level, and its ring.
+local runs = {
+	[3] = { steps = { 3, 4 }, level = 0.5, ring = 0.55 }, -- Rare
+	[4] = { steps = { 3, 4, 6 }, level = 0.55, ring = 0.7 }, -- Epic
+	[5] = { steps = { 1, 3, 4, 6 }, level = 0.6, ring = 0.85, sparkle = true }, -- Legendary
+	[6] = { steps = { 1, 3, 4, 6, 7 }, level = 0.62, ring = 1.0, sparkle = true, tinkle = true }, -- Mythic
+	[7] = { steps = { 1, 3, 4, 6, 7, 8 }, level = 0.65, ring = 1.3, sparkle = true, tinkle = true }, -- Celestial
+}
+local function bell(i, hz, level, ring)
+	local s = bells[i]
+	s:Stop()
+	s.PlaybackSpeed = hz / BELL_HZ
+	s.Volume, s.TimePosition = level, BELL_FIRST
+	s:Play()
+	local fade = TweenService:Create(s, TweenInfo.new(ring, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), { Volume = 0 })
+	fade.Completed:Once(function(state)
+		if state == Enum.PlaybackState.Completed then s:Stop() end
+	end)
+	fade:Play()
 end
 function Audio.origins(parent)
 	filmOwner, harborRequested = parent, false
@@ -255,42 +337,77 @@ end
 
 local flourishEnd, flourishRank, flourishSerial = 0, 0, 0
 function Audio.ore(loot)
-	if loot.Dirt then
-		dirt.PlaybackSpeed = variation:NextNumber(0.83, 0.91)
-		dirt.TimePosition = dirt.PlaybackRegion.Min
-		dirt:Play()
-	end
-	if loot.Stone or loot.Coal or loot.Copper or loot.Iron then
-		grit.PlaybackSpeed, grit.TimePosition = variation:NextNumber(1.0, 1.18), 0.04
-		grit:Play()
-	end
-	-- The chime grows with rarity: one note for Rare finds, up to five for Starfall.
-	local delay, best = 0, 0
+	-- Which families are in this block, and the rarest ore.
+	local delay, best, hasOre, crystal, rock = 0, 0, false, false, false
 	for _, cue in signatures do
 		if loot[cue[1]] then
+			hasOre = true
+			local kind = familyOf(cue[1])
+			crystal = crystal or kind == "crystal" or kind == "celestial"
+			rock = rock or kind == "rock"
 			local ore = Ores.byName[cue[1]]
 			best = math.max(best, if ore then Ores.rarityRank[ore.rarity] else 0)
 			local voice = oreVoices[cue[1]]
 			task.delay(delay, function()
+				voice.PlaybackSpeed = cue[4] * variation:NextNumber(0.98, 1.02)
 				voice.TimePosition = 0
 				voice:Play()
 			end)
 			delay += 0.025
 		end
 	end
+	-- Earth crumbles softly, and steps back further when the block also held ore.
+	if loot.Dirt then
+		local under = if hasOre then 0.5 else 1
+		dirt.Volume, dirt.PlaybackSpeed = 0.16 * under, variation:NextNumber(0.83, 0.91)
+		dirt.TimePosition = dirt.PlaybackRegion.Min
+		dirt:Play()
+		crumble.Volume, crumble.PlaybackSpeed, crumble.TimePosition = 0.07 * under, variation:NextNumber(0.66, 0.78), 0.04
+		crumble:Play()
+	end
+	if rock then
+		grit.PlaybackSpeed, grit.TimePosition = variation:NextNumber(1.0, 1.18), 0.04
+		grit:Play()
+	end
+	if crystal then
+		task.delay(0.03, function()
+			tinkle.PlaybackSpeed, tinkle.TimePosition = variation:NextNumber(1.05, 1.3), 1.0
+			tinkle:Play()
+		end)
+	end
+	-- The reward run, Rare and up. A rarer find interrupts a run that is still ringing; an equal or
+	-- commoner one waits for it to finish.
+	local run = runs[math.min(best, 7)]
 	local now = os.clock()
-	if best < Ores.rarityRank.Rare or (now < flourishEnd and best <= flourishRank) then
+	if not run or (now < flourishEnd and best <= flourishRank) then
 		return
 	end
-	local noteCount = math.min(5, best - Ores.rarityRank.Rare + 1)
-	flourishRank, flourishEnd, flourishSerial = best, now + delay + noteCount * 0.09, flourishSerial + 1
+	local step = 0.075
+	flourishRank, flourishEnd, flourishSerial = best, now + delay + #run.steps * step, flourishSerial + 1
 	local serial = flourishSerial
-	for note = 1, noteCount do
-		task.delay(delay + note * 0.09, function()
+	for i, degree in run.steps do
+		local last = i == #run.steps
+		task.delay(delay + i * step, function()
 			if flourishSerial == serial then
-				local chime = notes[note]
-				chime:Stop()
-				chime:Play()
+				bell(i, scale[degree], run.level * (if last then 1 else 0.85), if last then run.ring * 1.6 else run.ring)
+			end
+		end)
+	end
+	if run.sparkle then
+		task.delay(delay + #run.steps * step, function()
+			if flourishSerial == serial then
+				sparkle:Stop()
+				sparkle.TimePosition = 1.6
+				sparkle:Play()
+			end
+		end)
+	end
+	if run.tinkle then
+		task.delay(delay + (#run.steps + 2) * step, function()
+			if flourishSerial == serial then
+				tinkle:Stop()
+				tinkle.PlaybackSpeed, tinkle.TimePosition = 1.4, 1.0
+				tinkle:Play()
 			end
 		end)
 	end
