@@ -56,6 +56,8 @@ local function makeFigure(id)
 			or v:IsA("Trail")
 			or v:IsA("Sound")
 			or v:IsA("ParticleEmitter")
+			-- A copy of a miner in the server brings their Fling prompt with it: a statue can't be flung.
+			or v:IsA("ProximityPrompt")
 			or v.Name == "Harbor pick"
 			or v.Name == "Prospector kit"
 			or v.Name == "Head clearance"

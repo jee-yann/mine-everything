@@ -298,6 +298,34 @@ for i, title in titles.ranks do
 	local level = titles.level(titles.levelXP(title.level))
 	assert(level == title.level and titles.rank(level) == i)
 end
+-- The 100-hour level curve: level 100 is exactly topXP, every level costs more than the last, and
+-- level() and levelXP() agree on both sides of every level.
+do
+	assert(titles.levelXP(1) == 0 and titles.level(0) == 1 and titles.level(19) == 1 and titles.level(20) == 2)
+	assert(titles.levelXP(titles.topLevel) == titles.topXP and titles.topXP == 2000000)
+	local last = 0
+	for level = 2, 140 do
+		local need = titles.levelXP(level) - titles.levelXP(level - 1)
+		assert(need > last, "level " .. level .. " costs more than the one before")
+		last = need
+		assert(titles.level(titles.levelXP(level)) == level and titles.level(titles.levelXP(level) - 1) == level - 1, "level " .. level)
+	end
+	assert(titles.levelXP(10) < 1000 and titles.levelXP(50) > 150000, "quick first levels, a long climb after")
+	-- A save from the old curve keeps its XP, so its level falls (old 69 is 34). The crates for
+	-- levels it already passed aren't given twice, and a title from a level it no longer has comes off.
+	local veteran = Profile.new()
+	veteran.progression, veteran.crateLevel = 4, nil
+	veteran.xp, veteran.title = 10 * 68 * 69, 8
+	assert(titles.oldLevel(veteran.xp) == 69 and Profile.valid(veteran), "an old-curve save still loads")
+	local moved = Data.claim({ profile = veteran }, "level-curve", 60).profile
+	assert(moved.progression == 5 and moved.xp == 46920 and titles.level(moved.xp) == 34, "XP kept, level recomputed")
+	assert(moved.crateLevel == 69 and moved.title == nil, "crates already given; the level 55 title comes off")
+	local keeper = Profile.new()
+	keeper.progression, keeper.crateLevel, keeper.xp, keeper.title = 4, nil, 10 * 68 * 69, 6
+	assert(Data.claim({ profile = keeper }, "level-curve-title", 60).profile.title == 6, "a title the level still earns stays")
+	assert(Profile.new().crateLevel == 1 and Data.snapshot(moved).crateLevel == 69)
+end
+print("PASS the 100-hour level curve and old saves")
 local Guide = require(Shared.FieldGuide)
 local challenge = Profile.new()
 local awards = {}
@@ -792,8 +820,12 @@ do
 	-- Rebirth: locked until a Starfall is mined this run; resets the run and keeps the miner.
 	do
 		local Rebirth = require(Shared.Rebirth)
-		assert(Rebirth.goldMultiplier(1) == 2 and Rebirth.xpMultiplier(2) == 1.5)
-		assert(math.abs(Rebirth.cutMultiplier(1) - 0.92) < 1e-9 and Rebirth.cutMultiplier(20) == 1 - Rebirth.cutCap)
+		-- Mining speed is the big reward (+20% a rebirth, three times as fast at ten and no more);
+		-- gold and XP grow slowly beside it.
+		assert(Rebirth.goldMultiplier(1) == 1.25 and Rebirth.goldMultiplier(4) == 2 and math.abs(Rebirth.xpMultiplier(2) - 1.2) < 1e-9)
+		assert(math.abs(Rebirth.cutMultiplier(1) - 1 / 1.2) < 1e-9 and math.abs(Rebirth.cutMultiplier(10) - 1 / 3) < 1e-9)
+		assert(Rebirth.cutMultiplier(40) == Rebirth.cutMultiplier(10) and Rebirth.cutMultiplier(0) == 1)
+		assert(Rebirth.perks[1].text(2) == "+40% speed" and Rebirth.perks[2].text(2) == "+50% gold" and Rebirth.perks[3].text(2) == "+20% XP")
 		-- Kept gold shrinks as a share as the pile grows, and never exceeds it.
 		local small, big = Rebirth.keptGold(10000, 0), Rebirth.keptGold(10000000, 0)
 		assert(small > 0 and small <= 10000 and big > small and big / 10000000 < small / 10000 and big < 200000, "kept gold diminishes")
@@ -817,12 +849,12 @@ do
 		assert(run.runStarfalls == 0 and Profile.rebirth(run) == nil, "the next rebirth needs a new Starfall")
 		assert(Profile.hasUpgrade(run) and Profile.expeditionStep(run) ~= "Upgrade", "a rebirth keeps the aura and does not restart onboarding")
 		assert(Profile.valid(run))
-		-- Rebirth XP bonus: one rebirth gives 25% more XP per cut, rounded.
+		-- Rebirth XP bonus: one rebirth gives 10% more XP per cut, rounded.
 		local plain, reborn = Profile.new(), Profile.new()
 		reborn.rebirths = 1
 		Profile.recordCut(plain, "Copper", 40, Random.new(3))
 		Profile.recordCut(reborn, "Copper", 40, Random.new(3))
-		assert(reborn.xp == math.floor(plain.xp * 1.25 + 0.5), "rebirth XP bonus")
+		assert(reborn.xp == math.floor(plain.xp * 1.1 + 0.5) and reborn.xp > plain.xp, "rebirth XP bonus")
 		-- A friend in the server: 25% more, on top of rebirths. Nothing extra alone.
 		local Friends = require(Shared.FriendBonus)
 		assert(Friends.multiplier(0) == 1 and Friends.multiplier(nil) == 1 and Friends.multiplier(1) == 1.25 and Friends.multiplier(4) == 1.25)
@@ -842,8 +874,11 @@ do
 		assert(legacy.rebirths == 0 and legacy.runStarfalls == 2 and Profile.valid(legacy))
 		local saved = Data.snapshot(run)
 		assert(saved.rebirths == 1 and saved.runStarfalls == 0 and saved.runTrail == nil, "rebirth fields save")
-		-- Rebirth N needs N Starfalls found in the run.
-		assert(Rebirth.need(0) == 1 and Rebirth.need(4) == 5)
+		-- Each rebirth needs more Starfalls than the last, by a growing step: 1, 2, 4, 6, 9 ... 30 for the tenth.
+		for done, need in { 1, 2, 4, 6, 9, 12, 16, 20, 25, 30 } do
+			assert(Rebirth.need(done - 1) == need, "rebirth " .. done .. " needs " .. need)
+		end
+		assert(Rebirth.need(19) == 110)
 		local walker = Profile.new()
 		Profile.recordCut(walker, "Starfall", 100, Random.new(4))
 		assert(Profile.rebirth(walker) == 1 and walker.runStarfalls == 0)
@@ -869,7 +904,7 @@ do
 	local reloaded = Data.claim({ profile = oldSave }, "oldSave-expansion", 60).profile
 	assert(reloaded.levels.Power == 6 and Profile.stat(reloaded, "Power") == 6 and Upgrades.pickNames[6] == "Prismheart Pick", "old pick kept")
 	-- Old Speed 7 (0.20 s) and Capacity 8 (64 slots) move to the first long-curve level as good.
-	assert(reloaded.progression == 4 and reloaded.levels.Speed == 30, "old gear migrated")
+	assert(reloaded.progression == 5 and reloaded.levels.Speed == 30, "old gear migrated")
 	assert(Profile.stat(reloaded, "Speed") == 0.2 and Profile.stat(reloaded, "Capacity") >= 64
 		and Upgrades.items.Capacity.values[reloaded.levels.Capacity - 1] < 64, "old gear kept")
 	local packs = Upgrades.items.Capacity.values
@@ -890,7 +925,7 @@ do
 	assert(Profile.valid(midway), "a save on the old Speed curve still loads")
 	local moved = Data.claim({ profile = midway }, "speed-curve", 60).profile
 	local oldSeconds = 0.8 * 50 ^ (-math.log(4) / math.log(100))
-	assert(moved.progression == 4 and Profile.stat(moved, "Speed") <= oldSeconds and speeds[moved.levels.Speed - 1] > oldSeconds, "old Speed 50 keeps its speed")
+	assert(moved.progression == 5 and Profile.stat(moved, "Speed") <= oldSeconds and speeds[moved.levels.Speed - 1] > oldSeconds, "old Speed 50 keeps its speed")
 	assert(speeds[Upgrades.migrateSpeed(1)] <= 0.8 and speeds[Upgrades.migrateSpeed(1) - 1] > 0.8, "an old first level keeps its 0.80 s")
 	Profile.recordCut(reloaded, "Sunstone", 5)
 	Profile.recordCut(reloaded, "Voidshard", 600)

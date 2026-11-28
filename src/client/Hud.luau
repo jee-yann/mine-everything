@@ -1154,7 +1154,21 @@ function Hud:pointerOnControl(screen)
 	return false
 end
 
+-- Full-screen cards outside the menu (checkout, a crate opening, an offer). While one is showing the
+-- miner is pointing at the card, not the mine: no reticle, and the mouse pointer stays visible.
+function Hud:addPopup(gui)
+	self.popups = self.popups or {}
+	table.insert(self.popups, gui)
+end
+function Hud:popupOpen()
+	for _, gui in self.popups or {} do
+		if gui.Enabled then return true end
+	end
+	return false
+end
+
 function Hud:aimAt(screen, valid, blocked)
+	if screen and self:popupOpen() then screen = nil end
 	if not screen then
 		self.reticle.Visible, self.blocked.Visible = false, false
 	end
