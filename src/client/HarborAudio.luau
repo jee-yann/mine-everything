@@ -527,6 +527,26 @@ end
 function Audio.unlock(isTitle)
 	Audio.cue(if isTitle then "title" else "unlock")
 end
+-- The purity gleam (Purity.gleam level 3 to 5), a beat after the break as the assay lands. High,
+-- quiet glass notes that sit above the ore's own run: a "ting-ting" for Pure, a three-note shimmer
+-- with a breath of sparkle for Flawless, and a five-note rise with sparkle and tinkle for Perfect.
+-- Below 90% it stays silent, since most finds land there and fast mining would turn it to noise.
+local gleams = {
+	[3] = { notes = { { 19, 0, 0.14, 0.3 }, { 24, 0.06, 0.15, 0.45 } } },
+	[4] = { notes = { { 16, 0, 0.15, 0.3 }, { 19, 0.05, 0.16, 0.3 }, { 24, 0.1, 0.18, 0.7 } }, sparkle = 0.08 },
+	[5] = { notes = { { 12, 0, 0.18, 0.3 }, { 16, 0.05, 0.18, 0.3 }, { 19, 0.1, 0.2, 0.3 }, { 24, 0.15, 0.22, 0.4 }, { 28, 0.2, 0.24, 1.1 } },
+		sparkle = 0.12, tinkle = 0.22 },
+}
+function Audio.gleam(level)
+	local cue = gleams[level]
+	if not cue then return end
+	for _, n in cue.notes do
+		task.delay(n[2], function() ring(note(n[1]), n[3], n[4]) end)
+	end
+	if cue.sparkle then layer(sparkle, cue.sparkle) end
+	if cue.tinkle then layer(tinkle, cue.tinkle, 1.45) end
+end
+
 -- One light bell tick (a crate's spin, a counter): `pitch` 1 is C5.
 function Audio.tick(pitch)
 	ring(523.25 * (pitch or 1), 0.22, 0.14)

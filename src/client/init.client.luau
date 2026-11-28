@@ -326,7 +326,10 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 			if extra then fx:veinCut(cut[1], extra, point) end
 		end
 	elseif kind == "assay" then
+		-- a = ore name, point = purity, spread = units, finds = new personal best. The purer the
+		-- piece, the more the cut gleams (Effects:gleam).
 		fx:assay(a, point, spread, finds)
+		fx:gleam(point, expedition.lastCut)
 	elseif kind == "caveCache" then
 		fx:cue("reward")
 		hud:notice(

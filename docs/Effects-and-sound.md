@@ -11,6 +11,7 @@ muted Studio build, so **all sound levels still need a listen**.
 | Block break | the ore's break voice; dirt crumble; rock grit; gem tinkle | `familyMix` (level and EQ per family: earth, rock, metal, crystal, celestial), `dirt`/`crumble`/`grit`/`tinkle` volumes |
 | Rare find (Rare and up) | a glass-bell run: 2 notes for Rare up to 6 for Starfall, plus sparkle and tinkle from Legendary | `runs` (notes, level, ring per rarity), `scale` |
 | Rewards and unlocks | the cue palette (`cuesByName`): reward, upgrade, sale, unlock, title, purchase, lucky, starfall | each cue's notes `{ semitones, delay, level, ring }` and its layers (boom, clink, sparkle, tinkle) |
+| Purity gleam (90% and up) | `Audio.gleam`: high glass notes a beat after the break; Flawless adds sparkle, Perfect a five-note rise with sparkle and tinkle | `gleams` (notes per level); silent under 90% so fast mining stays clean |
 | Crate spin ticks | `Audio.tick` | its level (0.22) and ring (0.14) |
 | Coins, XP orbs, UI buttons | unchanged pops and coin sample | `coins`, `orbs`, `voices` |
 
@@ -23,6 +24,7 @@ the client's feedback handler (`src/client/init.client.luau`) picks a cue per ev
 | --- | --- | --- |
 | Block break (flash, dust, sparks, shards, ring, light, rays, swirl) | `src/client/Effects.luau` `breakRig` / `breakFx` | emitter sizes and counts per rarity rank; `dustFor` per family |
 | Blocks taken by Vein Miner / Wide Swing | `Effects:veinCut` | uses the light (`quiet`) break |
+| Purity gleam: the purer the piece, the more the cut shines (65% and up; bloom from 90%, ring and light from 98%, gold rays and a second wave at 100%) | `Effects:gleam`, tiers in `OrePurity` `Purity.gleams` | glint count and size (scale `t`), bloom, halo, crown, flare |
 | Mining and player trails by rarity | `src/shared/CosmeticLooks.luau` `Looks.streak` | `tierLife`, halo width, light reach, glints, comet, rays |
 | Pick stays readable under its trail | `Looks.streak` option `clearHead` | the 0.2 fade point, halo width 1.2 |
 | Level up, upgrade, Starfall pillar | `src/client/Celebrate.luau` | ring size and speed, spark counts, pillar height (70) and colour |

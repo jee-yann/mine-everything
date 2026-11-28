@@ -88,6 +88,39 @@ function Effects.breakRig()
 	end
 	rig.light = Instance.new("PointLight")
 	rig.light.Name, rig.light.Brightness, rig.light.Shadows, rig.light.Parent = "Find light", 0, false, at
+	-- The purity gleam (Effects:gleam) has its own attachment and emitters, so it never recolours the
+	-- break's particles in flight and Vein Miner's extra blocks can't move it off the cut.
+	local pure = Instance.new("Attachment")
+	pure.Name, pure.Parent = "Purity gleam", workspace.Terrain
+	rig.pure = pure
+	local function gleamer(name, texture)
+		local e = Instance.new("ParticleEmitter")
+		e.Name, e.Texture, e.Rate, e.LightEmission, e.LightInfluence, e.Brightness = name, texture, 0, 1, 0, 1.8
+		e.Parent = pure
+		return e
+	end
+	-- Glints that spray out of the face and fall like glitter.
+	rig.glints = gleamer("Purity glints", textures.star)
+	rig.glints.Lifetime, rig.glints.SpreadAngle, rig.glints.Drag = NumberRange.new(0.5, 0.9), Vector2.new(80, 80), 1.5
+	rig.glints.Brightness, rig.glints.Acceleration = 1.4, Vector3.new(0, -9, 0)
+	rig.glints.Rotation, rig.glints.RotSpeed = NumberRange.new(0, 360), NumberRange.new(-240, 240)
+	rig.glints.Transparency = nums({ 0, 0 }, { 0.7, 0.1 }, { 1, 1 })
+	-- Pure and up: one soft four-point sparkle that blooms and turns.
+	rig.bloom = gleamer("Purity bloom", textures.sparkle)
+	rig.bloom.Brightness = 1.6
+	rig.bloom.Lifetime, rig.bloom.Speed = NumberRange.new(0.5), NumberRange.new(0)
+	rig.bloom.Rotation, rig.bloom.RotSpeed = NumberRange.new(0, 360), NumberRange.new(70, 110)
+	rig.bloom.Transparency = nums({ 0, 0.1 }, { 0.6, 0.35 }, { 1, 1 })
+	-- Flawless and up: a pale ring; Perfect adds a gold crown of rays.
+	rig.halo = gleamer("Purity halo", textures.ring)
+	rig.halo.Lifetime, rig.halo.Speed = NumberRange.new(0.45), NumberRange.new(0)
+	rig.halo.Transparency = nums({ 0, 0.1 }, { 1, 1 })
+	rig.crown = gleamer("Purity crown", textures.rays)
+	rig.crown.Lifetime, rig.crown.Speed = NumberRange.new(0.8), NumberRange.new(0)
+	rig.crown.Rotation, rig.crown.RotSpeed = NumberRange.new(0, 360), NumberRange.new(-40, 40)
+	rig.crown.Transparency = nums({ 0, 0.2 }, { 1, 1 })
+	rig.flare = Instance.new("PointLight")
+	rig.flare.Name, rig.flare.Brightness, rig.flare.Shadows, rig.flare.Parent = "Purity flare", 0, false, pure
 	return rig
 end
 -- A celebration sound (HarborAudio cues). `pitch` under 1.52 is a crate-spin tick; higher, a reward.
@@ -390,7 +423,7 @@ function Effects:assay(name, grade, quantity, newBest)
 	self.oreLabels[name] = nil
 	-- One short line each, so none of them is cut off.
 	local lines = {
-		{ "Purity", Purity.text(grade) .. " pure", Color3.fromRGB(190, 245, 255) },
+		{ "Purity", Purity.text(grade) .. " pure", if Purity.gleam(grade) >= 5 then Color3.fromRGB(255, 214, 110) else Color3.fromRGB(190, 245, 255) },
 		{ "Value", Purity.multiplierText(grade) .. " value", Color3.fromRGB(255, 220, 120) },
 	}
 	if newBest then table.insert(lines, { "Best", "Personal best!", Color3.fromRGB(150, 255, 140) }) end
@@ -545,6 +578,62 @@ function Effects:breakFx(origin, outward, ore, rank, quiet)
 			self.glints:Emit(16)
 		end)
 	end
+end
+
+-- The purity gleam: a second beat just after the break, when the assay lands. The purer the piece,
+-- the more it shines, on a smooth scale from 65% up: more, faster, bigger glints in pale ice-white;
+-- from 90% (Pure) a soft sparkle bloom; from 98% (Flawless) a ring and a flash of light; and at a
+-- perfect 100% everything turns gold, with a crown of rays and a second wave. It sits apart from the
+-- rarity layers, so a common ore at 100% still feels special. Reduce Motion keeps fewer glints only.
+local ice, gold = Color3.fromRGB(190, 245, 255), Color3.fromRGB(255, 200, 80)
+function Effects:gleam(grade, point)
+	local rig = self.breakRig
+	local level = Purity.gleam(grade)
+	if not rig or level == 0 or typeof(point) ~= "Vector3" then return end
+	local motion = Players.LocalPlayer:GetAttribute("MenuMotion") ~= false and not GuiService.ReducedMotionEnabled
+	-- 0 at 65%, 1 at 100%, eased so the top of the range climbs fastest.
+	local t = math.clamp((grade - Purity.gleams[1]) / (Purity.ceiling - Purity.gleams[1]), 0, 1) ^ 1.5
+	local perfect = level >= 5
+	local camera = workspace.CurrentCamera
+	local outward = if camera and (camera.CFrame.Position - point).Magnitude > 0.1
+		then (camera.CFrame.Position - point).Unit
+		else Vector3.yAxis
+	local side = outward:Cross(Vector3.yAxis)
+	side = if side.Magnitude > 0.01 then side.Unit else Vector3.xAxis
+	rig.pure.WorldCFrame = CFrame.fromMatrix(point + outward * (Config.Cell / 2 + 0.4), side, outward)
+	local tint = if perfect then gold else ice
+	task.delay(0.07, function()
+		Audio.gleam(level)
+		rig.glints.Color = ColorSequence.new(Color3.new(1, 1, 1), tint)
+		rig.glints.Size = nums({ 0, 0.25 + 0.2 * t }, { 0.2, 0.35 + 0.3 * t }, { 1, 0 })
+		rig.glints.Speed = NumberRange.new(7 + 4 * t, 12 + 10 * t)
+		local count = math.round(3 + 13 * t)
+		rig.glints:Emit(if motion then count else math.ceil(count / 2))
+		if not motion then return end
+		if level >= 3 then
+			rig.bloom.Color = ColorSequence.new(tint)
+			rig.bloom.Size = nums({ 0, 1.2 }, { 0.3, 2.5 + 2.5 * t }, { 1, 1.5 + 1.5 * t })
+			rig.bloom:Emit(1)
+		end
+		if level >= 4 then
+			rig.halo.Color = ColorSequence.new(Color3.new(1, 1, 1), tint)
+			rig.halo.Size = nums({ 0, 0.8 }, { 1, if perfect then 9 else 6 })
+			rig.halo:Emit(1)
+			rig.flare.Color, rig.flare.Range = tint, if perfect then 20 else 14
+			rig.flare.Brightness = if perfect then 5 else 3
+			Tween:Create(rig.flare, TweenInfo.new(if perfect then 0.9 else 0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Brightness = 0 }):Play()
+		end
+		if perfect then
+			rig.crown.Color = ColorSequence.new(Color3.fromRGB(255, 250, 225), gold)
+			rig.crown.Size = nums({ 0, 1.5 }, { 0.4, 8 }, { 1, 9 })
+			rig.crown:Emit(1)
+			task.delay(0.16, function()
+				rig.halo.Size = nums({ 0, 0.8 }, { 1, 12 })
+				rig.halo:Emit(1)
+				rig.glints:Emit(10)
+			end)
+		end
+	end)
 end
 
 return Effects
