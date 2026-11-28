@@ -52,8 +52,8 @@ local Config = {
 -- one region. Starfall is found only in the bottom region, the Starfall Crater, and only with the top
 -- pick: 0.15% of blocks on its first row (the listed chance), rising very slowly with every row deeper
 -- (StarfallDeeper) with no limit, as the mine goes down for ever. Tuned with the pick prices so a
--- focused free player finds their first in about two hours and a casual one in about three (rebirth N
--- needs N of them).
+-- focused free player finds their first in about two hours and a casual one in about three (each rebirth
+-- needs more of them than the last: Rebirth.need).
 Config.Layers = {
 	{
 		depthBlocks = 0,

@@ -250,7 +250,7 @@ would hide it. Your own name and title hide while you're zoomed in.
   `luck = (2 with 2× Lucky) × (2 while 2× Luck, Lucky Brew or Server Luck runs)`. Timed luck boosts
   don't stack with each other. A common cut can turn out to hold a rare ore ("Lucky find!"), so each
   rare ore turns up exactly `luck` times as often. The Ore Index shows the player's own odds.
-- **Gold:** `(2 with Double Gold) × (1 + rebirths) × (1 + VIP 20% + Gold Tonic 50%) × (2 with 2× Gold)`.
+- **Gold:** `(2 with Double Gold) × (1 + 25% per rebirth) × (1 + VIP 20% + Gold Tonic 50%) × (2 with 2× Gold)`.
   Sales are rounded to whole gold.
 - **Speed:** cut time is divided by `1 + Fast Pick 30% + Haste Tonic 20% + Mining FX`.
 - **XP:** VIP gives +20% XP, on top of rebirths and the friend bonus.

@@ -264,7 +264,10 @@ function Mining.start(world, net, sessions, sync, hooks)
 		local oldLevel, xpBefore = Expeditions.level(profile.xp), profile.xp
 		local awards, purity, units, record = Profile.recordCut(profile, name, depthBlocks, nil,
 			FriendBonus.multiplier(player:GetAttribute("FriendsHere")) * Bonuses.xp(bonus))
-		local freeGeodes = Mining.progressGeodes(profile.col, oldLevel, Expeditions.level(profile.xp), name)
+		-- Crates for a level are given once: a miner whose level fell with the new curve has had theirs.
+		local reached = math.max(oldLevel, profile.crateLevel or 1)
+		local freeGeodes = Mining.progressGeodes(profile.col, reached, Expeditions.level(profile.xp), name)
+		profile.crateLevel = math.max(reached, Expeditions.level(profile.xp))
 		loot[name] = units
 		if request.speedSupply then
 			profile[request.speedSupply] = math.max(0, profile[request.speedSupply] - 1)

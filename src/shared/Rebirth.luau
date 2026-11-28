@@ -10,27 +10,37 @@
 -- `milestones` for a one-off unlock at a given rebirth count.
 local Rebirth = {}
 
--- Rebirths are about finding Starfall: rebirth N needs N Starfalls found in the run (the first needs
--- one, the fifth needs five). Starfall is a natural find from Prism Grotto down, more often deeper
--- (GameConfig.Layers); luck makes it more likely, and nothing guarantees one.
+-- Rebirths are about finding Starfall, and each asks for more than the last, by a step that keeps
+-- growing: 1, 2, 4, 6, 9, 12, 16, 20, 25 and 30 Starfalls in the run for the first ten, 110 for the
+-- twentieth (floor((k + 1)^2 / 4) for rebirth k). Starfall is a natural find in the Starfall Crater,
+-- more often deeper (GameConfig.Layers); luck makes it more likely, and nothing guarantees one.
+-- By the pacing model a focused free miner makes the first rebirth in about 2 hours, the fifth
+-- takes about 3 and the tenth about 7 (about 40 hours for ten in all, about 200 for twenty).
 Rebirth.requirement = { ore = "Starfall" }
+-- Starfalls a miner with `n` rebirths must find in this run for the next one.
 function Rebirth.need(n: number): number
-	return n + 1
+	return math.floor((n + 2) ^ 2 / 4)
 end
 
-Rebirth.cutCap = 0.4 -- the most cutting speed rebirths can add
+-- The reward a miner feels most is how fast the pick cuts, so that is the big one: +20% mining speed
+-- every rebirth, up to +200% (three times as fast) at ten. Gold and XP grow slowly beside it, as
+-- faster mining already brings more of both.
+Rebirth.speedStep, Rebirth.speedCap = 0.2, 2
+function Rebirth.speed(n: number): number
+	return math.min(Rebirth.speedCap, Rebirth.speedStep * n)
+end
 
 function Rebirth.goldMultiplier(n: number): number
-	return 1 + n
-end
-
-function Rebirth.xpMultiplier(n: number): number
 	return 1 + 0.25 * n
 end
 
--- Multiplies the base cut time (so 0.92 is 8% faster): 8% a rebirth, up to 40%.
+function Rebirth.xpMultiplier(n: number): number
+	return 1 + 0.1 * n
+end
+
+-- Multiplies the base cut time: 1 / (1 + speed), so +20% speed is 0.833 and +200% is a third.
 function Rebirth.cutMultiplier(n: number): number
-	return 1 - math.min(Rebirth.cutCap, 0.08 * n)
+	return 1 / (1 + Rebirth.speed(n))
 end
 
 -- A rebirth shouldn't feel like starting over: the new run begins with some of the old run's gold.
@@ -47,13 +57,21 @@ function Rebirth.crates(count: number): number
 	return if count % 5 == 0 then 2 else 1
 end
 
--- Bonuses that grow with every rebirth. `text(n)` describes the bonus after n rebirths.
+-- Bonuses that grow with every rebirth, the one a miner feels most first. `text(n)` describes the
+-- bonus after n rebirths.
 Rebirth.perks = {
+	{
+		id = "Cut",
+		name = "Mining speed",
+		text = function(n: number): string
+			return string.format("+%d%% speed", math.round(Rebirth.speed(n) * 100))
+		end,
+	},
 	{
 		id = "Gold",
 		name = "Gold from ore",
 		text = function(n: number): string
-			return string.format("×%d sale price", Rebirth.goldMultiplier(n))
+			return string.format("+%d%% gold", math.round((Rebirth.goldMultiplier(n) - 1) * 100))
 		end,
 	},
 	{
@@ -61,13 +79,6 @@ Rebirth.perks = {
 		name = "Mining XP",
 		text = function(n: number): string
 			return string.format("+%d%% XP", math.round((Rebirth.xpMultiplier(n) - 1) * 100))
-		end,
-	},
-	{
-		id = "Cut",
-		name = "Cutting speed",
-		text = function(n: number): string
-			return string.format("%d%% faster", math.round((1 - Rebirth.cutMultiplier(n)) * 100))
 		end,
 	},
 }

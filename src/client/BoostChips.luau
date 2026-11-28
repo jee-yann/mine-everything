@@ -139,9 +139,8 @@ return function(hud)
 			local reborn = player:GetAttribute("Rebirths") or 0
 			local cut = Rebirth.cutMultiplier(reborn)
 			if reborn > 0 then
-				add("gold", string.format("Rebirth %d: ×%d gold", reborn, Rebirth.goldMultiplier(reborn)))
-				local faster = math.round((1 - cut) * 100)
-				if faster > 0 then add("mining", string.format("Rebirth %d: cuts %d%% faster", reborn, faster)) end
+				add("gold", string.format("Rebirth %d: +%d%% gold", reborn, math.round((Rebirth.goldMultiplier(reborn) - 1) * 100)))
+				add("mining", string.format("Rebirth %d: +%d%% mining speed", reborn, math.round(Rebirth.speed(reborn) * 100)))
 				local moreXP = math.round((Rebirth.xpMultiplier(reborn) - 1) * 100)
 				if moreXP > 0 then add("xp", string.format("Rebirth %d: +%d%% XP", reborn, moreXP)) end
 			end

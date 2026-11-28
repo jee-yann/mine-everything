@@ -871,7 +871,7 @@ local function test()
 		waitFor(function()
 			return overlay.Visible
 				and overlay["Skill map"].Visible
-				and overlay["Skill map"]["Map header"].Summary.Text:find("0 / 20 XP", 1, true)
+				and overlay["Skill map"]["Map header"].Summary.Text:find("0 / " .. require(rep.Shared.Expeditions).levelXP(2) .. " XP", 1, true)
 		end, 3, "tap the level ring for exact XP")
 		local map = overlay["Skill map"]
 		local viewport = map["Map viewport"]
@@ -1669,8 +1669,47 @@ local function test()
 			assert(p:GetAttribute("Gold") == afterJob + double and p:GetAttribute("Capacity") == 2 and p:GetAttribute("Jobs") == 2)
 		end
 	end
+	-- The podium statues are copies of miners: none may carry a miner's Fling prompt.
+	for _, item in workspace:GetDescendants() do
+		if item.Name == "Podium miner" then
+			assert(not item:FindFirstChildWhichIsA("ProximityPrompt", true), "a podium statue offers a fling")
+		end
+	end
+	-- A fling throws the miner into the air and leaves them down for five seconds: no jumping or getting
+	-- up early, then they stand. (The test's stations hold the miner in place, so let them go first.)
+	do
+		local Fling = require(p.PlayerScripts.Client.TrollFling)
+		local human = p.Character:FindFirstChildOfClass("Humanoid")
+		local body = p.Character.HumanoidRootPart
+		local state = Enum.HumanoidStateType
+		r:FireServer("walk")
+		waitFor(function() return not body.Anchored and human:GetState() == state.Running end, 5, "standing free before the fling")
+		local from, peak = body.Position.Y, 0
+		Fling.throw(Vector3.zero)
+		local flung = os.clock()
+		while os.clock() - flung < 1 do
+			peak = math.max(peak, body.Position.Y - from)
+			task.wait()
+		end
+		assert(peak > 3, "a fling throws the miner into the air: " .. peak)
+		human.Jump = true
+		human:ChangeState(state.GettingUp)
+		task.wait(Fling.downSeconds - 1.6)
+		assert(human:GetState() == state.Physics and human.Health > 0, "a flung miner stays down")
+		waitFor(function() return human:GetState() ~= state.Physics end, 3, "a flung miner gets up")
+		assert(os.clock() - flung >= Fling.downSeconds - 0.1, "down for the full five seconds")
+		local seen, stood = {}, false
+		local limit = os.clock() + 6
+		while os.clock() < limit and not stood do
+			local now = human:GetState()
+			if seen[#seen] ~= now.Name then table.insert(seen, now.Name) end
+			stood = now == state.Running
+			task.wait()
+		end
+		assert(stood and human.Health > 0, "a flung miner stands again: " .. table.concat(seen, " > "))
+	end
 	return string.format(
-		"40 blocks, %d gold sale, larger pack, physical ore index, settings, entrance return (%.1fs)",
+		"40 blocks, %d gold sale, larger pack, physical ore index, settings, fling, entrance return (%.1fs)",
 		saleGold,
 		os.clock() - first
 	)

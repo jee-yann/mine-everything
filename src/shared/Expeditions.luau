@@ -24,11 +24,35 @@ E.ranks = {
 	{ name = "Magma Walker", level = 75 },
 	{ name = "Starfall Seeker", level = 100 },
 }
-function E.level(xp)
-	return math.floor((1 + math.sqrt(1 + 0.4 * xp)) / 2)
-end
+-- Levels. The XP a miner has is what is saved; their level is worked out from it here, so changing
+-- this curve changes everyone's level the next time they join.
+--
+-- Reaching level L takes 20(L-1) + k(L-1)^3.5 XP in all, with k set so level 100 is exactly
+-- E.topXP: every level costs more than the last, and far more near the top (level 2 is 20 XP, 10 is
+-- 630, 25 is 14,500, 50 is 171,000, 75 is 723,000, and 99 to 100 alone is 70,000). The first levels
+-- still come within minutes. E.topXP is the one number to tune: 2 million is about 100 hours for a
+-- miner who rebirths steadily. By the pacing model (Rebirth.luau) a miner who does nothing but
+-- chase rebirths earns it in about 50 hours and one who never rebirths in about 160: 12,700 XP an
+-- hour in the crater at top Speed, up to five times that with ten or more rebirths (three times the
+-- mining speed and +10% XP each). Levels go on past 100 on the same curve.
+E.topLevel, E.topXP = 100, 2000000
+local linear, power = 20, 3.5
+local scale = (E.topXP - linear * (E.topLevel - 1)) / (E.topLevel - 1) ^ power
 function E.levelXP(level)
-	return 10 * (level - 1) * level
+	local steps = math.max(0, level - 1)
+	return math.round(linear * steps + scale * steps ^ power)
+end
+function E.level(xp)
+	-- Start from the curve without its linear part (never too low), then step to the exact level.
+	local level = math.max(1, math.floor((math.max(0, xp) / scale) ^ (1 / power)) + 1)
+	while level > 1 and E.levelXP(level) > xp do level -= 1 end
+	while E.levelXP(level + 1) <= xp do level += 1 end
+	return level
+end
+-- The curve before the 100-hour one (progression 5): 10 L (L-1) XP for level L. Only for moving
+-- old saves across (Profile.upgradeSave).
+function E.oldLevel(xp)
+	return math.floor((1 + math.sqrt(1 + 0.4 * xp)) / 2)
 end
 function E.rank(level)
 	for i = #E.ranks, 2, -1 do
