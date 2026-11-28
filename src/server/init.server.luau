@@ -935,12 +935,25 @@ local function sendBack()
 	end
 	table.clear(returns)
 end
+-- Miners who join mid-hour hear which theme the mine is in and what it favours.
+Players.PlayerAdded:Connect(function(player)
+	task.delay(25, function()
+		if player.Parent == Players and world.theme then
+			net.Feedback:FireClient(player, "hint", world.theme.name .. " · " .. world.theme.perk)
+		end
+	end)
+end)
+local reopened = false
 task.spawn(function()
 	while true do
 		world:generate()
 		-- A compass find belonged to the old rock.
 		for _, miner in Players:GetPlayers() do miner:SetAttribute("StarfallAt", nil) end
 		sendBack()
+		if reopened and world.theme then
+			net.Feedback:FireAllClients("milestone", "MINE REOPENED · " .. string.upper(world.theme.name), world.theme.perk, world.theme.accent)
+		end
+		reopened = true
 		local renewAt = os.clock() + Config.ResetSeconds
 		net:SetAttribute("Ready", true)
 		repeat

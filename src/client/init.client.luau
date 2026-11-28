@@ -76,6 +76,7 @@ end)
 local receipt = require(script.SaleReceipt).new(hud)
 task.spawn(require(script.Tramway).run, origin)
 local restoreSurfaceLight = require(script.MineView).start(player, origin, hud)
+require(script.MineDressing).start(origin)
 task.spawn(require(script.OreFaces))
 local function cancelStroke()
 	if rig then

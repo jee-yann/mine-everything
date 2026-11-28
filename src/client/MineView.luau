@@ -2,6 +2,7 @@ local Run = game:GetService("RunService")
 local Lighting = game:GetService("Lighting")
 local Config = require(game.ReplicatedStorage.Shared.GameConfig)
 local TunnelVisibility = require(script.Parent.TunnelVisibility)
+local MineThemes = require(game.ReplicatedStorage.Shared.MineThemes)
 local View = {}
 local galleryBounce = Color3.fromRGB(100, 88, 73)
 local palettes = {
@@ -113,7 +114,10 @@ function View.start(player, origin, hud)
 			Lighting.OutdoorAmbient = outdoor:Lerp(Color3.fromHex("242A33"), shade)
 			grade.Brightness = -0.012 * shade * (1 - bounce)
 			grade.Contrast += ((0.095 - 0.065 * bounce) * shade - grade.Contrast) * alpha
-			grade.TintColor = grade.TintColor:Lerp(Color3.new(1,1,1):Lerp(palette[2],target*.66),alpha)
+			-- The mine's theme (MineThemes) leans the underground grade toward its own colour.
+			local theme = MineThemes.byId[game.ReplicatedStorage:GetAttribute("MineTheme") or ""]
+			local tint = if theme then palette[2]:Lerp(theme.grade, 0.55) else palette[2]
+			grade.TintColor = grade.TintColor:Lerp(Color3.new(1,1,1):Lerp(tint,target*.66),alpha)
 		end
 		if char ~= previousChar then
 			previousEye, previousChar = nil, char

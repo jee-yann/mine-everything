@@ -4,6 +4,7 @@ local Art = require(Shared.MineralRelief)
 local Physics = game:GetService("PhysicsService")
 local Geology = require(script.Parent.Geology)
 local Details = require(script.Parent.CaveDetails)
+local Decor = require(script.Parent.MineDecor)
 local Blocks = {}
 Blocks.__index = Blocks
 local edge, cell = Config.Chunk, Config.Cell
@@ -25,12 +26,14 @@ function Blocks.new(origin, parent)
 	folder.Parent = parent
 	return setmetatable({ folder = folder, top = origin + Vector3.yAxis * Config.FloorY, chunks = {} }, Blocks)
 end
-function Blocks:reset(seed)
+-- `theme` (optional, a MineThemes entry) sets the rock tint, the cave decor and the ore odds.
+function Blocks:reset(seed, theme)
 	self.folder:ClearAllChildren()
 	self.chunks = {}
 	self.starterCuts = {}
 	self.planted = {}
-	self.geology = Geology.new(seed)
+	self.seed, self.theme = seed, theme
+	self.geology = Geology.new(seed, theme)
 end
 -- What a cell is made of: its rock, unless something was planted there.
 function Blocks:material(p)
@@ -128,8 +131,19 @@ local function brick(self, p, material)
 	if material == Enum.Material.Ice then
 		tint = Config.layer((-p.Y - 0.5) * cell).color
 	end
-	local grain = (p.X * 7 + p.Y * 3 + p.Z * 11) % 5
-	part.Color = tint:Lerp(if grain < 2 then Color3.new(0, 0, 0) else Color3.new(1, 1, 1), math.abs(grain - 2) * 0.016)
+	local theme = self.theme
+	if theme then
+		-- The theme's hue, then an irregular per-block shade (and the odd darker block) so walls read as
+		-- weathered rock rather than a tiled grid.
+		tint = tint:Lerp(theme.hue, theme.mix)
+		local h = Geology.hash(self.seed or 0, p.X, p.Y, p.Z)
+		local shade = ((h % 1000) / 1000 - 0.5) * 2 * theme.noise
+		if h % 9 == 0 then shade -= theme.noise * 0.8 end
+		part.Color = tint:Lerp(if shade < 0 then Color3.new(0, 0, 0) else Color3.new(1, 1, 1), math.abs(shade))
+	else
+		local grain = (p.X * 7 + p.Y * 3 + p.Z * 11) % 5
+		part.Color = tint:Lerp(if grain < 2 then Color3.new(0, 0, 0) else Color3.new(1, 1, 1), math.abs(grain - 2) * 0.016)
+	end
 	-- Every block is smooth plastic in its cartoon colour. If the drawn faces are slow to load (or
 	-- can't, on a device short of memory), the client's own ink outline, raised ore pieces and
 	-- crystals carry the look until they do, never Roblox's realistic rock textures.
@@ -176,6 +190,9 @@ function Blocks:expose(p, face, open)
 		and self.geology:isCave(p - Vector3.yAxis)
 	if ceiling and part.Name == "Stone" then
 		part:SetAttribute("CalciteFaces", bit32.bor(part:GetAttribute("CalciteFaces") or 0, 2^face))
+		if self.theme and Geology.hash((self.seed or 0) + 31, p.X, p.Y, p.Z) % 3 == 0 then
+			Decor.ceiling(part, self.theme, Geology.hash((self.seed or 0) + 57, p.X, p.Y, p.Z))
+		end
 	end
 	if face == Enum.NormalId.Top.Value and p.Y < -3 then
 		local feature = self.geology:feature(p + Vector3.yAxis)
