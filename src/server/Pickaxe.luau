@@ -159,7 +159,7 @@ function Pickaxe.equip(player, char)
 			streak, streakId = {}, look and look.id
 			if look then
 				streak = Looks.streak(look, tipA, tipB, function() end,
-					{ name = "Mining trail", lifetime = 0.16 + 0.025 * Looks.rank(look), scale = 0.6 })
+					{ name = "Mining trail", lifetime = 0.16 + 0.025 * Looks.rank(look), scale = 0.6, clearHead = true })
 			end
 		end
 		for _, item in streak do item.Enabled = swinging end
