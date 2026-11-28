@@ -595,7 +595,7 @@ function Menu:attention(key)
 		end
 		local owned = Skills.read(p)
 		for _, node in Guide.skills do
-			if not owned[node.id] and Skills.ready(node, owned) then
+			if not owned[node.id] and Skills.ready(node, owned, p:GetAttribute("Rebirths") or 0) then
 				return true
 			end
 		end

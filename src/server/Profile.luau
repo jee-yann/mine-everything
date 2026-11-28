@@ -490,7 +490,7 @@ function Profile.unlock(p, id)
 end
 function Profile.learn(p, id)
 	local node = Guide.byId[id]
-	if not node or p.skills[id] or not Skills.ready(node, p.skills) or Guide.points(p.xp, p.skills) < 1 then
+	if not node or p.skills[id] or not Skills.ready(node, p.skills, p.rebirths or 0) or Guide.points(p.xp, p.skills) < 1 then
 		return false
 	end
 	p.skills[id] = true

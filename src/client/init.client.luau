@@ -314,6 +314,13 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		end
 		fx:burst(point, spread, best)
 		fx:labels(finds, a, normal)
+	elseif kind == "vein" then
+		-- Blocks a Reborn talent (Vein Miner, Wide Swing) took along with the cut: `a` lists
+		-- { centre, ore name }, `point` is the face normal.
+		for _, cut in a do
+			local extra = Ores.byName[cut[2]]
+			if extra then fx:veinCut(cut[1], extra, point) end
+		end
 	elseif kind == "assay" then
 		fx:assay(a, point, spread, finds)
 	elseif kind == "caveCache" then

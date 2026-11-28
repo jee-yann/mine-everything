@@ -530,7 +530,7 @@ function Map:showPurchase(id)
 	local owned = Skills.read(self.player)
 	owned[id] = true
 	for _, child in Skills.nodes do
-		if not owned[child.id] and table.find(child.requires, id) and Skills.ready(child, owned) then
+		if not owned[child.id] and table.find(child.requires, id) and Skills.ready(child, owned, self.player:GetAttribute("Rebirths") or 0) then
 			local delta = Vector2.new(child.x - node.x, child.y - node.y)
 			local endPoint = delta - delta.Unit * 37
 			local start = delta.Unit * 34
@@ -568,7 +568,7 @@ function Map:refresh()
 	)
 	for id, item in self.nodes do
 		local learned = owned[id]
-		local ready = Skills.ready(item.node, owned)
+		local ready = Skills.ready(item.node, owned, p:GetAttribute("Rebirths") or 0)
 		local color = colors[item.node.branch]
 		local state = if learned then states.owned elseif ready then nextState else states.locked
 		if item.state ~= state then
@@ -622,6 +622,10 @@ function Map:refresh()
 				if not owned[parentId] then
 					table.insert(missing, Skills.byId[parentId].name)
 				end
+			end
+			local rebirthsNeeded = Skills.rebirthNeed[item.node.id] or 0
+			if rebirthsNeeded > (p:GetAttribute("Rebirths") or 0) then
+				table.insert(missing, if rebirthsNeeded == 1 then "1 rebirth" else rebirthsNeeded .. " rebirths")
 			end
 			self.path.Text = item.node.branch
 				.. (

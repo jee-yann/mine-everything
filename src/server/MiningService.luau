@@ -11,6 +11,8 @@ local FriendBonus = require(Shared.FriendBonus)
 local Bonuses = require(Shared.Bonuses)
 local Mining = {}
 local luckRandom = Random.new()
+-- The six cells that share a face with a cell, for Vein Miner.
+local faceSteps = { Vector3.xAxis, -Vector3.xAxis, Vector3.yAxis, -Vector3.yAxis, Vector3.zAxis, -Vector3.zAxis }
 
 -- Free crates for progress: a Starfall Crate every 5th level (two every 25th), and one for every Starfall
 -- mined. Returns the crate items given, in order.
@@ -262,10 +264,70 @@ function Mining.start(world, net, sessions, sync, hooks)
 		if streak ~= (player:GetAttribute("OreStreak") or 0) then player:SetAttribute("OreStreak", streak) end
 		local discovery = not ore.host and not profile.discoveries[name]
 		local oldLevel = Expeditions.level(profile.xp)
-		local awards, purity, units, record = Profile.recordCut(profile, name, depthBlocks, nil,
-			FriendBonus.multiplier(player:GetAttribute("FriendsHere")) * Bonuses.xp(bonus))
+		local xpBoost = FriendBonus.multiplier(player:GetAttribute("FriendsHere")) * Bonuses.xp(bonus)
+		local awards, purity, units, record = Profile.recordCut(profile, name, depthBlocks, nil, xpBoost)
 		local freeGeodes = Mining.progressGeodes(profile.col, oldLevel, Expeditions.level(profile.xp), name)
 		loot[name] = units
+		-- Reborn talents: Vein Miner also takes touching blocks of the same ore, Wide Swing the blocks
+		-- straight behind the cut. Each extra block needs pack space, the pick's Power and the server's
+		-- cell budget like any other cut, and Starfall is never taken this way: it is always mined by hand.
+		local veinCount, wideCount = Skills.bonus(profile.skills, "vein"), Skills.bonus(profile.skills, "wide")
+		local extras = {}
+		if (veinCount > 0 and not ore.host) or wideCount > 0 then
+			local grid, power = world.grid, Profile.stat(profile, "Power")
+			local levelBefore = Expeditions.level(profile.xp)
+			local function takeExtra(cell)
+				if credit < 1 or Profile.used(profile) >= Profile.stat(profile, "Capacity") then return nil end
+				local found = grid:oreAt(cell)
+				if not found or found.name == "Starfall" then return nil end
+				local required = if grid:practice(cell) then 1
+					else math.max(found.hardness, Config.strength(grid:center(cell).Y - world.origin.Y))
+				if required > power then return nil end
+				local taken = grid:take(cell)
+				if not taken then return nil end
+				world.removed += 1
+				credit -= 1
+				local more, _, extraUnits = Profile.recordCut(profile, taken.name, depthBlocks, nil, xpBoost)
+				for _, award in more do table.insert(awards, award) end
+				loot[taken.name] = (loot[taken.name] or 0) + extraUnits
+				if not taken.host and not finds[taken.name] then finds[taken.name] = grid:center(cell) end
+				table.insert(extras, { grid:center(cell), taken.name })
+				return taken
+			end
+			local start = grid:cellAt(center)
+			if veinCount > 0 and not ore.host then
+				-- Outward from the cut, one face at a time: each block taken exposes the next.
+				local frontier, seen, taken, head = { start }, { [start] = true }, 0, 1
+				while head <= #frontier and taken < veinCount do
+					local here = frontier[head]
+					head += 1
+					for _, step in faceSteps do
+						if taken >= veinCount then break end
+						local cell = here + step
+						if not seen[cell] then
+							seen[cell] = true
+							local found = grid:oreAt(cell)
+							if found and found.name == name and takeExtra(cell) then
+								taken += 1
+								table.insert(frontier, cell)
+							end
+						end
+					end
+				end
+			end
+			if wideCount > 0 then
+				local into = -request.normal
+				local step = Vector3.new(math.round(into.X), math.round(into.Y), math.round(into.Z))
+				local cell = start
+				for _ = 1, wideCount do
+					cell += step
+					if not takeExtra(cell) then break end
+				end
+			end
+			for _, id in Mining.progressGeodes(profile.col, levelBefore, Expeditions.level(profile.xp), name) do
+				table.insert(freeGeodes, id)
+			end
+		end
 		if request.speedSupply then
 			profile[request.speedSupply] = math.max(0, profile[request.speedSupply] - 1)
 		end
@@ -286,6 +348,7 @@ function Mining.start(world, net, sessions, sync, hooks)
 			end
 		end
 		net.Feedback:FireClient(player, "loot", loot, center, spread, finds, request.normal)
+		if #extras > 0 then net.Feedback:FireClient(player, "vein", extras, request.normal) end
 		if purity then net.Feedback:FireClient(player, "assay", name, purity, units, record) end
 		if discovery then
 			net.Feedback:FireClient(player, "milestone", "ORE DISCOVERED", ore.name, ore.color)

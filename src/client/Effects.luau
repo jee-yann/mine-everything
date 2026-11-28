@@ -464,6 +464,12 @@ function Effects:burst(point, spread, ore, quiet)
 	end
 end
 
+-- A block a Reborn talent took along with the cut: the light version of its break, on its own face.
+function Effects:veinCut(point, ore, normal)
+	local outward = if typeof(normal) == "Vector3" and normal.Magnitude > 0.5 then normal.Unit else Vector3.yAxis
+	self:breakFx(point + outward * (Config.Cell / 2 + 0.3), outward, ore, Ores.rarityRank[ore.rarity] or 1, true)
+end
+
 -- The rewarding part of a break, layered like the sounds: every block pops with a hit flash and
 -- dust in its colour; metal throws hot sparks and gems tinted shards; then each rarity adds more.
 -- Rare: a shockwave ring. Epic: a flash of the ore's light down the tunnel. Legendary: light rays.
