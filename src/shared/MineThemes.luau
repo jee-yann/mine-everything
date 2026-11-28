@@ -50,7 +50,7 @@ M.list = {
 	{
 		id = "Verdant", name = "Verdant Grotto", perk = "Green finds: +40% Jade, Emerald, Opal and Lumenite",
 		accent = rgb(130, 235, 140), hue = rgb(110, 160, 110), mix = 0.24, noise = 0.10,
-		rock = { rgb(96, 120, 92), rgb(76, 98, 74), rgb(128, 156, 110) },
+		rock = { rgb(112, 118, 104), rgb(90, 98, 86), rgb(134, 140, 120) },
 		light = rgb(160, 255, 190), grade = rgb(220, 255, 226),
 		particle = { texture = "rbxassetid://4509687978", color = rgb(190, 255, 140), rate = 7, speed = 0.8, size = 0.22, rise = 0.5 },
 		decor = "moss",

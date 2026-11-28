@@ -62,8 +62,8 @@ function Dressing.start(origin)
 	local folder = Instance.new("Folder")
 	folder.Name, folder.Parent = "Mine dressing", workspace
 	local floorY = origin.Y + Config.FloorY
-	local ceil = floorY + 12 -- fallback when no ceiling is found above a spot
-	local halfX = Config.HallHalfWidth
+	local ceil = floorY + 12 -- the hall's height: rock piles stop short of it
+	local halfX, midX = Config.HallHalfWidth, origin.X
 	local zBack, zFront = origin.Z + Config.HallBack, origin.Z + Config.HallFront
 	-- Drifting motes follow the camera underground: a clear box that emits through its volume.
 	local motes = part(workspace, "Mine motes", Vector3.new(44, 18, 44), CFrame.new(origin), Color3.new(1, 1, 1), nil, 1)
@@ -74,7 +74,18 @@ function Dressing.start(origin)
 	emitter.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0.35), NumberSequenceKeypoint.new(1, 1) })
 	emitter.Parent = motes
 
-	local function build()
+	-- The ceiling decor hangs where a raycast finds the hall's roof. The hall streams in (and is rebuilt on
+	-- a renewal) a moment after this runs, so a build that found no roof tries again shortly, a few times.
+	local rebuild, retries = 0, 0
+	local build
+	local function later(seconds)
+		rebuild += 1
+		local mine = rebuild
+		task.delay(seconds, function()
+			if rebuild == mine then build() end
+		end)
+	end
+	function build()
 		folder:ClearAllChildren()
 		local theme = Themes.byId[Rep:GetAttribute("MineTheme") or ""]
 		if not theme then
@@ -119,40 +130,64 @@ function Dressing.start(origin)
 			-- A different number and spacing on each side, so the hall is never mirrored.
 			local z = zFront - rng:NextNumber(3, 9)
 			while z > zBack + 3 do
-				pile(Vector3.new(side * halfX, floorY, z), out, along)
+				pile(Vector3.new(midX + side * halfX, floorY, z), out, along)
 				z -= rng:NextNumber(7, 16)
 			end
 			-- Loose rubble on the floor near the wall.
 			for _ = 1, rng:NextInteger(3, 6) do
 				local size = Vector3.new(rng:NextNumber(0.7, 1.6), rng:NextNumber(0.5, 1.1), rng:NextNumber(0.7, 1.6))
-				part(folder, "Rubble", size, CFrame.new(side * (halfX - rng:NextNumber(1.5, 4)), floorY + size.Y / 2 - 0.1, rng:NextNumber(zBack + 2, zFront - 2)) * CFrame.Angles(0, rng:NextNumber(0, 6.28), math.rad(rng:NextNumber(-12, 12))), rockColor())
+				part(folder, "Rubble", size, CFrame.new(midX + side * (halfX - rng:NextNumber(1.5, 4)), floorY + size.Y / 2 - 0.1, rng:NextNumber(zBack + 2, zFront - 2)) * CFrame.Angles(0, rng:NextNumber(0, 6.28), math.rad(rng:NextNumber(-12, 12))), rockColor())
 			end
 		end
 		do
 			local out, along = Vector3.zAxis, Vector3.xAxis
 			local x = -halfX + rng:NextNumber(2, 7)
 			while x < halfX - 3 do
-				pile(Vector3.new(x, floorY, zBack), out, along)
+				pile(Vector3.new(midX + x, floorY, zBack), out, along)
 				x += rng:NextNumber(8, 15)
 			end
 		end
 		-- The theme's ceiling growth, clustered toward the walls so the middle of the hall stays open.
 		local up = RaycastParams.new()
 		up.FilterType, up.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, { folder, motes }
-		local function ceilingAt(x, z)
+		local missed = false
+		local function above(x, z)
 			local hit = workspace:Raycast(Vector3.new(x, floorY + 4, z), Vector3.yAxis * 14, up)
-			return if hit then hit.Position.Y else ceil
+			return hit and hit.Position.Y
 		end
-		for _ = 1, rng:NextInteger(9, 14) do
+		-- The roof's height over a spot `reach` studs wide, or nil where it isn't open, level roof: a lamp,
+		-- a beam, a brace or a miner is in the way, so nothing is hung from the gallery's own fittings.
+		local function roofAt(x, z, reach)
+			local y = above(x, z)
+			if not y then
+				missed = true
+				return nil
+			end
+			for _, corner in { Vector3.new(-1, 0, -1), Vector3.new(1, 0, -1), Vector3.new(-1, 0, 1), Vector3.new(1, 0, 1) } do
+				local edge = above(x + corner.X * reach, z + corner.Z * reach)
+				if not edge or math.abs(edge - y) > 0.3 then return nil end
+			end
+			-- Lower than the open roof along the middle of the hall at this depth: it is a fitting, not the roof.
+			for _, dx in { -9, 9 } do
+				local open = above(midX + dx, z)
+				if open and y < open - 0.5 then return nil end
+			end
+			return y
+		end
+		for _ = 1, rng:NextInteger(14, 20) do
 			local side = if rng:NextNumber() < 0.5 then -1 else 1
-			local x, z = side * rng:NextNumber(halfX - 12, halfX - 1.5), rng:NextNumber(zBack + 2, zFront - 3)
-			hanging(folder, theme, Vector3.new(x, ceilingAt(x, z), z), rng, 1.3)
+			local x, z = midX + side * rng:NextNumber(halfX - 12, halfX - 2.5), rng:NextNumber(zBack + 3, zFront - 3)
+			local y = roofAt(x, z, 1.8)
+			if y then hanging(folder, theme, Vector3.new(x, y, z), rng, 1.3) end
 		end
 		if theme.decor == "stars" then
 			for _ = 1, 40 do
-				local x, z = rng:NextNumber(-halfX + 1, halfX - 1), rng:NextNumber(zBack + 1, zFront - 1)
-				part(folder, "Ceiling star", Vector3.new(0.24, 0.05, 0.24), CFrame.new(x, ceilingAt(x, z) - 0.03, z) * CFrame.Angles(0, math.rad(45), 0),
-					Color3.fromRGB(255, 245, 210), Enum.Material.Neon)
+				local x, z = midX + rng:NextNumber(-halfX + 1, halfX - 1), rng:NextNumber(zBack + 1, zFront - 1)
+				local y = roofAt(x, z, 0.2)
+				if y then
+					part(folder, "Ceiling star", Vector3.new(0.24, 0.05, 0.24), CFrame.new(x, y - 0.03, z) * CFrame.Angles(0, math.rad(45), 0),
+						Color3.fromRGB(255, 245, 210), Enum.Material.Neon)
+				end
 			end
 		end
 		local p = theme.particle
@@ -160,10 +195,22 @@ function Dressing.start(origin)
 		emitter.Rate, emitter.Speed = p.rate, NumberRange.new(p.speed * 0.5, p.speed)
 		emitter.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.4, p.size), NumberSequenceKeypoint.new(1, 0) })
 		emitter.Acceleration = Vector3.new(0, p.rise, 0)
+		if missed and retries < 5 then
+			retries += 1
+			later(3)
+		end
 	end
 	build()
-	Rep:GetAttributeChangedSignal("MineThemeSeed"):Connect(build)
-	Rep:GetAttributeChangedSignal("MineTheme"):Connect(build)
+	-- A renewal changes the seed and the theme together, just before the server rebuilds the hall. One
+	-- rebuild a moment later sees both new values and the new roof. The old dressing goes at once, so
+	-- nothing is left hanging in a hall that is changing.
+	local function renewed()
+		retries = 0
+		folder:ClearAllChildren()
+		later(2)
+	end
+	Rep:GetAttributeChangedSignal("MineThemeSeed"):Connect(renewed)
+	Rep:GetAttributeChangedSignal("MineTheme"):Connect(renewed)
 
 	Run.Heartbeat:Connect(function()
 		local camera = workspace.CurrentCamera
