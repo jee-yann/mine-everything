@@ -263,10 +263,13 @@ function Mining.start(world, net, sessions, sync, hooks)
 		end
 		if streak ~= (player:GetAttribute("OreStreak") or 0) then player:SetAttribute("OreStreak", streak) end
 		local discovery = not ore.host and not profile.discoveries[name]
-		local oldLevel = Expeditions.level(profile.xp)
+		local oldLevel, xpBefore = Expeditions.level(profile.xp), profile.xp
 		local xpBoost = FriendBonus.multiplier(player:GetAttribute("FriendsHere")) * Bonuses.xp(bonus)
 		local awards, purity, units, record = Profile.recordCut(profile, name, depthBlocks, nil, xpBoost)
-		local freeGeodes = Mining.progressGeodes(profile.col, oldLevel, Expeditions.level(profile.xp), name)
+		-- Crates for a level are given once: a miner whose level fell with the new curve has had theirs.
+		local reached = math.max(oldLevel, profile.crateLevel or 1)
+		local freeGeodes = Mining.progressGeodes(profile.col, reached, Expeditions.level(profile.xp), name)
+		profile.crateLevel = math.max(reached, Expeditions.level(profile.xp))
 		loot[name] = units
 		-- Reborn talents: Vein Miner also takes touching blocks of the same ore, Wide Swing the blocks
 		-- straight behind the cut. Each extra block needs pack space, the pick's Power and the server's
@@ -275,7 +278,6 @@ function Mining.start(world, net, sessions, sync, hooks)
 		local extras, extraDiscoveries = {}, {}
 		if (veinCount > 0 and not ore.host) or wideCount > 0 then
 			local grid, power = world.grid, Profile.stat(profile, "Power")
-			local levelBefore = Expeditions.level(profile.xp)
 			local function takeExtra(cell)
 				if credit < 1 or Profile.used(profile) >= Profile.stat(profile, "Capacity") then return nil end
 				local found = grid:oreAt(cell)
@@ -326,9 +328,10 @@ function Mining.start(world, net, sessions, sync, hooks)
 				end
 			end
 			-- Crates for levels gained from the extra blocks only: the cut's own Starfall crate is given above.
-			for _, id in Mining.progressGeodes(profile.col, levelBefore, Expeditions.level(profile.xp), nil) do
+			for _, id in Mining.progressGeodes(profile.col, profile.crateLevel, Expeditions.level(profile.xp), nil) do
 				table.insert(freeGeodes, id)
 			end
+			profile.crateLevel = math.max(profile.crateLevel, Expeditions.level(profile.xp))
 		end
 		if request.speedSupply then
 			profile[request.speedSupply] = math.max(0, profile[request.speedSupply] - 1)
@@ -349,7 +352,9 @@ function Mining.start(world, net, sessions, sync, hooks)
 				net.Feedback:FireClient(player, "titleUnlocked", rank.name)
 			end
 		end
-		net.Feedback:FireClient(player, "loot", loot, center, spread, finds, request.normal)
+		-- The XP this cut earned (the blocks a Reborn talent took with it included), so the "+XP" shown is
+		-- exactly this cut's.
+		net.Feedback:FireClient(player, "loot", loot, center, spread, finds, request.normal, profile.xp - xpBefore)
 		if #extras > 0 then net.Feedback:FireClient(player, "vein", extras, request.normal) end
 		if purity then net.Feedback:FireClient(player, "assay", name, purity, units, record) end
 		if discovery then

@@ -38,6 +38,7 @@ function Data.snapshot(p)
 		oreCompass = p.oreCompass, auraOff = p.auraOff,
 		mined = p.mined,
 		xp = p.xp,
+		crateLevel = p.crateLevel,
 		title = p.title,
 		skills = table.clone(p.skills),
 		counts = table.clone(p.counts),
@@ -100,7 +101,9 @@ end
 
 -- Miner levels share the court's global board with depths, so they get their own ranking.
 local function levelStore()
-	return DSS:GetOrderedDataStore(Config.StoreName .. "_Levels", if RunService:IsStudio() then "studio" else "live")
+	-- "_Levels2": levels on the 100-hour curve. The first board ("_Levels") still holds old-curve levels
+	-- for miners who haven't been back, which would sit above everyone for ever.
+	return DSS:GetOrderedDataStore(Config.StoreName .. "_Levels2", if RunService:IsStudio() then "studio" else "live")
 end
 
 function Data.globalLevels()

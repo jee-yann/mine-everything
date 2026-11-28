@@ -50,7 +50,10 @@ function Checkout.new(hud, net, reveal)
 	local shade = Instance.new("TextButton")
 	shade.Name, shade.Text, shade.AutoButtonColor = "Shade", "", false
 	shade.Size, shade.BackgroundColor3, shade.BackgroundTransparency = UDim2.fromScale(1, 1), W.ink, 0.35
+	-- First person locks the pointer to the middle of the screen: a visible modal button frees it.
+	shade.Modal = true
 	shade.Parent = gui
+	hud:addPopup(gui)
 	-- The waiting screen: a turning ring and what's happening.
 	local wait = W.frame(gui, "Waiting", 0, 0, 380, 190, W.white, 22)
 	W.anchor(wait, 0.5, 0.5, UDim2.fromScale(0.5, 0.5))
@@ -236,7 +239,7 @@ local function describe(kind, item, goldGiven)
 			"Open in Inventory", if item.cosmetic.kind == "trail" then "MiningTrails" else "PlayerFX"
 	end
 	if item.key == "StarterPack" then
-		return W.rich("2 Starfall Crates, 30 min of 2× Gold (on now) and a Haste Tonic. Your crates are in your Inventory."), "Open a crate", "crate"
+		return W.rich("3 Starfall Crates, 30 min of 2× Gold (on now) and a Haste Tonic. Your crates are in your Inventory."), "Open a crate", "crate"
 	end
 	if item.minutes and item.group == "Gold" then
 		return "+" .. W.goldAmount(goldGiven or 0) .. " gold, " .. S.duration(item.minutes) .. " of your earnings.", nil, nil

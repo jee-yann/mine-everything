@@ -19,7 +19,8 @@ local Profile = {}
 function Profile.new()
 	return {
 		version = 1,
-		progression = 4,
+		progression = 5,
+		crateLevel = 1,
 		introSeen = false,
 		firstTrip = {},
 		analytics = Analytics.record(true),
@@ -257,7 +258,7 @@ function Profile.valid(p)
 	if p.xp ~= nil and not integer(p.xp, 9e15) then
 		return false
 	end
-	for _, key in { "flares", "dailyClaim" } do
+	for _, key in { "flares", "dailyClaim", "crateLevel" } do
 		if p[key] ~= nil and not integer(p[key], 9e15) then
 			return false
 		end
@@ -408,6 +409,18 @@ function Profile.upgradeSave(p)
 			p.xp += Ores.byName[name].xp * count
 		end
 	end
+	-- The 100-hour level curve (Expeditions.levelXP). The XP saved is the same, so the level it makes
+	-- is lower: skills already learned stay (no new points until the level catches up), the crates
+	-- for every fifth level were already given up to the old level (crateLevel), and a title worn
+	-- from a level the miner no longer has goes back to the one their level gives.
+	if p.progression < 5 then
+		p.crateLevel = Expeditions.oldLevel(p.xp)
+		if p.title and Expeditions.ranks[p.title] and Expeditions.ranks[p.title].level > Expeditions.level(p.xp) then
+			p.title = nil
+		end
+		p.progression = 5
+	end
+	p.crateLevel = p.crateLevel or 1
 	p.viewed = p.viewed or {}
 	p.skills = p.skills or {}
 	-- Saves from before analytics count as already logged: only new miners make the funnels.

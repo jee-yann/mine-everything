@@ -99,7 +99,10 @@ function Reveal.new(hud, net)
 	local shade = Instance.new("TextButton")
 	shade.Name, shade.Text, shade.AutoButtonColor = "Shade", "", false
 	shade.Size, shade.BackgroundColor3, shade.BackgroundTransparency = UDim2.fromScale(1, 1), W.ink, 0.25
+	-- First person locks the pointer to the middle of the screen: a visible modal button frees it.
+	shade.Modal = true
 	shade.Parent = gui
+	hud:addPopup(gui)
 	shade.Activated:Connect(function() self:skip() end)
 	local stage = W.frame(gui, "Stage", 0, 0, 560, 560, W.ink)
 	stage.BackgroundTransparency = 1
