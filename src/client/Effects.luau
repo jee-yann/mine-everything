@@ -22,7 +22,73 @@ function Effects.new()
 	glints.SpreadAngle, glints.Size = Vector2.new(120, 120), NumberSequence.new(0.75, 0)
 	glints.Parent = sparkOrigin
 	self.glints, self.sparkOrigin = glints, sparkOrigin
+	self.breakRig = Effects.breakRig()
 	return self
+end
+
+-- The reusable emitters a block break fires (see Effects:burst). They sit on one attachment that
+-- moves to each break and turns to face out of the rock, and only ever Emit, so nothing is made or
+-- destroyed per break.
+local textures = require(shared.CosmeticLooks).textures
+local function nums(...)
+	local points = {}
+	for i, pair in { ... } do points[i] = NumberSequenceKeypoint.new(pair[1], pair[2]) end
+	return NumberSequence.new(points)
+end
+function Effects.breakRig()
+	local at = Instance.new("Attachment")
+	at.Name, at.Parent = "Block break", workspace.Terrain
+	local function emitter(name, texture, light)
+		local e = Instance.new("ParticleEmitter")
+		e.Name, e.Texture, e.Rate, e.Enabled = name, texture, 0, true
+		e.LightEmission, e.LightInfluence = light, 1 - light
+		e.Parent = at
+		return e
+	end
+	local rig = { at = at }
+	-- A hit flash that pops and fades in a tenth of a second.
+	rig.flash = emitter("Hit flash", textures.glow, 1)
+	rig.flash.Lifetime, rig.flash.Speed = NumberRange.new(0.12), NumberRange.new(0)
+	rig.flash.Transparency = nums({ 0, 0.15 }, { 1, 1 })
+	-- Dust in the rock's colour, pushed out of the face and settling.
+	rig.dust = emitter("Break dust", textures.smoke, 0)
+	rig.dust.Lifetime, rig.dust.Speed = NumberRange.new(0.35, 0.7), NumberRange.new(4, 10)
+	rig.dust.Drag, rig.dust.SpreadAngle, rig.dust.Acceleration = 6, Vector2.new(110, 110), Vector3.new(0, -2, 0)
+	rig.dust.Transparency = nums({ 0, 0.45 }, { 1, 1 })
+	rig.dust.Rotation, rig.dust.RotSpeed = NumberRange.new(0, 360), NumberRange.new(-60, 60)
+	-- Hot sparks off metal, arcing down.
+	rig.sparks = emitter("Metal sparks", textures.embers, 1)
+	rig.sparks.Lifetime, rig.sparks.Speed = NumberRange.new(0.3, 0.6), NumberRange.new(12, 22)
+	rig.sparks.Acceleration, rig.sparks.Drag, rig.sparks.SpreadAngle = Vector3.new(0, -40, 0), 2, Vector2.new(60, 60)
+	rig.sparks.Orientation, rig.sparks.Brightness = Enum.ParticleOrientation.VelocityParallel, 2
+	rig.sparks.Size = nums({ 0, 0.5 }, { 1, 0 })
+	rig.sparks.Color = ColorSequence.new(Color3.fromRGB(255, 250, 220), Color3.fromRGB(255, 140, 40))
+	-- Glassy shards off gems, tumbling.
+	rig.shards = emitter("Crystal shards", textures.shards, 1)
+	rig.shards.Brightness = 1.6
+	rig.shards.Lifetime, rig.shards.Speed = NumberRange.new(0.4, 0.75), NumberRange.new(8, 14)
+	rig.shards.Acceleration, rig.shards.Drag, rig.shards.SpreadAngle = Vector3.new(0, -30, 0), 1.5, Vector2.new(75, 75)
+	rig.shards.Rotation, rig.shards.RotSpeed = NumberRange.new(0, 360), NumberRange.new(-300, 300)
+	rig.shards.Size = nums({ 0, 0.9 }, { 1, 0.15 })
+	-- Rare and up: a shockwave ring, then light rays and a swirl for the rarest.
+	rig.ring = emitter("Shockwave", textures.ring, 1)
+	rig.ring.Lifetime, rig.ring.Speed = NumberRange.new(0.35), NumberRange.new(0)
+	rig.ring.Transparency = nums({ 0, 0.15 }, { 1, 1 })
+	rig.rays = emitter("Light rays", textures.rays, 1)
+	rig.rays.Lifetime, rig.rays.Speed = NumberRange.new(0.55), NumberRange.new(0)
+	rig.rays.Rotation, rig.rays.RotSpeed = NumberRange.new(0, 360), NumberRange.new(30, 60)
+	rig.rays.Transparency = nums({ 0, 0.3 }, { 1, 1 })
+	rig.swirl = emitter("Find swirl", textures.vortex, 1)
+	rig.swirl.Lifetime, rig.swirl.Speed = NumberRange.new(0.6), NumberRange.new(0)
+	rig.swirl.Rotation, rig.swirl.RotSpeed = NumberRange.new(0, 360), NumberRange.new(220, 320)
+	rig.swirl.Transparency = nums({ 0, 0.25 }, { 1, 1 })
+	-- Epic and up: a flash of the ore's light across the tunnel.
+	for _, e in { rig.flash, rig.ring, rig.rays, rig.swirl } do
+		e.Brightness = 2.5
+	end
+	rig.light = Instance.new("PointLight")
+	rig.light.Name, rig.light.Brightness, rig.light.Shadows, rig.light.Parent = "Find light", 0, false, at
+	return rig
 end
 function Effects:chime(pitch)
 	Audio.reward(pitch)
@@ -362,12 +428,14 @@ function Effects:burst(point, spread, ore, quiet)
 	local outward = if camera and (camera.CFrame.Position - point).Magnitude > 0.1
 		then (camera.CFrame.Position - point).Unit
 		else Vector3.yAxis
-	local rare = Ores.rarityRank[ore.rarity] >= Ores.rarityRank.Rare
+	local rank = Ores.rarityRank[ore.rarity] or 1
+	local rare = rank >= Ores.rarityRank.Rare
 	if rare then
 		self.sparkOrigin.WorldPosition = point + outward * (Config.Cell / 2 + 0.5)
 		self.glints.Color = ColorSequence.new(ore.color, Color3.new(1, 1, 1))
-		self.glints:Emit(9)
+		self.glints:Emit(if quiet then 5 else 9 + 3 * (rank - Ores.rarityRank.Rare))
 	end
+	self:breakFx(point + outward * (Config.Cell / 2 + 0.3), outward, ore, rank, quiet)
 	for i = 1, math.min(if rare then 10 else 6, 28 - self.activeChips) do
 		local chip = Instance.new("Part")
 		chip.Name, chip.Anchored, chip.CanCollide, chip.CanTouch, chip.CanQuery, chip.CastShadow =
@@ -395,4 +463,78 @@ function Effects:burst(point, spread, ore, quiet)
 		Debris:AddItem(chip, 0.36)
 	end
 end
+
+-- The rewarding part of a break, layered like the sounds: every block pops with a hit flash and
+-- dust in its colour; metal throws hot sparks and gems tinted shards; then each rarity adds more.
+-- Rare: a shockwave ring. Epic: a flash of the ore's light down the tunnel. Legendary: light rays.
+-- Mythic: a swirl and a second ring. Starfall: all of it, bigger. Other miners' breaks (`quiet`) get
+-- a lighter version, and Reduce Motion (or the menu-motion setting) drops the flashes, light and rays.
+local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
+local stone = Color3.fromRGB(150, 145, 140)
+local dustFor = { earth = 12, rock = 8, metal = 4, crystal = 3, celestial = 4 }
+function Effects:breakFx(origin, outward, ore, rank, quiet)
+	local rig = self.breakRig
+	if not rig then return end
+	local player = Players.LocalPlayer
+	local motion = not quiet and player:GetAttribute("MenuMotion") ~= false and not GuiService.ReducedMotionEnabled
+	local kind = Audio.familyOf(ore.name)
+	local side = outward:Cross(Vector3.yAxis)
+	side = if side.Magnitude > 0.01 then side.Unit else Vector3.xAxis
+	rig.at.WorldCFrame = CFrame.fromMatrix(origin, side, outward)
+	local color, glow = ore.color, ore.color:Lerp(Color3.new(1, 1, 1), 0.45)
+	local amount = if quiet then 0.5 else 1
+
+	if motion then
+		local size = 2.2 + 0.55 * rank
+		rig.flash.Size = nums({ 0, size * 0.6 }, { 1, size })
+		rig.flash.Color = ColorSequence.new(glow)
+		rig.flash:Emit(1)
+	end
+	local dust = math.ceil((dustFor[kind] or 4) * amount)
+	rig.dust.Color = ColorSequence.new(color:Lerp(stone, if kind == "earth" then 0.15 else 0.45))
+	rig.dust.Size = nums({ 0, if kind == "earth" then 1.4 else 1 }, { 1, if kind == "earth" then 3.4 else 2.6 })
+	rig.dust:Emit(dust)
+	if kind == "metal" then
+		rig.sparks:Emit(math.ceil((10 + 2 * rank) * amount))
+	elseif kind == "crystal" or kind == "celestial" then
+		rig.shards.Color = ColorSequence.new(glow, color)
+		rig.shards:Emit(math.ceil((6 + 2 * rank) * amount))
+	end
+	if rank < Ores.rarityRank.Rare then return end
+
+	if motion then
+		local reach = 3 + rank
+		rig.ring.Color = ColorSequence.new(glow, color)
+		rig.ring.Size = nums({ 0, 0.6 }, { 1, reach })
+		rig.ring:Emit(1)
+	end
+	if rank >= Ores.rarityRank.Epic and motion then
+		rig.light.Color, rig.light.Range = glow, 10 + 2 * rank
+		rig.light.Brightness = 2.5 + 0.6 * rank
+		Tween:Create(rig.light, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Brightness = 0 }):Play()
+	end
+	if rank >= Ores.rarityRank.Legendary and motion then
+		rig.rays.Color = ColorSequence.new(glow, color)
+		rig.rays.Size = nums({ 0, 1 }, { 1, 4 + rank })
+		rig.rays:Emit(if rank >= 7 then 2 else 1)
+	end
+	if rank >= Ores.rarityRank.Mythic and motion then
+		rig.swirl.Color = ColorSequence.new(glow, color)
+		rig.swirl.Size = nums({ 0, 1 }, { 1, 2 + rank * 0.6 })
+		rig.swirl:Emit(1)
+		task.delay(0.09, function()
+			rig.ring.Size = nums({ 0, 0.6 }, { 1, 5 + rank })
+			rig.ring:Emit(1)
+		end)
+	end
+	if rank >= 7 and motion then
+		-- Starfall: a second, larger wave of shards and glints after the first.
+		task.delay(0.14, function()
+			rig.shards:Emit(18)
+			self.glints:Emit(16)
+		end)
+	end
+end
+
 return Effects

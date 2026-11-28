@@ -162,6 +162,8 @@ local family = {
 local function familyOf(ore)
 	return family[ore] or "crystal"
 end
+-- The break effects (Effects:burst) use the same families, so what you see matches what you hear.
+Audio.familyOf = familyOf
 -- Break level and EQ (low, mid, high dB) for each family.
 local familyMix = {
 	rock = { level = 0.12, eq = { 0, 0, -2 } },
