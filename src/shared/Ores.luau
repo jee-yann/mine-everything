@@ -378,13 +378,14 @@ local list = {
 	},
 	-- The rebirth layers below the Starfall Crater (GameConfig.Layers with `rebirths`). Each holds one
 	-- signature ore, rarer the deeper it lies, down to Eternium at one block in a million. `deep` ores
-	-- are found only there, so they may be worth more than Starfall.
+	-- are found only there, so they may be worth more than Starfall. Their hardness is their layer's
+	-- stone grade (15 to 19), so each needs that layer's pick.
 	{
 		name = "Duskiron",
 		rarity = "Epic",
 		value = 32000,
 		xp = 110,
-		hardness = 14,
+		hardness = 15,
 		effort = 4.6,
 		material = Enum.Material.WoodPlanks,
 		color = rgb(96, 108, 150),
@@ -396,7 +397,7 @@ local list = {
 		rarity = "Mythic",
 		value = 400000,
 		xp = 600,
-		hardness = 14,
+		hardness = 15,
 		effort = 5.2,
 		material = Enum.Material.Wood,
 		color = rgb(255, 96, 40),
@@ -411,7 +412,7 @@ local list = {
 		rarity = "Mythic",
 		value = 1200000,
 		xp = 1200,
-		hardness = 14,
+		hardness = 16,
 		effort = 5.6,
 		material = Enum.Material.Carpet,
 		color = rgb(255, 128, 232),
@@ -426,7 +427,7 @@ local list = {
 		rarity = "Divine",
 		value = 4000000,
 		xp = 2500,
-		hardness = 14,
+		hardness = 17,
 		effort = 6,
 		material = Enum.Material.Plastic,
 		color = rgb(255, 184, 72),
@@ -441,7 +442,7 @@ local list = {
 		rarity = "Divine",
 		value = 25000000,
 		xp = 6000,
-		hardness = 14,
+		hardness = 18,
 		effort = 6.5,
 		material = Enum.Material.SmoothPlastic,
 		color = rgb(140, 206, 255),
@@ -457,7 +458,7 @@ local list = {
 		-- One block in a million, and only in the Endless Core: the rarest thing in the mine.
 		value = 250000000,
 		xp = 25000,
-		hardness = 14,
+		hardness = 19,
 		effort = 7,
 		material = Enum.Material.ForceField,
 		color = rgb(255, 240, 176),
@@ -498,10 +499,15 @@ for _, m in { Enum.Material.Rock, Enum.Material.Slate, Enum.Material.Basalt, Enu
 	byMaterial[m] = byName.Stone
 end
 
--- Deeper stone cuts slower: a steep climb through the first six grades, then a gentler one.
+-- Deeper stone cuts slower: a steep climb through the first six grades, then a gentler one up to the
+-- Starcaller's (Starfall's hardness). The rebirth layers' grades above that climb steeply again:
+-- 1.28, 1.6, 1.94, 2.33 and 3 times the Starcaller's grade.
+local deepGrades = { 1.28, 1.6, 1.94, 2.33, 3 }
 local function strengthFactor(strength)
 	local s = strength or 1
-	return 1 + 0.45 * math.min(s - 1, 5) + 0.3 * math.max(s - 6, 0)
+	local top = byName.Starfall.hardness
+	local factor = 1 + 0.45 * math.min(s - 1, 5) + 0.3 * math.max(math.min(s, top) - 6, 0)
+	return if s > top then factor * deepGrades[math.min(s - top, #deepGrades)] else factor
 end
 -- A pick stronger than a block needs cuts it a little faster: 7% per spare Power, up to 28%.
 local function surplusFactor(power, required)

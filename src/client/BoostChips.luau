@@ -26,6 +26,7 @@ local timedGroup = {
 	goldTonic = "gold", gold2 = "gold",
 	luck2 = "luck", server = "luck",
 	autosell = "pack",
+	emberTea = "mining", scholar = "xp", dowser = "luck", gilding = "gold", salve = "move",
 }
 -- Passes that last: their group and what they add.
 local passes = {

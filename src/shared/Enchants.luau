@@ -4,9 +4,12 @@
 --
 -- Essence is the currency. It comes from offering the mine's mystery ores and the rebirth layers'
 -- ores at the altar instead of selling them (`essence` below), never from Robux. A roll costs
--- `rollCost` Essence and gives one random power, by rarity (`rarities`). One of the rebirth layers'
--- signature ores can be offered whole instead, for a roll that starts at a higher rarity
--- (`offerings`). The miner then keeps the new power or the one already in the slot.
+-- `rollCost` Essence and gives one random power, by rarity (`rarities`). The miner then keeps the new
+-- power or the one already in the slot.
+--
+-- Enchanting is the end game, and the perfect pick is meant to take a long time: an Eternium, one
+-- block in a million, is worth 100 rolls, and everything else is counted from that. A mystery ore
+-- from the middle of the mine is worth about a hundredth of a roll.
 --
 -- Balance. A power's worth is the extra blocks it breaks per cut by hand: about +0.3 for Common,
 -- +0.5 Rare, +0.8 Epic, +1.2 Legendary, +2 Mythic and +3 Divine. Plain rock a power breaks
@@ -16,7 +19,7 @@
 local Enchants = {}
 local rgb = Color3.fromRGB
 
-Enchants.rollCost = 25
+Enchants.rollCost = 250
 -- After this many rolls in a row below Legendary, the next roll is Legendary or better.
 Enchants.pityAt = 50
 -- Rebirths needed for each slot. A pick never holds two powers of one family.
@@ -56,16 +59,6 @@ Enchants.essence = {
 -- Listed in this order at the altar.
 Enchants.essenceOrder = { "Sunstone", "Amethyst", "Lumenite", "Emberglass", "Resonite", "Voidshard", "Duskiron",
 	"Magmacore", "Prismheart", "Eclipsite", "Astralite", "Eternium" }
-
--- One of these ores, offered whole, pays for a roll that can't come up below `min`. `chances`
--- replaces the usual odds among the rarities it lists.
-Enchants.offerings = {
-	Magmacore = { min = "Epic" },
-	Prismheart = { min = "Legendary" },
-	Eclipsite = { min = "Mythic" },
-	Astralite = { min = "Mythic", chances = { Mythic = 75, Divine = 25 } },
-	Eternium = { min = "Divine" },
-}
 
 -- Families: what a power does. `text` describes one power of the family, `about` the family as a
 -- whole and `short` one power's numbers alone, for the list of every power on the Enchanting card.
@@ -184,18 +177,15 @@ function Enchants.slotOpen(slot, rebirths)
 	return need ~= nil and (rebirths or 0) >= need
 end
 
--- The odds of each rarity for a roll: the usual ones, cut off below `offering.min` (or replaced by
--- `offering.chances`), or below Legendary when `pity` is due. Returns { [rarity] = percent }, adding
--- to 100.
-function Enchants.odds(offering, pity)
-	local least = if offering then Enchants.rank[offering.min] else 1
-	if pity then least = math.max(least, Enchants.pityRank) end
+-- The odds of each rarity for a roll: the usual ones, or with those below Legendary left out when
+-- `pity` is due. Returns { [rarity] = percent }, adding to 100.
+function Enchants.odds(pity)
+	local least = if pity then Enchants.pityRank else 1
 	local odds, total = {}, 0
 	for i, rarity in Enchants.rarities do
 		if i >= least then
-			local chance = if offering and offering.chances then offering.chances[rarity.name] or 0 else rarity.chance
-			odds[rarity.name] = chance
-			total += chance
+			odds[rarity.name] = rarity.chance
+			total += rarity.chance
 		end
 	end
 	for name, chance in odds do
@@ -206,8 +196,8 @@ end
 
 -- Rolls a power. `rng` is a Random; `exclude` is a family the other slot already holds. Returns
 -- the power.
-function Enchants.roll(rng, offering, pity, exclude)
-	local odds = Enchants.odds(offering, pity)
+function Enchants.roll(rng, pity, exclude)
+	local odds = Enchants.odds(pity)
 	local at, picked = rng:NextNumber() * 100, nil
 	for _, rarity in Enchants.rarities do
 		local chance = odds[rarity.name]

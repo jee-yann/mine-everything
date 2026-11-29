@@ -1,6 +1,6 @@
 -- Enchanting: the pick's powers, rolled at the Enchanting Altar. The rules come from Shared.Enchants
 -- and the server decides every roll; this card shows Essence, the two slots, the roll and its
--- reveal, and the ores that can be offered. It opens anywhere, but rolling and offering need the
+-- reveal, and the ores that give Essence. It opens anywhere, but rolling and offering need the
 -- altar.
 local Gui = game:GetService("GuiService")
 local Run = game:GetService("RunService")
@@ -120,48 +120,28 @@ function Panel.new(menu)
 	self.chips = {}
 	for i, name in Enchants.essenceOrder do
 		local ore = Ores.byName[name]
-		local b = W.clearButton(page, name .. " offering", 264 + ((i - 1) % 6) * 84, 176 + math.floor((i - 1) / 6) * 60, 80, 56, "Select")
+		local b = W.clearButton(page, name .. " offering", 264 + ((i - 1) % 4) * 126, 176 + math.floor((i - 1) / 4) * 66, 122, 60, "Select")
 		W.round(b, 10)
 		local paint = W.enamelPanel(b, deep[1], deep[2], 10)
-		local swatch = W.frame(b, "Swatch", 8, 8, 14, 14, ore.color, 4)
+		local swatch = W.frame(b, "Swatch", 9, 9, 16, 16, ore.color, 4)
 		W.stroke(swatch, W.navy, 2)
-		local title = words(b, "", 27, 5, 50, 20, 13, nil, true)
-		W.largest(title, 13, 8)
-		local held = words(b, "", 6, 25, 68, 14, 13, pale)
-		local gain = words(b, "", 6, 39, 68, 14, 12, rgb(255, 244, 170))
+		local title = words(b, "", 31, 5, 86, 24, 17, nil, true)
+		W.largest(title, 17, 10)
+		local held = words(b, "", 8, 32, 50, 22, 15, pale, true)
+		local gain = words(b, "", 56, 32, 60, 22, 15, rgb(255, 244, 170))
+		gain.TextXAlignment = Enum.TextXAlignment.Right
+		W.largest(gain, 15, 10)
 		self.chips[i] = { ore = ore, button = b, paint = paint, title = title, held = held, gain = gain }
 		b.Activated:Connect(function() self:offer(name) end)
 	end
-
-	-- Right, bottom: one whole ore for a roll that starts higher.
-	words(page, "Offer one whole for a better roll", 268, 298, 300, 24, 19, nil, true)
 	-- Selling the whole pack leaves these ores for the altar, unless the miner would sooner have gold.
-	self.keepOres = W.button(page, "Keep ores", 574, 296, 190, 26, rgb(110, 104, 170), "", "Select")
-	self.keepOres.TextSize = 13
+	W.largest(words(page, "Selling your whole pack keeps these ores", 268, 378, 330, 26, 16, pale, true), 16, 11)
+	self.keepOres = W.button(page, "Keep ores", 618, 378, 146, 26, rgb(110, 104, 170), "", "Select")
+	self.keepOres.TextSize = 15
 	self.keepOres.Activated:Connect(function()
 		local keeping = menu.player:GetAttribute("KeepAltarOres") ~= false
 		menu.net.Action:FireServer("Preference", "KeepAltarOres", not keeping)
 	end)
-	self.wholes = {}
-	local order = {}
-	for _, name in Enchants.essenceOrder do
-		if Enchants.offerings[name] then table.insert(order, name) end
-	end
-	local width = math.floor((500 - (#order - 1) * 5) / #order)
-	for i, name in order do
-		local ore, terms = Ores.byName[name], Enchants.offerings[name]
-		local b = W.clearButton(page, name .. " roll", 264 + (i - 1) * (width + 5), 326, width, 76, "Buy")
-		W.round(b, 12)
-		local paint = W.enamelPanel(b, deep[1], deep[2], 12)
-		local swatch = W.frame(b, "Swatch", 8, 9, 14, 14, ore.color, 4)
-		W.stroke(swatch, W.navy, 2)
-		local title = words(b, "", 27, 6, width - 31, 20, 14, nil, true)
-		W.largest(title, 14, 9)
-		words(b, if terms.min == "Divine" then "Divine" else terms.min .. " +", 4, 28, width - 8, 22, 17, Enchants.rarityColor(terms.min))
-		local held = words(b, "", 4, 52, width - 8, 18, 13, pale)
-		self.wholes[i] = { ore = ore, button = b, paint = paint, title = title, held = held }
-		b.Activated:Connect(function() self:press(name) end)
-	end
 
 	Run.RenderStepped:Connect(function()
 		if card.modal.Visible then self:animate(os.clock()) end
@@ -222,21 +202,19 @@ function Panel:busy()
 	return self.spinning or self.asked ~= nil
 end
 
--- Asks the server for a roll, paid in Essence or with one whole `offering` ore.
-function Panel:press(offering)
+-- Asks the server for a roll.
+function Panel:press()
 	local player = self.menu.player
 	if self:busy() or player:GetAttribute("EnchantPending") then return end
 	self.reply, self.landed = nil, nil
 	if not self:atAltar() then
-		self.reply = "Visit the Enchanting Altar behind spawn to roll."
-	elseif offering and (player:GetAttribute("Held" .. offering) or 0) < 1 then
-		self.reply = "You have none to offer. It lies in the rebirth layers."
-	elseif not offering and (player:GetAttribute("Essence") or 0) < Enchants.rollCost then
+		self.reply = "Visit the Enchanting Altar, between Jobs and Field Supplies, to roll."
+	elseif (player:GetAttribute("Essence") or 0) < Enchants.rollCost then
 		self.reply = "Not enough Essence. Offer mystery ores to earn it."
 	else
 		local sent = os.clock()
 		self.asked = sent
-		self.menu.net.Action:FireServer("EnchantRoll", self.slot, offering)
+		self.menu.net.Action:FireServer("EnchantRoll", self.slot)
 		task.delay(5, function()
 			if self.asked == sent then
 				self.asked = nil
@@ -252,7 +230,7 @@ function Panel:offer(name)
 	if self:busy() then return end
 	self.reply = nil
 	if not self:atAltar() then
-		self.reply = "Visit the Enchanting Altar behind spawn to offer ore."
+		self.reply = "Visit the Enchanting Altar, between Jobs and Field Supplies, to offer ore."
 		Audio.denied()
 	else
 		self.menu.net.Action:FireServer("Infuse", name)
@@ -264,7 +242,7 @@ function Panel:undo()
 	if self:busy() then return end
 	self.reply = nil
 	if not self:atAltar() then
-		self.reply = "Visit the Enchanting Altar behind spawn to take ore back."
+		self.reply = "Visit the Enchanting Altar, between Jobs and Field Supplies, to take ore back."
 		Audio.denied()
 	else
 		self.menu.net.Action:FireServer("InfuseUndo")
@@ -324,7 +302,7 @@ function Panel:refresh()
 	local pending = pendingId and Enchants.byId[pendingId]
 	local at = self:atAltar()
 	self.essence.Text = W.goldAmount(essence)
-	self.card.sub.Text = if at then "Roll powers for your pick with Essence." else "Powers for your pick. Roll at the altar behind spawn."
+	self.card.sub.Text = if at then "Roll powers for your pick with Essence." else "Powers for your pick. Roll at the altar between Jobs and Supplies."
 
 	-- Offerings.
 	local any = false
@@ -333,10 +311,10 @@ function Panel:refresh()
 		local each = Enchants.essence[chip.ore.name]
 		chip.title.Text = shownName(player, chip.ore)
 		chip.held.Text = if held > 0 then "×" .. held else "none"
-		chip.gain.Text = if held > 0 then "+" .. W.number(each * held) else "+" .. W.number(each) .. " each"
+		chip.gain.Text = if held > 0 then "+" .. W.number(each * held) else W.number(each) .. " each"
 		chip.button.Interactable = held > 0
 		chip.paint.Color = if held > 0 then ColorSequence.new(violet[1], violet[2]) else ColorSequence.new(deep[1], deep[2])
-		if held > 0 and not Enchants.offerings[chip.ore.name] then any = true end
+		if held > 0 then any = true end
 	end
 	self.offerAll.Visible = any
 	local back = player:GetAttribute("EssenceOffered") or 0
@@ -357,15 +335,8 @@ function Panel:refresh()
 		table.insert(shares, W.colored(string.format("%s %g%%", rarity.name, rarity.chance), rarity.color))
 	end
 	self.powersIntro.Text = table.concat(shares, "  ·  ") .. "   ·   bright = on your pick"
-	for _, whole in self.wholes do
-		local held = player:GetAttribute("Held" .. whole.ore.name) or 0
-		whole.title.Text = shownName(player, whole.ore)
-		whole.held.Text = if held > 0 then "You have " .. held else "none held"
-		whole.button.Interactable = held > 0 and not pending
-		whole.paint.Color = if held > 0 then ColorSequence.new(violet[1], violet[2]) else ColorSequence.new(deep[1], deep[2])
-	end
 	local keeping = player:GetAttribute("KeepAltarOres") ~= false
-	self.keepOres.Text = if keeping then "Sell all keeps these: On" else "Sell all keeps these: Off"
+	self.keepOres.Text = if keeping then "On" else "Off"
 	self.keepOres.BackgroundColor3 = if keeping then rgb(86, 196, 84) else rgb(150, 154, 176)
 	if self.spinning then
 		self.stageTitle.Text, self.stageDetail.Text = "Rolling…", ""
@@ -413,7 +384,7 @@ function Panel:refresh()
 	end
 	local pity = player:GetAttribute("EnchantPity") or 0
 	local due = pity + 1 >= Enchants.pityAt
-	for name, chance in Enchants.odds(nil, due) do
+	for name, chance in Enchants.odds(due) do
 		self.oddsLabels[name].Text = name .. "\n" .. string.format("%g%%", math.floor(chance * 10 + 0.5) / 10)
 	end
 	for name, label in self.oddsLabels do
@@ -427,7 +398,7 @@ function Panel:refresh()
 	self.rollPaint.Color = if self.live then green else grey
 	self.roll.Interactable = not pending and not self.asked
 	self.note.Text = self.reply or (if pending then "Keep it replaces the power in slot " .. pendingSlot .. "."
-		elseif not at then "Find the altar behind spawn, before the Miners Court."
+		elseif not at then "Find the altar between Jobs and Field Supplies."
 		elseif not enough then "Mystery ores and the rebirth layers' ores give Essence."
 		elseif due then "Next roll is Legendary or better!"
 		else string.format("Legendary or better within %d rolls.", Enchants.pityAt - pity))

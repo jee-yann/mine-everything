@@ -181,7 +181,7 @@ function Panel:refresh()
 		else "You keep some of your gold: the more you have, the smaller the share.")
 	self.note.Text = self.reply or (if self.confirming then "Pack, gear and supplies reset. Press again to rebirth."
 		elseif ready then "Ready when you are."
-		else "Starfall lies only in the Starfall Crater, for the Starcaller Pick.")
+		else "Starfall lies from the Starfall Crater down, for the Starcaller Pick.")
 	for _, item in self.perks do
 		item.after.Text, item.now.Text = item.perk.text(n + 1), "Now " .. item.perk.text(n)
 	end

@@ -3,6 +3,7 @@
 local Shared = game:GetService("ReplicatedStorage").Shared
 local C, Bonuses = require(Shared.Collectibles), require(Shared.Bonuses)
 local E, Skills = require(Shared.Expeditions), require(Shared.Skills)
+local Materials = require(Shared.Materials)
 local W, Icons, Card = require(script.Parent.Widgets), require(script.Parent.Icons), require(script.Parent.WideCard)
 local Grid = require(script.Parent.CollectionGrid)
 local Panel = {}
@@ -93,11 +94,26 @@ function Panel:buildItems()
 		{ "Quick-cut wax", "HasteCuts", "Speed", nil, function(n) return n .. " cuts left at double speed" end },
 		{ "Diamond teeth", "StoneChips", "Power", nil, function(n) return n .. " stone cuts left, almost instant" end },
 	}
+	-- The catalogue's carried supplies (used with UseSupply) and the treatments on the pick.
+	local tabIcons = {}
+	for _, tab in Materials.tabs do tabIcons[tab.id] = tab.icon end
+	for _, key in Materials.supplyOrder do
+		local item = Materials.supplies[key]
+		if item.max then
+			table.insert(supplies, { item.name, "Supply" .. key, tabIcons[item.tab], { "UseSupply", key },
+				function(n) return n .. " packed · " .. item.detail end, Materials.useCaptions[item.use], key })
+		elseif item.charges then
+			table.insert(supplies, { item.name, "Charge" .. key, tabIcons[item.tab], nil, function(n) return n .. " ores left · " .. item.detail end })
+		end
+	end
 	local supplyRows = {}
 	for _, supply in supplies do
 		local entry = self:row(list, supply[1], { rgb(134, 214, 255), rgb(47, 130, 230) }, supply[3])
-		if supply[4] then
-			entry.use[1].Activated:Connect(function() self.net.Action:FireServer(supply[4]) end)
+		local action = supply[4]
+		if type(action) == "table" then
+			entry.use[1].Activated:Connect(function() self.net.Action:FireServer(action[1], action[2]) end)
+		elseif action then
+			entry.use[1].Activated:Connect(function() self.net.Action:FireServer(action) end)
 		end
 		entry.supply = supply
 		table.insert(supplyRows, entry)
@@ -120,14 +136,17 @@ function Panel:buildItems()
 		end
 		for _, entry in supplyRows do
 			local n = self.player:GetAttribute(entry.supply[2]) or 0
-			entry.row.Visible = n > 0
-			if n > 0 then
+			-- A shaft anchor that is set stays listed, to go back down to, even with none left to set.
+			local anchored = entry.supply[7] == "Anchor" and self.player:GetAttribute("AnchorSet") == true
+			entry.row.Visible = n > 0 or anchored
+			if n > 0 or anchored then
 				entry.row.Position = UDim2.fromOffset(0, y)
 				y += 80
-				entry.count.Text = "×" .. n
+				entry.count.Text = if anchored and n == 0 then "set" else "×" .. n
 				entry.detail.Text = entry.supply[5](n)
 				local usable = entry.supply[4] ~= nil
-				set(entry.use[1], entry.use[2], entry.use[3], if usable then "Use in mine" else "Active", if usable then green else grey, usable)
+				local caption = if anchored then "Go to anchor" else entry.supply[6] or "Use in mine"
+				set(entry.use[1], entry.use[2], entry.use[3], if usable then caption else "Active", if usable then green else grey, usable)
 			end
 		end
 		list.CanvasSize = UDim2.fromOffset(0, y)

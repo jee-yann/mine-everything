@@ -60,6 +60,8 @@ function Profile.new()
 		runStarfalls = 0,
 		essence = 0,
 		enchants = { pity = 0, rolls = 0 },
+		supplies = {},
+		charges = {},
 		jobs = 0,
 		claimedJobs = 0,
 		discoveries = {},
@@ -203,6 +205,16 @@ function Profile.valid(p)
 	for _, n in { "rebirths", "runStarfalls", "essence" } do
 		if p[n] ~= nil and not integer(p[n], 9e15) then
 			return false
+		end
+	end
+	-- Field supplies carried (up to each one's `max`) and treatments on the pick (up to its `charges`).
+	for field, limit in { supplies = "max", charges = "charges" } do
+		if p[field] ~= nil then
+			if type(p[field]) ~= "table" then return false end
+			for key, n in p[field] do
+				local item = Materials.supplies[key]
+				if not item or not item[limit] or not integer(n, item[limit]) then return false end
+			end
 		end
 	end
 	-- Enchanting: the power in each slot (s1, s2), a roll waiting to be kept or let go (pending, for
@@ -382,6 +394,7 @@ function Profile.upgradeSave(p)
 		p[key] = p[key] or 0
 	end
 	p.essence = p.essence or 0
+	p.supplies, p.charges = p.supplies or {}, p.charges or {}
 	p.enchants = p.enchants or {}
 	p.enchants.pity, p.enchants.rolls = p.enchants.pity or 0, p.enchants.rolls or 0
 	-- Saves from when rewards followed the UTC day start their wait at that day's midnight.
@@ -551,9 +564,25 @@ function Profile.recordCut(p, name, depth, random, boost)
 			grade = math.max(grade, Purity.roll(random))
 		end
 		if p.skills.Polish then grade = math.max(grade, 55) end
+		-- Treatments from Field Supplies (Materials `charges`), a charge an ore: the lens rolls purity
+		-- again, the loupe keeps a gem at 80% or better.
+		local charges = p.charges
+		if charges and (charges.Lens or 0) > 0 then
+			grade = math.max(grade, Purity.roll(random))
+			charges.Lens = if charges.Lens > 1 then charges.Lens - 1 else nil
+		end
+		if charges and ore.gem and (charges.Loupe or 0) > 0 then
+			grade = math.max(grade, 80)
+			charges.Loupe = if charges.Loupe > 1 then charges.Loupe - 1 else nil
+		end
 		local odds = if p.skills.FortuneII then 7 else 10
 		if p.skills.Fortune and Profile.used(p) + 1 < Profile.stat(p, "Capacity") and random:NextInteger(1, odds) == 1 then
 			units = 2
+		end
+		-- The sieve: 15% of the time, one more piece, while there is room for it.
+		if charges and (charges.Sieve or 0) > 0 then
+			charges.Sieve = if charges.Sieve > 1 then charges.Sieve - 1 else nil
+			if Profile.used(p) + units < Profile.stat(p, "Capacity") and random:NextInteger(1, 100) <= 15 then units += 1 end
 		end
 		local stock = p.grades[name] or {}
 		local key = Purity.key(grade)
@@ -604,6 +633,7 @@ function Profile.rebirth(p)
 	p.bag, p.grades = {}, {}
 	p.levels = { Speed = 1, Power = 1, Capacity = 1 }
 	p.flares, p.temper = 0, 0
+	p.supplies, p.charges = {}, {}
 	return p.rebirths, kept, crates
 end
 
@@ -621,15 +651,14 @@ function Profile.addUnit(p, name, grade)
 	p.bag[name] = (p.bag[name] or 0) + 1
 end
 
--- Offers ore from the pack for Essence: every `name`, or with "All" every ore that gives Essence
--- except the ones that can pay for a roll themselves (Enchants.offerings), which are worth
--- choosing over. Returns the Essence gained, the ores offered, and a record of exactly what went
--- (each ore's count and purities) for Profile.takeBack.
+-- Offers ore from the pack for Essence: every `name`, or with "All" every ore that gives Essence.
+-- Returns the Essence gained, the ores offered, and a record of exactly what went (each ore's count
+-- and purities) for Profile.takeBack.
 function Profile.infuse(p, name)
 	local gained, offered, record = 0, 0, {}
 	for ore, each in Enchants.essence do
 		local count = p.bag[ore] or 0
-		if count > 0 and (name == ore or (name == "All" and not Enchants.offerings[ore])) then
+		if count > 0 and (name == ore or name == "All") then
 			record[ore] = { count = count, grades = if p.grades[ore] then table.clone(p.grades[ore]) else nil }
 			takeStack(p, ore, count)
 			gained += each * count
@@ -662,31 +691,23 @@ function Profile.takeBack(p, offered)
 	return total
 end
 
--- Rolls a power for slot `slot`, paid with Essence, or with one `offering` ore from the pack.
--- An empty slot takes the power at once; otherwise it waits (pending) for Profile.enchantResolve.
--- Returns the power and whether it was equipped, or nil and why not.
-function Profile.enchantRoll(p, slot, offering, rng)
+-- Rolls a power for slot `slot`, paid with Essence. An empty slot takes the power at once;
+-- otherwise it waits (pending) for Profile.enchantResolve. Returns the power and whether it was
+-- equipped, or nil and why not.
+function Profile.enchantRoll(p, slot, rng)
 	local e = p.enchants
 	if not Enchants.slots[slot] then return nil, "Unknown slot" end
 	if not Enchants.slotOpen(slot, p.rebirths) then
 		return nil, "The second slot opens at Rebirth " .. Enchants.slots[slot]
 	end
 	if e.pending then return nil, "Keep or let go of your last roll first" end
-	local terms
-	if offering ~= nil then
-		terms = Enchants.offerings[offering]
-		if not terms then return nil, "That ore can't pay for a roll" end
-		if (p.bag[offering] or 0) < 1 then return nil, "Bring a " .. offering .. " to offer" end
-		takeStack(p, offering, 1)
-	else
-		if p.essence < Enchants.rollCost then
-			return nil, "Need " .. (Enchants.rollCost - p.essence) .. " more Essence"
-		end
-		p.essence -= Enchants.rollCost
+	if p.essence < Enchants.rollCost then
+		return nil, "Need " .. (Enchants.rollCost - p.essence) .. " more Essence"
 	end
+	p.essence -= Enchants.rollCost
 	local other = e[if slot == 1 then "s2" else "s1"]
 	local due = e.pity + 1 >= Enchants.pityAt
-	local power = Enchants.roll(rng or miningRandom, terms, due, other and Enchants.byId[other].family)
+	local power = Enchants.roll(rng or miningRandom, due, other and Enchants.byId[other].family)
 	e.rolls += 1
 	e.pity = if Enchants.rank[power.rarity] >= Enchants.pityRank then 0 else e.pity + 1
 	local key = "s" .. slot
@@ -795,6 +816,11 @@ function Profile.buy(p, key)
 	if not price then
 		return false, "Already at maximum level"
 	end
+	-- The deep picks, above the Starcaller, need their rebirth layer's rebirths.
+	local rebirths = Upgrades.rebirthsFor(key, p.levels[key] + 1)
+	if (p.rebirths or 0) < rebirths then
+		return false, "Needs Rebirth " .. rebirths
+	end
 	if p.gold < price then
 		return false, "Need " .. (price - p.gold) .. " more gold"
 	end
@@ -815,11 +841,24 @@ function Profile.buySupply(p, key)
 	elseif key == "Compass" and p.oreCompass then
 		return false, "You already have an ore compass"
 	end
+	-- The catalogue's carried supplies have a limit; a treatment has to run out before another.
+	if item.max and (p.supplies[key] or 0) >= item.max then
+		return false, string.format("You can carry %d at most", item.max)
+	elseif item.charges and (p.charges[key] or 0) > 0 then
+		return false, "Finish the charges on your pick first"
+	end
 	local name, count = Materials.missing(item.recipe, p.bag)
 	if name then
 		return false, string.format("Bring %d more %s to Field Supplies", count, name)
 	end
 	Profile.consume(p, item.recipe)
+	if item.max then
+		p.supplies[key] = (p.supplies[key] or 0) + 1
+		return true, item.name .. " packed. Use it from your Inventory."
+	elseif item.charges then
+		p.charges[key] = item.charges
+		return true, string.format("%s ready for %d ores", item.name, item.charges)
+	end
 	if key == "Haste" then
 		p.hasteCuts = Field.hasteCuts
 		return true, "Quick-cut wax ready for 12 cuts"

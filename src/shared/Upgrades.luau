@@ -2,6 +2,10 @@ local rgb = Color3.fromRGB
 local Ores = require(script.Parent.Ores)
 local Config = require(script.Parent.GameConfig)
 -- Power level N mines stone grade N (GameConfig.StoneGrades) and any ore with hardness N or less.
+-- The Starcaller (level 14) mines everything down to the Starfall Crater, Starfall included. The
+-- five levels above it are the deep picks, one for each rebirth layer's stone grade (15 to 19):
+-- each needs that layer's rebirths (api.rebirthsFor) and a great deal of gold. They are the late
+-- game's use for gold, and like the rest of the workshop they start again with every rebirth.
 -- Power prices are listed one by one: each was tuned so a normal player spends a set time in
 -- each region (minutes near the top, an hour or two at the bottom).
 -- Speed and Capacity have long curves so the workshop keeps paying out for months: early levels
@@ -31,11 +35,16 @@ local upgrades = {
 		color = rgb(255, 200, 80),
 	},
 	Power = {
-		values = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 },
+		values = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19 },
 		-- Tuned with the crater's Starfall odds so a focused free player reaches the Starcaller Pick in
 		-- about an hour and a half and finds their first Starfall in about two (a casual one in about
 		-- three). The top pick was 6.8M before Starfall moved to the crater.
-		prices = { 110, 400, 450, 750, 1150, 1950, 3300, 5700, 9000, 25500, 48000, 69000, 168000 },
+		-- The last five are the deep picks. A layer can't be mined without its pick, so each is priced
+		-- at about what the layer above pays in half an hour to a few hours with no boosts (roughly 5M
+		-- G an hour in the crater at Rebirth 2, up to 25M in the Astral Wastes at Rebirth 10): 201M
+		-- for all five, a little over half of what the rest of the workshop asks of a run.
+		prices = { 110, 400, 450, 750, 1150, 1950, 3300, 5700, 9000, 25500, 48000, 69000, 168000,
+			3000000, 8000000, 20000000, 50000000, 120000000 },
 		icon = "◆",
 		color = rgb(255, 147, 100),
 	},
@@ -70,10 +79,17 @@ local api = {
 		"Moonsilver Pick",
 		"Adamant Pick",
 		"Starcaller Pick",
+		"Mantlebreaker Pick",
+		"Crystalcleaver Pick",
+		"Eclipse Edge",
+		"Astral Pick",
+		"Eternal Pick",
 	},
 	items = upgrades,
 	order = { "Speed", "Power", "Capacity" },
 }
+-- The Starcaller's Power: the pick that cuts Starfall, and the last one every miner can buy.
+api.starcaller = Ores.byName.Starfall.hardness
 assert(
 	#api.pickNames == #upgrades.Power.values and #upgrades.Power.values == #Config.StoneGrades,
 	"one pick per stone grade"
@@ -137,6 +153,13 @@ function api.price(key, level)
 	return math.floor(item.base * item.growth ^ (level - 1) + 0.5)
 end
 
+-- Rebirths a miner needs to own level `level` of an upgrade: a pick for a rebirth layer's stone
+-- grade asks for that layer's rebirths, so nobody buys a pick for rock they may not mine.
+function api.rebirthsFor(key, level)
+	local grade = key == "Power" and Config.StoneGrades[level]
+	return if grade then Config.rebirthsAt(grade.depth) else 0
+end
+
 function api.onboardingPick(gold)
 	local speedPrice = api.price("Speed", 1)
 	if gold >= speedPrice then
@@ -177,13 +200,20 @@ function api.unlockTexts(level)
 	end
 	return texts
 end
+-- The same, as whole sentences for the Workshop: "Mines Copper · Hard Stone".
+function api.benefitTexts(level)
+	local texts = api.unlockTexts(level)
+	local whole = {}
+	for i, text in texts do whole[i] = "Mines " .. text end
+	return whole
+end
 
--- A benchmark for Speed: seconds to cut a Starfall in the crater (its first row) with the top pick,
+-- A benchmark for Speed: seconds to cut a Starfall in the crater (its first row) with the Starcaller,
 -- at this Speed level and nothing else, the same for every miner.
 function api.starfallSeconds(level)
 	local crater = Config.Crater.depthBlocks
 	local strength = Config.strength(Config.FloorY - crater * Config.Cell - Config.Cell / 2)
-	return Ores.cutTime(speedValues[level], Ores.byName.Starfall, strength, 0, nil, #upgrades.Power.values)
+	return Ores.cutTime(speedValues[level], Ores.byName.Starfall, strength, 0, nil, api.starcaller)
 end
 
 -- How much faster Speed level `level` cuts than the level before it, in percent (0 at level 1).

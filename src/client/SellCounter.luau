@@ -2,10 +2,13 @@ local Shared = game:GetService("ReplicatedStorage").Shared
 local Ores = require(Shared.Ores)
 local Rebirth = require(game:GetService("ReplicatedStorage").Shared.Rebirth)
 local Purity = require(Shared.OrePurity)
+local Enchants = require(Shared.Enchants)
 local W, Slider = require(script.Parent.Widgets), require(script.Parent.Slider)
 local Burst = require(script.Parent.Burst)
 local SellCounter = {}
 local stride = 124
+-- The strip over the rows that says whether selling everything keeps the Enchanting Altar's ores.
+local stripHeight = 46
 
 local function makeRow(menu, ore, slot)
 	local title, detail, sell = menu:row(1, ore.name, "Crystal", ore.color)
@@ -71,17 +74,51 @@ end
 function SellCounter.build(menu)
 	local rows, order = {}, {}
 	local empty = W.text(menu.list, "Your pack is empty", 0, 8, 447, 45, 18, W.muted)
+	-- Ores that give Essence at the Enchanting Altar: selling the whole pack keeps them, or not. The
+	-- same switch is on the Enchanting card. A stack sold by its own button always sells.
+	local strip = W.frame(menu.list, "Altar ores", 1, 1, 447, stripHeight - 6, W.card, 10)
+	W.rowPanel(strip, W.violet)
+	strip.Visible = false
+	local note = W.text(strip, "", 12, 0, 296, stripHeight - 6, 15, W.white, true)
+	note.Name, note.RichText = "Note", true
+	W.largest(note, 15, 11)
+	W.outlineText(note, 1)
+	local keep = W.button(strip, "Keep", 316, 5, 121, 30, W.green, "", "Select")
+	keep.TextSize = 15
+	keep.Activated:Connect(function()
+		local keeping = menu.player:GetAttribute("KeepAltarOres") ~= false
+		menu.net.Action:FireServer("Preference", "KeepAltarOres", not keeping)
+	end)
 	table.insert(menu.updates, function()
 		local player = menu.player
 		local multiplier = Rebirth.saleMultiplier(player)
 		local value, blocks = (player:GetAttribute("BagValue") or 0) * multiplier, 0
 		local moving = Burst.allowed(player)
+		-- What the altar would take, and what it is worth here.
+		local keeping = player:GetAttribute("KeepAltarOres") ~= false
+		local altarOres, altarValue = 0, 0
+		for name in Enchants.essence do
+			local count = player:GetAttribute("Held" .. name) or 0
+			if count > 0 then
+				altarOres += count
+				altarValue += Purity.quote(Ores.byName[name], count, Purity.decode(player:GetAttribute("Grades" .. name)), count,
+					player:GetAttribute("SkillBroker")) * multiplier
+			end
+		end
+		local top = if altarOres > 0 then stripHeight else 0
+		strip.Visible = altarOres > 0
+		note.Text = string.format("Sell all %s your %d altar ore%s", if keeping then W.colored("keeps", W.green) else W.colored("sells", W.gold),
+			altarOres, if altarOres == 1 then "" else "s")
+		keep.Text = if keeping then "Keeping" else "Selling"
+		keep.BackgroundColor3 = if keeping then W.green else W.gold
+		if keeping then value = math.max(0, value - altarValue) end
 		for _, ore in Ores.list do
 			local count = player:GetAttribute("Held" .. ore.name) or 0
 			local entry = rows[ore.name]
 			if count > 0 and not entry then
 				-- New stacks go at the end, so the others stay where they are.
 				local row, update = makeRow(menu, ore, #order)
+				row.Position = UDim2.fromOffset(1, 1 + top + #order * stride)
 				entry = { row = row, update = update }
 				rows[ore.name] = entry
 				table.insert(order, entry)
@@ -104,7 +141,7 @@ function SellCounter.build(menu)
 			blocks += count
 		end
 		for i, entry in order do
-			local goal = UDim2.fromOffset(1, 1 + (i - 1) * stride)
+			local goal = UDim2.fromOffset(1, 1 + top + (i - 1) * stride)
 			if entry.row.Position ~= goal then
 				if moving then W.tween(entry.row, 0.3, { Position = goal }) else entry.row.Position = goal end
 			end
@@ -114,8 +151,8 @@ function SellCounter.build(menu)
 		menu.sellAll.RichText = true
 		menu.sellAll.Text = if value > 0 then "Sell all  " .. W.colored("+" .. W.goldAmount(value) .. " G", W.gold) else "Sell all"
 		menu.sellAll.Interactable, menu.sellAll.BackgroundColor3 = value > 0, if value > 0 then W.green else W.muted
-		empty.Visible, empty.Position = value == 0, UDim2.fromOffset(0, slots * stride + 8)
-		menu.list.CanvasSize = UDim2.fromOffset(0, slots * stride + (if empty.Visible then 61 else 0))
+		empty.Visible, empty.Position = slots == 0, UDim2.fromOffset(0, top + slots * stride + 8)
+		menu.list.CanvasSize = UDim2.fromOffset(0, top + slots * stride + (if empty.Visible then 61 else 0))
 	end)
 	return 0
 end

@@ -356,7 +356,8 @@ do
 	local rider = Profile.new()
 	rider.bestDepth = 600 * 5
 	assert(Earnings.perHour(rider) == fresh, "a deep visit alone pays nothing extra: " .. Earnings.perHour(rider))
-	assert(Earnings.reach(1) == 26 and Earnings.reach(5) == 184 and Earnings.reach(14) == math.huge)
+	-- The Starcaller reaches the bottom of the crater; only the last pick reaches all the way down.
+	assert(Earnings.reach(1) == 26 and Earnings.reach(5) == 184 and Earnings.reach(14) == 649 and Earnings.reach(19) == math.huge)
 	-- A strong pick that has not been deep yet is still valued where it has been.
 	local strong = Profile.new()
 	strong.levels.Power = 9

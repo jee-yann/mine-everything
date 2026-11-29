@@ -58,9 +58,9 @@ function MineSite.bind(map, world)
 	for key, prompt in stations do
 		markCounter(prompt.Parent, counterStyles[key])
 	end
-	-- The Enchanting Altar is built here, not authored: it has no counter plate, just its prompt.
+	-- The Enchanting Altar stands between Jobs and Supplies. It has no counter plate, just a prompt on its pedestal.
 	local landing = map["Sand path and bridge"].Landing
-	local _, altar = Altar.build(harbor, landing, harbor.Jobs:FindFirstChild("Name tag"))
+	local altar = Altar.bind(harbor["Enchanting Altar"], harbor.Jobs:FindFirstChild("Name tag"))
 	return {
 		spawn = landing,
 		stations = stations,

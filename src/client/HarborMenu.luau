@@ -15,6 +15,7 @@ local RewardsPanel, IndexPanel = require(script.Parent.RewardsPanel), require(sc
 local RebirthPanel, ProfilePanel = require(script.Parent.RebirthPanel), require(script.Parent.ProfilePanel)
 local ShopPanel, InventoryPanel = require(script.Parent.ShopPanel), require(script.Parent.InventoryPanel)
 local EnchantPanel = require(script.Parent.EnchantPanel)
+local SuppliesPanel = require(script.Parent.SuppliesPanel)
 local Guide = require(Shared.FieldGuide)
 local Purity = require(Shared.OrePurity)
 local Skills = require(Shared.Skills)
@@ -222,7 +223,7 @@ function Menu:layout(width, height, touch)
 			bar = math.max(0, bar.Min.X - full.Min.X) }
 	end
 	self.room = room
-	for _, panel in { self.rewards, self.index, self.rebirth, self.enchant, self.profile, self.shop, self.inventory } do
+	for _, panel in { self.rewards, self.index, self.rebirth, self.enchant, self.supplyCard, self.profile, self.shop, self.inventory } do
 		panel.card:layout(Vector2.new(width, height), touch, room)
 	end
 	if self.map then self.map:fit(room) end
@@ -346,7 +347,7 @@ function Menu:gear()
 				elseif key == "Capacity" and price then "Backpack  ·  Lv " .. nextLevel
 				else (item.label or key) .. "  ·  Lv " .. level
 			if key == "Power" then
-				W.fitText(benefit, Upgrades.unlockTexts(nextLevel), "Mines ")
+				W.fitText(benefit, Upgrades.benefitTexts(nextLevel))
 			else
 				-- What the next level adds: Speed as how much faster, the Backpack as how many more slots.
 				benefit.RichText = true
@@ -364,9 +365,19 @@ function Menu:gear()
 					benefit.Text = describe(key, nextLevel)
 				end
 			end
+			detail.TextSize = 26
 			if not price then
 				detail.Text = ""
 				setButton(b, "Max level", W.muted, false)
+				return
+			end
+			-- A deep pick waits for its rebirths: gold alone doesn't buy it.
+			local rebirths = Upgrades.rebirthsFor(key, nextLevel)
+			if rebirths > (self.player:GetAttribute("Rebirths") or 0) then
+				-- Two facts on the price line, so smaller type than a price alone.
+				detail.TextSize = 18
+				detail.Text = W.colored("Needs Rebirth " .. rebirths, W.rebirth) .. W.colored(string.format(" · %gM G", price / 1e6), W.gold)
+				setButton(b, "Rebirth " .. rebirths, W.muted, false)
 				return
 			end
 			local gold = self.player:GetAttribute("Gold") or 0
@@ -491,49 +502,6 @@ function Menu:arrangeJobs(toReady)
 			end
 		end)
 	end
-end
-function Menu:supplies()
-	for i, key in Materials.supplyOrder do
-		local item = Materials.supplies[key]
-		local _, detail, button = self:row(i, item.name, if key == "Flare" then "Crystal" else "Power", W.aqua)
-		twoLines(detail)
-		detail.RichText = true
-		button.TextSize = 15
-		button.Activated:Connect(function()
-			self.net.Action:FireServer("Supply", key)
-		end)
-		table.insert(self.updates, function()
-			local bag = held(self.player, item.recipe)
-			local missing, count = Materials.missing(item.recipe, bag)
-			local active = (key == "Temper" and (self.player:GetAttribute("TemperCharges") or 0) > 0)
-				or (item.stock and (self.player:GetAttribute(item.stock) or 0) > 0)
-				or (key == "Compass" and self.player:GetAttribute("OreCompass"))
-			detail.Text = (
-				if key == "Flare"
-					then string.format(
-						"%ds of light + cave direction",
-						30 + Skills.bonus(Skills.read(self.player), "burn")
-					)
-					elseif key == "Temper" then string.format(
-						"%d hard cuts · %d%% less time",
-						Materials.temperCharges + Skills.bonus(Skills.read(self.player), "charges"),
-						if self.player:GetAttribute("SkillHotSteel") then 30 else 20
-					)
-					else item.detail
-			)
-				.. "\n"
-				.. ingredients(item.recipe, bag)
-			local ready = not active and not missing
-			setButton(
-				button,
-				if active then (if key == "Temper" then "Tempered" elseif key == "Compass" then "Owned" else "In use")
-					elseif missing then string.format("Need %d %s", count, missing) else "Craft",
-				if ready then W.green else W.muted,
-				ready
-			)
-		end)
-	end
-	return #Materials.supplyOrder
 end
 function Menu:kit()
 	local _, flareDetail, use = self:row(1, "Survey flares", "Crystal", W.aqua)
@@ -760,7 +728,6 @@ local builders = {
 	Sell = SellCounter.build,
 	Inventory = FieldPages.titles,
 	Kit = Menu.kit,
-	Supplies = Menu.supplies,
 	Achievements = FieldPages.achievements,
 	Settings = function(self)
 		return self.preferences:build(self)
@@ -837,6 +804,10 @@ function Menu:open(key)
 	elseif key == "Enchant" then
 		self.enchant = self.enchant or EnchantPanel.new(self)
 		wide = self.enchant
+	elseif key == "Supplies" then
+		-- The counter's catalogue, a tab for each kind of supply.
+		self.supplyCard = self.supplyCard or SuppliesPanel.new(self)
+		wide = self.supplyCard
 	elseif key == "Profile" or key == "Friends" then
 		self.profile = self.profile or ProfilePanel.new(self)
 		wide = self.profile
@@ -849,7 +820,7 @@ function Menu:open(key)
 		self.inventory = self.inventory or InventoryPanel.new(self)
 		wide = self.inventory
 	end
-	for _, panel in { self.rewards, self.index, self.rebirth, self.enchant, self.profile, self.shop, self.inventory } do
+	for _, panel in { self.rewards, self.index, self.rebirth, self.enchant, self.supplyCard, self.profile, self.shop, self.inventory } do
 		if panel ~= wide then panel.card.modal.Visible = false end
 	end
 	self.modal.Visible = key ~= "Skills" and not wide
