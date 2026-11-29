@@ -10,6 +10,7 @@ local Preferences = require(Shared.Preferences)
 local Guide = require(Shared.FieldGuide)
 local Skills = require(Shared.Skills)
 local Rebirth = require(Shared.Rebirth)
+local Enchants = require(Shared.Enchants)
 local Collection = require(script.Parent.Collection)
 local Analytics = require(script.Parent.Analytics)
 local Config = require(Shared.GameConfig)
@@ -57,6 +58,8 @@ function Profile.new()
 		bestDepth = 0,
 		rebirths = 0,
 		runStarfalls = 0,
+		essence = 0,
+		enchants = { pity = 0, rolls = 0 },
 		jobs = 0,
 		claimedJobs = 0,
 		discoveries = {},
@@ -197,9 +200,23 @@ function Profile.valid(p)
 			return false
 		end
 	end
-	for _, n in { "rebirths", "runStarfalls" } do
+	for _, n in { "rebirths", "runStarfalls", "essence" } do
 		if p[n] ~= nil and not integer(p[n], 9e15) then
 			return false
+		end
+	end
+	-- Enchanting: the power in each slot (s1, s2), a roll waiting to be kept or let go (pending, for
+	-- pendingSlot), and the roll counts. Saves from before it have none of this.
+	if p.enchants ~= nil then
+		local e = p.enchants
+		if type(e) ~= "table" then return false end
+		for _, key in { "s1", "s2", "pending" } do
+			if e[key] ~= nil and not Enchants.byId[e[key]] then return false end
+		end
+		if e.pendingSlot ~= nil and not Enchants.slots[e.pendingSlot] then return false end
+		if (e.pending == nil) ~= (e.pendingSlot == nil) then return false end
+		for _, key in { "pity", "rolls" } do
+			if e[key] ~= nil and not integer(e[key], 9e15) then return false end
 		end
 	end
 	-- Legacy profiles may omit all of the field rewards.
@@ -364,6 +381,9 @@ function Profile.upgradeSave(p)
 	for _, key in { "gems", "stampDay", "stampCount", "shiftDay", "shiftSeconds", "shiftClaims", "giftDay", "giftSeconds", "giftClaims", "hasteCuts", "stoneChips", "pulses" } do
 		p[key] = p[key] or 0
 	end
+	p.essence = p.essence or 0
+	p.enchants = p.enchants or {}
+	p.enchants.pity, p.enchants.rolls = p.enchants.pity or 0, p.enchants.rolls or 0
 	-- Saves from when rewards followed the UTC day start their wait at that day's midnight.
 	p.stampAt = p.stampAt or p.stampDay * 86400
 	p.giftStart = p.giftStart or p.giftDay * 86400
@@ -587,6 +607,84 @@ function Profile.rebirth(p)
 	return p.rebirths, kept, crates
 end
 
+-- Enchanting (Shared.Enchants). Essence and the pick's powers belong to the miner: a rebirth keeps
+-- them.
+
+-- Adds one more of an ore just cut, at the same purity (the Bounty power). The caller checks for room.
+function Profile.addUnit(p, name, grade)
+	if grade then
+		local stock = p.grades[name] or {}
+		local key = Purity.key(grade)
+		stock[key] = (stock[key] or 0) + 1
+		p.grades[name] = stock
+	end
+	p.bag[name] = (p.bag[name] or 0) + 1
+end
+
+-- Offers ore from the pack for Essence: every `name`, or with "All" every ore that gives Essence
+-- except the ones that can pay for a roll themselves (Enchants.offerings), which are worth
+-- choosing over. Returns the Essence gained and the ores offered.
+function Profile.infuse(p, name)
+	local gained, offered = 0, 0
+	for ore, each in Enchants.essence do
+		local count = p.bag[ore] or 0
+		if count > 0 and (name == ore or (name == "All" and not Enchants.offerings[ore])) then
+			takeStack(p, ore, count)
+			gained += each * count
+			offered += count
+		end
+	end
+	p.essence += gained
+	return gained, offered
+end
+
+-- Rolls a power for slot `slot`, paid with Essence, or with one `offering` ore from the pack.
+-- An empty slot takes the power at once; otherwise it waits (pending) for Profile.enchantResolve.
+-- Returns the power and whether it was equipped, or nil and why not.
+function Profile.enchantRoll(p, slot, offering, rng)
+	local e = p.enchants
+	if not Enchants.slots[slot] then return nil, "Unknown slot" end
+	if not Enchants.slotOpen(slot, p.rebirths) then
+		return nil, "The second slot opens at Rebirth " .. Enchants.slots[slot]
+	end
+	if e.pending then return nil, "Keep or let go of your last roll first" end
+	local terms
+	if offering ~= nil then
+		terms = Enchants.offerings[offering]
+		if not terms then return nil, "That ore can't pay for a roll" end
+		if (p.bag[offering] or 0) < 1 then return nil, "Bring a " .. offering .. " to offer" end
+		takeStack(p, offering, 1)
+	else
+		if p.essence < Enchants.rollCost then
+			return nil, "Need " .. (Enchants.rollCost - p.essence) .. " more Essence"
+		end
+		p.essence -= Enchants.rollCost
+	end
+	local other = e[if slot == 1 then "s2" else "s1"]
+	local due = e.pity + 1 >= Enchants.pityAt
+	local power = Enchants.roll(rng or miningRandom, terms, due, other and Enchants.byId[other].family)
+	e.rolls += 1
+	e.pity = if Enchants.rank[power.rarity] >= Enchants.pityRank then 0 else e.pity + 1
+	local key = "s" .. slot
+	if e[key] == nil then
+		e[key] = power.id
+		return power, true
+	end
+	e.pending, e.pendingSlot = power.id, slot
+	return power, false
+end
+
+-- Ends a waiting roll: `keep` puts it in its slot in place of the old power; otherwise it is let go.
+-- Returns the power, or nil when no roll is waiting.
+function Profile.enchantResolve(p, keep)
+	local e = p.enchants
+	local id, slot = e.pending, e.pendingSlot
+	if not id then return nil end
+	if keep then e["s" .. slot] = id end
+	e.pending, e.pendingSlot = nil, nil
+	return Enchants.byId[id]
+end
+
 function Profile.claimJob(p, i)
 	if not integer(i, #Expeditions.jobs) or i < 1 then
 		return nil
@@ -623,7 +721,10 @@ function Profile.value(bag, grades, broker)
 	return amount
 end
 
-function Profile.sell(p, multiplier, selectedOre, portion)
+-- Sells one ore (`selectedOre`, all of it or `portion`) or the whole pack. With `keepAltar`, selling
+-- the whole pack leaves the ores that give Essence (Enchants.essence) for the Enchanting Altar; one
+-- chosen by name is always sold. Returns the gold, an achievement, the blocks sold and the ores kept.
+function Profile.sell(p, multiplier, selectedOre, portion, keepAltar)
 	if selectedOre ~= nil or portion ~= nil then
 		if type(selectedOre) ~= "string" or not Ores.byName[selectedOre] then
 			return nil
@@ -637,9 +738,11 @@ function Profile.sell(p, multiplier, selectedOre, portion)
 			end
 		end
 	end
-	local value, quantity, oreOnly = 0, 0, true
+	local value, quantity, oreOnly, kept = 0, 0, true, 0
 	for name, count in p.bag do
-		if selectedOre == nil or selectedOre == name then
+		if selectedOre == nil and keepAltar and Enchants.essence[name] then
+			kept += count
+		elseif selectedOre == nil or selectedOre == name then
 			local sold = if type(portion) == "number" then portion else count
 			local ore = Ores.byName[name]
 			value += takeStack(p, name, sold)
@@ -656,7 +759,7 @@ function Profile.sell(p, multiplier, selectedOre, portion)
 	if quantity > 0 then p.firstTrip.sold = true end
 	p.gold += amount
 	local award = if quantity > 0 and oreOnly and Profile.used(p) == 0 then Profile.unlock(p, "CleanSale") else nil
-	return amount, award, quantity
+	return amount, award, quantity, kept
 end
 
 function Profile.buy(p, key)

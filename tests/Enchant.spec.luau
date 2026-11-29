@@ -1,0 +1,410 @@
+-- Studio RunScript: enchanting. The rules and their balance, Essence and rolls in the save, what
+-- each power breaks in a real mine, the altar and the menu card. Prints ENCHANT_TESTS_PASSED.
+local Shared = game.ReplicatedStorage.Shared
+local Server = game.ServerScriptService.Server
+local Client = game.StarterPlayer.StarterPlayerScripts.Client
+local Config, Ores, Enchants = require(Shared.GameConfig), require(Shared.Ores), require(Shared.Enchants)
+local Upgrades = require(Shared.Upgrades)
+local Profile, Data = require(Server.Profile), require(Server.DataService)
+local World, Enchanting, Altar = require(Server.MineWorld), require(Server.Enchanting), require(Server.EnchantAltar)
+
+local function near(a, b, tolerance)
+	return math.abs(a - b) <= (tolerance or 1e-9)
+end
+-- A Random that always comes up lowest: every chance passes.
+local always = {}
+function always:NextNumber() return 0 end
+function always:NextInteger(low) return low end
+-- One that always comes up highest: no chance passes.
+local never = {}
+function never:NextNumber() return 0.999999 end
+function never:NextInteger(_, high) return high end
+
+-- The rules: odds add to 100, every rarity has two families to roll (so the second slot always has
+-- one left), and a rarer power is worth more blocks.
+do
+	local total = 0
+	for i, rarity in Enchants.rarities do
+		total += rarity.chance
+		assert(Enchants.rank[rarity.name] == i and #Enchants.byRarity[rarity.name] >= 2, rarity.name)
+		local families = {}
+		for _, power in Enchants.byRarity[rarity.name] do families[power.family] = true end
+		local count = 0
+		for _ in families do count += 1 end
+		assert(count >= 2, rarity.name .. " needs two families")
+	end
+	assert(near(total, 100), "rarity chances add to " .. total)
+	local seen = {}
+	for _, power in Enchants.list do
+		assert(not seen[power.id] and Enchants.byId[power.id] == power and #power.detail > 0, power.id)
+		assert(Enchants.families[power.family] and power.color == Enchants.rarityColor(power.rarity), power.id)
+		seen[power.id] = true
+	end
+	-- Blocks a shape power breaks per cut: within its rarity's band, and more for a rarer one.
+	local bands = { Common = { 0.2, 0.35 }, Rare = { 0.4, 0.6 }, Epic = { 0.7, 0.95 }, Legendary = { 1.1, 1.3 },
+		Mythic = { 1.9, 2.1 }, Divine = { 3, 3.3 } }
+	local checked = 0
+	for _, power in Enchants.list do
+		local worth = Enchants.worth(power)
+		if worth then
+			local band = bands[power.rarity]
+			assert(worth >= band[1] and worth <= band[2], string.format("%s breaks %.2f a cut", power.name, worth))
+			checked += 1
+		end
+	end
+	assert(checked >= 12, "the shape powers are checked")
+	assert(#Enchants.cells(Enchants.byId.cleave1, Vector3.zAxis, Vector3.xAxis, Vector3.yAxis) == 3)
+	assert(#Enchants.cells(Enchants.byId.quake1, Vector3.zAxis, Vector3.xAxis, Vector3.yAxis) == 8)
+	assert(#Enchants.cells(Enchants.byId.bore3, Vector3.zAxis, Vector3.xAxis, Vector3.yAxis) == 3)
+	assert(#Enchants.cells(Enchants.byId.nova4, Vector3.zAxis, Vector3.xAxis, Vector3.yAxis) == 122)
+	-- Every ore that gives Essence is real, and every ore that pays for a roll gives Essence too.
+	for name, each in Enchants.essence do
+		assert(Ores.byName[name] and not Ores.byName[name].host and each >= 1 and table.find(Enchants.essenceOrder, name), name)
+	end
+	assert(#Enchants.essenceOrder == 12)
+	for name, terms in Enchants.offerings do
+		assert(Ores.byName[name].deep and Enchants.essence[name] and Enchants.rank[terms.min], name)
+	end
+	-- Odds: the usual ones, an offering's floor, Astralite's own split, and the guarantee.
+	local usual = Enchants.odds()
+	assert(usual.Common == 45 and near(usual.Divine, 0.3))
+	local epic = Enchants.odds(Enchants.offerings.Magmacore)
+	assert(not epic.Common and not epic.Rare and near(epic.Epic, 16 / 25 * 100) and near(epic.Divine, 0.3 / 25 * 100))
+	local astral = Enchants.odds(Enchants.offerings.Astralite)
+	assert(astral.Mythic == 75 and astral.Divine == 25 and not astral.Legendary)
+	assert(Enchants.odds(Enchants.offerings.Eternium).Divine == 100)
+	local due = Enchants.odds(nil, true)
+	assert(not due.Epic and near(due.Legendary + due.Mythic + due.Divine, 100))
+	assert(Enchants.roll(always).rarity == "Common" and Enchants.roll(never).rarity == "Divine")
+	assert(Enchants.roll(never, nil, false, "nova").family == "quake", "the other slot's family is left out")
+	assert(Enchants.roll(always, Enchants.offerings.Prismheart).rarity == "Legendary")
+	-- Sampled, the rarities land near their odds.
+	local rng, counts = Random.new(7), {}
+	for _ = 1, 20000 do
+		local rarity = Enchants.roll(rng).rarity
+		counts[rarity] = (counts[rarity] or 0) + 1
+	end
+	assert(math.abs(counts.Common / 200 - 45) < 2 and math.abs(counts.Legendary / 200 - 6.5) < 1 and (counts.Divine or 0) < 140)
+	-- Slots and Swift.
+	assert(Enchants.slotOpen(1, 0) and not Enchants.slotOpen(2, 1) and Enchants.slotOpen(2, 2) and not Enchants.slotOpen(3, 99))
+	assert(Enchants.cutFactor() == 1 and near(Enchants.cutFactor("swift5"), 0.8) and near(Enchants.cutFactor("swift1", "quake1"), 1 / 1.05))
+end
+print("PASS enchant rules: odds, offerings, guarantee, balance bands")
+
+-- The save: Essence from ore, rolls, keeping and letting go, the second slot and old saves.
+do
+	local p = Profile.new()
+	assert(p.essence == 0 and Profile.valid(p))
+	p.bag = { Amethyst = 4, Voidshard = 1, Magmacore = 2, Coal = 5 }
+	local gained, offered = Profile.infuse(p, "All")
+	assert(gained == 4 * 3 + 30 and offered == 5 and p.essence == 42, "All leaves the ores that can pay for a roll")
+	assert(p.bag.Magmacore == 2 and p.bag.Coal == 5 and not p.bag.Amethyst)
+	assert(Profile.infuse(p, "Coal") == 0 and Profile.infuse(p, "Magmacore") == 120 and p.essence == 162 and not p.bag.Magmacore)
+	-- A roll into an empty slot is equipped at once.
+	local power, equipped = Profile.enchantRoll(p, 1, nil, always)
+	assert(power and equipped and p.enchants.s1 == power.id and p.essence == 162 - Enchants.rollCost and p.enchants.rolls == 1)
+	-- The next one waits to be kept or let go, and nothing else can be rolled meanwhile.
+	local second, now = Profile.enchantRoll(p, 1, nil, never)
+	assert(second.rarity == "Divine" and now == false and p.enchants.pending == second.id and p.enchants.s1 == power.id)
+	assert(not Profile.enchantRoll(p, 1, nil, always) and p.essence == 162 - 2 * Enchants.rollCost, "one roll at a time")
+	assert(Profile.valid(p), "a save with a waiting roll loads")
+	assert(Profile.enchantResolve(p, false) == second and p.enchants.s1 == power.id and not p.enchants.pending)
+	assert(Profile.enchantResolve(p, true) == nil)
+	Profile.enchantRoll(p, 1, nil, never)
+	assert(Profile.enchantResolve(p, true) == second and p.enchants.s1 == second.id)
+	-- The second slot opens at Rebirth 2 and never takes the first slot's family.
+	local refused, why = Profile.enchantRoll(p, 2, nil, always)
+	assert(not refused and string.find(why, "Rebirth 2"))
+	assert(not Profile.enchantRoll(p, 3, nil, always) and not Profile.enchantRoll(p, "1", nil, always))
+	p.rebirths = 2
+	local other = Profile.enchantRoll(p, 2, nil, never)
+	assert(other.rarity == "Divine" and other.family ~= second.family and p.enchants.s2 == other.id)
+	-- Out of Essence; a whole ore pays instead, from its floor up.
+	p.essence = Enchants.rollCost - 1
+	local none, short = Profile.enchantRoll(p, 1, nil, always)
+	assert(not none and string.find(short, "1 more Essence") and p.essence == Enchants.rollCost - 1)
+	assert(not Profile.enchantRoll(p, 1, "Prismheart", always) and not Profile.enchantRoll(p, 1, "Coal", always))
+	p.bag.Prismheart = 1
+	local gift = Profile.enchantRoll(p, 1, "Prismheart", always)
+	assert(gift.rarity == "Legendary" and not p.bag.Prismheart and p.essence == Enchants.rollCost - 1)
+	Profile.enchantResolve(p, false)
+	-- The guarantee: after pityAt - 1 rolls below Legendary, the next is Legendary or better.
+	p.essence, p.enchants.pity = Enchants.rollCost * 2, Enchants.pityAt - 2
+	assert(Profile.enchantRoll(p, 1, nil, always).rarity == "Common" and p.enchants.pity == Enchants.pityAt - 1)
+	Profile.enchantResolve(p, false)
+	assert(Profile.enchantRoll(p, 1, nil, always).rarity == "Legendary" and p.enchants.pity == 0)
+	Profile.enchantResolve(p, false)
+	-- A rebirth keeps Essence and powers.
+	p.essence, p.runStarfalls = 77, 99
+	local s1, s2 = p.enchants.s1, p.enchants.s2
+	assert(Profile.rebirth(p) == 3 and p.essence == 77 and p.enchants.s1 == s1 and p.enchants.s2 == s2)
+	-- Saves: bad powers are refused, and a save from before enchanting gets its fields.
+	assert(Profile.valid(p))
+	local bad = Profile.new()
+	bad.enchants.s1 = "nonsense"
+	assert(not Profile.valid(bad))
+	bad.enchants = { pending = "quake1" }
+	assert(not Profile.valid(bad), "a waiting roll needs its slot")
+	bad.enchants, bad.essence = { pity = 0, rolls = 0 }, -1
+	assert(not Profile.valid(bad))
+	local legacy = Profile.new()
+	legacy.essence, legacy.enchants = nil, nil
+	local loaded = assert(Data.claim({ profile = legacy }, "new session", 1000)).profile
+	assert(loaded.essence == 0 and loaded.enchants.pity == 0 and loaded.enchants.rolls == 0)
+	-- Selling the whole pack can leave the altar's ores; one sold by name always goes.
+	local seller = Profile.new()
+	seller.bag = { Coal = 3, Amethyst = 2 }
+	local gold, _, sold, kept = Profile.sell(seller, 1, nil, nil, true)
+	assert(gold > 0 and sold == 3 and kept == 2 and seller.bag.Amethyst == 2 and not seller.bag.Coal)
+	local _, _, chosen, left = Profile.sell(seller, 1, "Amethyst", "Stack", true)
+	assert(chosen == 2 and left == 0 and not seller.bag.Amethyst)
+	seller.bag = { Amethyst = 1 }
+	local _, _, all = Profile.sell(seller, 1)
+	assert(all == 1, "without the switch everything sells")
+	assert(require(Shared.Preferences).defaults.KeepAltarOres == true and require(Shared.Preferences).valid("KeepAltarOres", false))
+	-- Bounty's extra piece keeps its purity.
+	local q = Profile.new()
+	Profile.recordCut(q, "Coal", 5, always)
+	local key = next(q.grades.Coal)
+	Profile.addUnit(q, "Coal", tonumber(key))
+	assert(q.bag.Coal == 2 and q.grades.Coal[key] == 2)
+end
+print("PASS Essence, rolls, keep or let go, second slot, guarantee, saves")
+
+-- In the mine. A stand-in miner; the world is real.
+local world = World.new(4242)
+world:generate()
+local grid = world.grid
+local function miner()
+	local attributes = {}
+	local player = {}
+	function player:GetAttribute(key) return attributes[key] end
+	function player:SetAttribute(key, value) attributes[key] = value end
+	return player
+end
+local function strong(rebirths)
+	local p = Profile.new()
+	p.levels.Power, p.levels.Capacity = #Upgrades.items.Power.values, #Upgrades.items.Capacity.values
+	p.rebirths = rebirths or 0
+	return p
+end
+-- Cuts `cell` by hand (it is opened, as MiningService leaves it) and lets the powers act.
+local function strike(player, p, cell, normal, name, rng)
+	grid:hollow(cell)
+	return Enchanting.strike(world, player, p, grid:center(cell), normal, name or "Stone", nil, 1, rng or always)
+end
+local function solid(cell)
+	return grid:oreAt(cell) ~= nil
+end
+-- A cell with solid rock all round it, away from caves, at about `row` blocks down.
+local function quietCell(row, reach)
+	for x = 60, 400, 9 do
+		local cell = Vector3.new(x, -row - 1, 60)
+		local clear = true
+		for dx = -reach, reach do
+			for dy = -reach, reach do
+				for dz = -reach, reach do
+					local ore = grid:oreAt(cell + Vector3.new(dx, dy, dz))
+					if not ore or ore.name == "Starfall" then clear = false end
+				end
+			end
+		end
+		if clear then return cell end
+	end
+	error("no quiet rock at row " .. row)
+end
+do
+	-- Quake: the eight blocks round the cut one, on the struck face. Ore goes to the pack; rock crumbles.
+	local player, p = miner(), strong()
+	p.enchants.s1 = "quake4"
+	local cell = quietCell(40, 2)
+	local expected, ores = {}, 0
+	for a = -1, 1 do
+		for b = -1, 1 do
+			local ore = grid:oreAt(cell + Vector3.new(0, a, b))
+			if (a ~= 0 or b ~= 0) and not ore.host then
+				expected[ore.name] = (expected[ore.name] or 0) + 1
+				ores += 1
+			end
+		end
+	end
+	local result = strike(player, p, cell, Vector3.xAxis)
+	for a = -1, 1 do
+		for b = -1, 1 do
+			assert(not solid(cell + Vector3.new(0, a, b)), "Quake breaks the 3x3")
+		end
+	end
+	assert(solid(cell + Vector3.xAxis) and solid(cell - Vector3.xAxis), "and nothing in front or behind")
+	for name, count in expected do
+		assert(result.loot[name] == count and p.bag[name] == count and result.finds[name], name)
+	end
+	assert(Profile.used(p) == ores and not p.bag.Stone, "crumbled rock takes no room")
+	assert(#result.procs == 1 and result.procs[1].id == "quake4" and result.procs[1].blocks == 8)
+	-- No luck, no blocks.
+	local still = quietCell(44, 2)
+	assert(#strike(player, p, still, Vector3.xAxis, "Stone", never).procs == 0 and solid(still + Vector3.yAxis))
+
+	-- Cleave takes three more; Bore the blocks behind the face.
+	p.enchants.s1 = "cleave1"
+	local c = quietCell(48, 2)
+	assert(strike(player, p, c, Vector3.zAxis).procs[1].blocks == 3)
+	assert(not solid(c + Vector3.xAxis) and not solid(c + Vector3.yAxis) and not solid(c + Vector3.new(1, 1, 0)) and solid(c - Vector3.zAxis))
+	assert(solid(c - Vector3.xAxis) and solid(c - Vector3.yAxis), "a 2x2, not a 3x3")
+	p.enchants.s1 = "bore3"
+	local b = quietCell(52, 4)
+	strike(player, p, b, Vector3.zAxis)
+	assert(not solid(b - Vector3.zAxis) and not solid(b - Vector3.zAxis * 3) and solid(b - Vector3.zAxis * 4) and solid(b + Vector3.zAxis))
+
+	-- Starfall is never broken by a power, nor a block the pick is too weak for.
+	p.enchants.s1 = "quake4"
+	local s = quietCell(56, 2)
+	grid:plant(s + Vector3.yAxis, Ores.byName.Starfall, false)
+	strike(player, p, s, Vector3.xAxis)
+	assert(grid:oreAt(s + Vector3.yAxis) == Ores.byName.Starfall and not p.bag.Starfall and not solid(s - Vector3.yAxis))
+	local weak = strong()
+	weak.levels.Power, weak.enchants.s1 = 1, "quake4"
+	local deep = quietCell(200, 2)
+	assert(#strike(player, weak, deep, Vector3.xAxis).procs == 0 and solid(deep + Vector3.yAxis), "too hard for the pick")
+
+	-- A rebirth layer stays sealed to a power as it is to the pick.
+	local sealed = quietCell(Config.Crater.depthBlocks + 105, 2)
+	assert(Config.rebirthsAt(-sealed.Y - 1) == 2)
+	assert(#strike(player, p, sealed, Vector3.xAxis).procs == 0 and solid(sealed + Vector3.yAxis))
+	local reborn = strong(2)
+	reborn.enchants.s1 = "quake4"
+	local opened = quietCell(Config.Crater.depthBlocks + 110, 2)
+	assert(strike(player, reborn, opened, Vector3.xAxis).procs[1].blocks == 8 and not solid(opened + Vector3.yAxis))
+
+	-- A full pack: ore stays in the wall, rock still crumbles.
+	local full = strong()
+	full.enchants.s1 = "quake4"
+	full.bag.Stone = Profile.stat(full, "Capacity")
+	local f = quietCell(60, 2)
+	grid:plant(f + Vector3.yAxis, Ores.byName.Gold, false)
+	strike(player, full, f, Vector3.xAxis)
+	assert(grid:oreAt(f + Vector3.yAxis) == Ores.byName.Gold and not full.bag.Gold, "no room: the gold stays")
+
+	-- Nova: nothing until its count is up, then everything within reach, and the count starts again.
+	local np, nova = miner(), strong()
+	nova.enchants.s1 = "nova1"
+	local n = quietCell(64, 3)
+	for i = 1, Enchants.byId.nova1.every - 1 do
+		assert(#Enchanting.strike(world, np, nova, grid:center(n), Vector3.xAxis, "Stone", nil, 1, always).procs == 0)
+		assert(np:GetAttribute("NovaCharge") == i)
+	end
+	local blast = strike(np, nova, n, Vector3.xAxis)
+	assert(blast.procs[1].id == "nova1" and blast.procs[1].blocks == 18 and np:GetAttribute("NovaCharge") == 0)
+	assert(not solid(n + Vector3.new(1, 1, 0)) and not solid(n - Vector3.zAxis) and solid(n + Vector3.new(1, 1, 1)) and solid(n + Vector3.xAxis * 2))
+
+	-- Lodestone: buried blocks of the cut ore come too, nearest first, up to its count.
+	local lode = strong()
+	lode.enchants.s1 = "lodestone1"
+	local l = quietCell(68, 3)
+	for _, offset in { Vector3.new(2, 0, 0), Vector3.new(0, -2, 1), Vector3.new(-2, 2, 2) } do
+		grid:plant(l + offset, Ores.byName.Ruby, false)
+	end
+	local pulled = strike(player, lode, l, Vector3.xAxis, "Ruby")
+	assert(pulled.loot.Ruby == 2 and lode.bag.Ruby == 2, "two more rubies")
+	assert(not solid(l + Vector3.new(2, 0, 0)) and not solid(l + Vector3.new(0, -2, 1)) and solid(l + Vector3.new(-2, 2, 2)), "the nearest two")
+	assert(#strike(player, lode, quietCell(72, 3), Vector3.xAxis, "Stone").procs == 0, "plain rock pulls nothing")
+
+	-- Bounty and Attune act on an ore cut by hand.
+	local lucky = strong()
+	lucky.enchants.s1, lucky.enchants.s2 = "bounty1", "attune1"
+	local _, grade = Profile.recordCut(lucky, "Gold", 70, always)
+	local won = Enchanting.strike(world, player, lucky, grid:center(quietCell(76, 1)), Vector3.xAxis, "Gold", grade, 1, always)
+	assert(won.loot.Gold == 1 and lucky.bag.Gold == 2 and lucky.essence == 1 and #won.procs == 2)
+	local plain = Enchanting.strike(world, player, lucky, grid:center(quietCell(76, 1)), Vector3.xAxis, "Stone", nil, 1, always)
+	assert(#plain.procs == 0 and lucky.essence == 1 and not lucky.bag.Stone)
+	-- No powers, nothing happens.
+	assert(#Enchanting.strike(world, player, strong(), grid:center(quietCell(80, 1)), Vector3.xAxis, "Stone", nil, 1, always).procs == 0)
+end
+print("PASS powers in the mine: shapes, Starfall, sealed layers, full pack, Nova, Lodestone, Bounty, Attune")
+
+-- The altar: every piece anchored and inside its dais, crystals to turn, and a prompt that reaches
+-- a miner standing beside it but not one on the spawn pad.
+do
+	local plaza = Instance.new("Model")
+	local landing = Instance.new("Part")
+	landing.Size, landing.Position = Vector3.new(19.2, 0.22, 19.2), Vector3.new(0, 24.96, 93)
+	local tag = Instance.new("Part")
+	local sign = Instance.new("BillboardGui")
+	sign.Parent = tag
+	local title = Instance.new("TextLabel")
+	title.Name, title.Parent = "Title", sign
+	local model, prompt = Altar.build(plaza, landing, tag)
+	assert(model.Parent == plaza and prompt:IsA("ProximityPrompt") and prompt.Parent == model.PrimaryPart)
+	local centre = landing.Position + Vector3.new(0, 0, Altar.south)
+	local crystals, parts = 0, 0
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			parts += 1
+			assert(part.Anchored, part.Name .. " is loose")
+			local flat = (part.Position - centre) * Vector3.new(1, 0, 1)
+			assert(flat.Magnitude <= Altar.radius + 0.01, part.Name .. " leaves the dais")
+			if part:HasTag("EnchantCrystal") then
+				crystals += 1
+				assert(typeof(part:GetAttribute("Rest")) == "CFrame" and not part.CanCollide)
+			end
+		end
+	end
+	assert(parts >= 30 and crystals == 6, parts .. " parts, " .. crystals .. " crystals")
+	assert(model:FindFirstChild("Title", true).Text == "Enchanting")
+	-- The lowest step is low enough to walk onto from the paving.
+	local low = math.huge
+	for _, part in model:GetChildren() do
+		if part.Name == "Dais step" then low = math.min(low, part.Position.Y + 0.375) end
+	end
+	assert(low - 24.64 < 1 and low - 24.48 < 1, "the dais is a step, not a wall")
+	local spawnEdge = landing.Position + Vector3.new(0, 3, landing.Size.Z / 2)
+	assert((spawnEdge - prompt.Parent.Position).Magnitude > prompt.MaxActivationDistance + 1, "spawn is out of the altar's reach")
+	local beside = centre + Vector3.new(Altar.radius + 1.5, 3, 0)
+	assert((beside - prompt.Parent.Position).Magnitude < prompt.MaxActivationDistance, "a miner beside the dais is served")
+	plaza:Destroy()
+end
+print("PASS the altar stands on its dais, clear of spawn, with a prompt all round")
+
+-- The card: builds, and shows the right thing for an empty pick, a waiting roll and a locked slot.
+do
+	local Panel = require(Client.EnchantPanel)
+	local attributes = { Rebirths = 0, Essence = 10, MenuMotion = false }
+	local player = { Character = nil }
+	function player:GetAttribute(key) return attributes[key] end
+	local sent = {}
+	local net = { Action = {} }
+	function net:GetAttribute() return nil end
+	function net.Action:FireServer(...) table.insert(sent, { ... }) end
+	local overlay = Instance.new("Frame")
+	local menu = { player = player, net = net, overlay = overlay, closeMap = function() end, preferences = { values = { MenuMotion = false } } }
+	local panel = Panel.new(menu)
+	panel:open()
+	assert(panel.slots[1].name.Text == "Empty" and panel.slots[2].name.Text == "Locked")
+	assert(panel.essence.Text == "10" and panel.odds.Visible and not panel.keep.Visible)
+	assert(string.find(panel.rollLabel.Text, tostring(Enchants.rollCost)))
+	-- Away from the altar nothing is sent.
+	panel:press()
+	panel:offer("All")
+	assert(#sent == 0 and string.find(panel.note.Text, "Altar"))
+	-- A waiting roll: keep or let go, and the slot it is for is selected.
+	attributes.Enchant1, attributes.EnchantPending, attributes.EnchantPendingSlot = "cleave1", "nova4", 1
+	panel:refresh()
+	assert(panel.keep.Visible and panel.letGo.Visible and not panel.odds.Visible)
+	assert(panel.stageName.Text == "Supernova" and panel.slots[1].name.Text == "Cleave I")
+	panel:resolve(true)
+	assert(#sent == 1 and sent[1][1] == "EnchantKeep" and sent[1][2] == true)
+	-- The second slot opens with rebirths; ores held light their chips.
+	attributes.EnchantPending, attributes.EnchantPendingSlot, attributes.Rebirths, attributes.HeldAmethyst = nil, nil, 2, 3
+	panel:refresh()
+	assert(panel.slots[2].name.Text == "Empty" and panel.offerAll.Visible)
+	assert(panel.chips[2].ore.name == "Amethyst" and panel.chips[2].held.Text == "×3" and panel.chips[2].gain.Text == "+9")
+	-- A roll that comes back while the card is shut is shown when it opens.
+	panel.card.modal.Visible = false
+	panel:rolled("quake2", 2, true)
+	panel:refresh()
+	assert(panel.stageName.Text == "Quake II")
+	panel:message("Need 15 more Essence")
+	assert(panel.note.Text == "Need 15 more Essence")
+	overlay:Destroy()
+end
+print("PASS the Enchanting card: empty, waiting roll, locked slot, offerings")
+print("ENCHANT_TESTS_PASSED")

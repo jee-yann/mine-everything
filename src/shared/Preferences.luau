@@ -1,8 +1,10 @@
 local Preferences = {}
-Preferences.defaults = { MusicVolume = 55, SfxVolume = 80, MusicMuted = false, SfxMuted = false, MenuMotion = true, TrailEnabled = true, ReduceEffects = false }
+-- KeepAltarOres: selling the whole pack leaves the ores that give Essence at the Enchanting Altar.
+Preferences.defaults = { MusicVolume = 55, SfxVolume = 80, MusicMuted = false, SfxMuted = false, MenuMotion = true, TrailEnabled = true, ReduceEffects = false,
+	KeepAltarOres = true }
 
 function Preferences.valid(key, value)
-	if key == "MenuMotion" or key == "TrailEnabled" or key == "ReduceEffects" or key == "MusicMuted" or key == "SfxMuted" then
+	if key == "MenuMotion" or key == "TrailEnabled" or key == "ReduceEffects" or key == "MusicMuted" or key == "SfxMuted" or key == "KeepAltarOres" then
 		return type(value) == "boolean"
 	end
 	return (key == "MusicVolume" or key == "SfxVolume")

@@ -14,6 +14,7 @@ local Field = require(Shared.FieldRewards)
 local RewardsPanel, IndexPanel = require(script.Parent.RewardsPanel), require(script.Parent.IndexPanel)
 local RebirthPanel, ProfilePanel = require(script.Parent.RebirthPanel), require(script.Parent.ProfilePanel)
 local ShopPanel, InventoryPanel = require(script.Parent.ShopPanel), require(script.Parent.InventoryPanel)
+local EnchantPanel = require(script.Parent.EnchantPanel)
 local Guide = require(Shared.FieldGuide)
 local Purity = require(Shared.OrePurity)
 local Skills = require(Shared.Skills)
@@ -60,6 +61,7 @@ Menu.pages = {
 	Playtime = { name = "Playtime gifts", color = W.violet },
 	Pack = { name = "My backpack", color = W.gold },
 	Rebirth = { name = "Rebirth", color = W.rebirth },
+	Enchant = { name = "Enchanting", color = W.violet },
 	Profile = { name = "Profile", color = W.aqua },
 	Friends = { name = "Friends", color = W.green },
 }
@@ -220,7 +222,7 @@ function Menu:layout(width, height, touch)
 			bar = math.max(0, bar.Min.X - full.Min.X) }
 	end
 	self.room = room
-	for _, panel in { self.rewards, self.index, self.rebirth, self.profile, self.shop, self.inventory } do
+	for _, panel in { self.rewards, self.index, self.rebirth, self.enchant, self.profile, self.shop, self.inventory } do
 		panel.card:layout(Vector2.new(width, height), touch, room)
 	end
 	if self.map then self.map:fit(room) end
@@ -702,7 +704,7 @@ function Menu:observeRows(now)
 end
 
 local function shortcuts(self)
-	local destinations = { "Shop", "Daily", "Playtime", "Inventory", "Skills", "Achievements", "Book", "Jobs", "Rebirth", "Profile", "Friends", "Settings", "Miners" }
+	local destinations = { "Shop", "Daily", "Playtime", "Inventory", "Skills", "Achievements", "Book", "Jobs", "Rebirth", "Enchant", "Profile", "Friends", "Settings", "Miners" }
 	for i, key in destinations do
 		local page = Menu.pages[key]
 		local color = if page then page.color else W.aqua
@@ -832,6 +834,9 @@ function Menu:open(key)
 	elseif key == "Rebirth" then
 		self.rebirth = self.rebirth or RebirthPanel.new(self)
 		wide = self.rebirth
+	elseif key == "Enchant" then
+		self.enchant = self.enchant or EnchantPanel.new(self)
+		wide = self.enchant
 	elseif key == "Profile" or key == "Friends" then
 		self.profile = self.profile or ProfilePanel.new(self)
 		wide = self.profile
@@ -844,7 +849,7 @@ function Menu:open(key)
 		self.inventory = self.inventory or InventoryPanel.new(self)
 		wide = self.inventory
 	end
-	for _, panel in { self.rewards, self.index, self.rebirth, self.profile, self.shop, self.inventory } do
+	for _, panel in { self.rewards, self.index, self.rebirth, self.enchant, self.profile, self.shop, self.inventory } do
 		if panel ~= wide then panel.card.modal.Visible = false end
 	end
 	self.modal.Visible = key ~= "Skills" and not wide
