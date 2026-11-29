@@ -102,6 +102,38 @@ function W.clip(text, size, font, width)
 	end
 	return (chars[1] or "") .. "..."
 end
+-- Shows that `list` (a ScrollingFrame placed and sized in offsets) scrolls: a dark groove under its
+-- scroll bar, and while there is more below, its bottom `fade` pixels fade into `color` with `label`
+-- on them. Neither shows when everything fits. Neither takes input, so the list scrolls through them.
+-- Returns the update, for a list whose canvas is set before it is shown.
+function W.scrollCue(list, color, label, textSize, fade)
+	local parent = list.Parent
+	local track = W.frame(parent, list.Name .. " track", 0, 0, 0, 0, W.navy, math.max(1, math.ceil(list.ScrollBarThickness / 2)))
+	track.BackgroundTransparency = 0.4
+	local more = W.frame(parent, list.Name .. " more below", 0, 0, 0, 0, color)
+	local paint = Instance.new("UIGradient")
+	paint.Rotation, paint.Transparency, paint.Parent = 90, NumberSequence.new(1, 0.04), more
+	local hint = W.title(more, label, 0, 0, 0, 0, textSize, W.white)
+	hint.Size, hint.TextYAlignment = UDim2.new(1, 0, 1, -2), Enum.TextYAlignment.Bottom
+	W.outlineText(hint, 2)
+	list.ZIndex, track.ZIndex, more.ZIndex = 2, 1, 3
+	for _, piece in { track, more, hint } do piece.Active = false end
+	local function update()
+		local p, s, bar = list.Position, list.Size, list.ScrollBarThickness
+		local window, canvas = s.Y.Offset, list.CanvasSize.Y.Offset
+		local tall = math.min(fade, window)
+		track.Position, track.Size = UDim2.fromOffset(p.X.Offset + s.X.Offset - bar, p.Y.Offset), UDim2.fromOffset(bar, window)
+		more.Position = UDim2.fromOffset(p.X.Offset, p.Y.Offset + window - tall)
+		more.Size = UDim2.fromOffset(math.max(0, s.X.Offset - bar - 4), tall)
+		track.Visible = list.Visible and canvas > window + 1
+		more.Visible = track.Visible and canvas - window - list.CanvasPosition.Y > 4
+	end
+	for _, key in { "CanvasPosition", "CanvasSize", "Size", "Position", "Visible" } do
+		list:GetPropertyChangedSignal(key):Connect(update)
+	end
+	update()
+	return update
+end
 function W.title(parent, value, x, y, w, h, size, color, left)
 	local l = W.text(parent, value, x, y, w, h, size, color, left)
 	l.Font = Enum.Font.FredokaOne

@@ -33,9 +33,10 @@ function Roster.new(root, relayout)
 	self.headers = headers
 	local list = Instance.new("ScrollingFrame")
 	list.Name, list.BackgroundTransparency, list.BorderSizePixel = "Miners", 1, 0
-	list.Position, list.ScrollBarThickness = UDim2.fromOffset(6, 67), 3
-	list.ScrollBarImageColor3, list.ScrollingDirection, list.Parent = W.line, Enum.ScrollingDirection.Y, panel
+	list.Position, list.ScrollBarThickness = UDim2.fromOffset(6, 67), 5
+	list.ScrollBarImageColor3, list.ScrollingDirection, list.Parent = W.white, Enum.ScrollingDirection.Y, panel
 	self.list = list
+	W.scrollCue(list, Color3.fromRGB(62, 57, 112), "▼", 14, 22)
 
 	local function add(player)
 		if self.rows[player] then
