@@ -373,6 +373,9 @@ local function test()
 		return mount and mount:FindFirstChildOfClass("PointLight") and p.Character:GetAttribute("MiningViewReady")
 	end, 10, "spawn camera and character light")
 	local audio = require(p.PlayerScripts.Client.HarborAudio)
+	-- The channel the Sound effects setting turns up and down. Each kind of sound has its own mix
+	-- group inside it (HarborAudio's Audio.mix).
+	local effectsChannel = game.SoundService["Harbor effects"]
 	for _, voice in harbor:GetChildren() do
 		if voice == song then
 			continue
@@ -385,12 +388,20 @@ local function test()
 		local seenIds, digSignatures = {}, {}
 		local emitter = Instance.new("Attachment")
 		emitter.Parent = workspace.Terrain
+		-- The pick's taps and the breaks each have their own level in the mix (Audio.mix), and both sit
+		-- inside the effects channel, so the Sound effects setting still turns every one of them down.
+		local taps, breaks = audio.mix.taps, audio.mix.breaks
+		assert(taps ~= breaks and taps.Parent == effectsChannel and breaks.Parent == effectsChannel, "taps and breaks are mixed inside the effects channel")
+		assert(harbor["Coal break"].SoundGroup == breaks, "an ore's break plays in the breaks group")
 		for _, ore in require(rep.Shared.Ores).list do
 			audio.dig(ore.name, emitter)
 			local signature = ""
 			for _, layer in emitter:GetChildren() do
+				local what = ore.name .. " " .. layer.Name
 				waitFor(function() return layer.IsLoaded end, 3, ore.name .. " dig sample")
-				assert(layer.SoundGroup == harbor["Coal break"].SoundGroup and layer.PlaybackRegion.Min < layer.TimeLength)
+				assert(layer.SoundGroup == taps, what .. " plays in " .. (if layer.SoundGroup then layer.SoundGroup:GetFullName() else "no group") .. ", not the taps group")
+				assert(layer.PlaybackRegion.Min < layer.TimeLength,
+					string.format("%s starts at %.3fs, past the end of its %.3fs sample", what, layer.PlaybackRegion.Min, layer.TimeLength))
 				signature ..= layer.SoundId .. tostring(layer.PlaybackRegion)
 			end
 			assert(emitter:FindFirstChild("Pick impact") and not digSignatures[signature], ore.name .. " dig sound")
@@ -576,6 +587,7 @@ local function test()
 			"Pack",
 			"Settings",
 			"Inventory",
+			"Bags",
 			"Titles",
 			"Skills",
 			"Achievements",
@@ -602,6 +614,7 @@ local function test()
 			Shop = "Starter Pack",
 			ShopGeodes = "Starfall Crate",
 			Titles = "Starfall Seeker",
+			Bags = "FishBucket",
 			ShopPasses = "Double Gold",
 			Achievements = "Once Is Luck, Twice Is Skill",
 			Gear = "Speed",
@@ -609,6 +622,8 @@ local function test()
 			Pack = "Stone",
 			Supplies = "Survey flare",
 		})[page]
+		-- The Inventory card's page for this key: its items, the bag skins (a tile for each) or the titles.
+		local inventoryPage = ({ Inventory = "Items", Bags = "Bags", Titles = "Titles" })[page]
 		waitFor(function()
 			if page == "Skills" then
 				local map = overlay:FindFirstChild("Skill map")
@@ -616,13 +631,13 @@ local function test()
 			end
 			-- The Shop, the Inventory and Pets are wide cards with a page per tab.
 			local cardName = if page:match("^Shop") then "Shop"
-				elseif page == "Inventory" or page == "Titles" then "Inventory" else nil
+				elseif inventoryPage then "Inventory" else nil
 			if cardName then
 				local wideCard = overlay:FindFirstChild(cardName)
 				if not (wideCard and wideCard.Visible) or menu.Visible then return false end
 				-- The Shop is one scrolling page; the Inventory has a page per tab.
 				if cardName == "Shop" then return wideCard.Body:FindFirstChild(listing, true) ~= nil end
-				local body = wideCard.Body:FindFirstChild(if page == "Titles" then "Titles" else "Items")
+				local body = wideCard.Body:FindFirstChild(inventoryPage)
 				return body and body.Visible and (listing == nil or body:FindFirstChild(listing, true) ~= nil)
 			end
 			if page == "Supplies" then
@@ -653,7 +668,7 @@ local function test()
 			elseif page:match("^Shop") then overlay.Shop
 			elseif page == "Enchant" then overlay.Enchanting
 			elseif page == "Supplies" then overlay["Field Supplies"]
-			elseif page == "Inventory" or page == "Titles" then overlay.Inventory else nil
+			elseif inventoryPage then overlay.Inventory else nil
 		local close = if page == "Skills" then overlay["Skill map"]["Map header"].Close else (wide or menu).Marquee.Close
 		assert(close.Visible and close.Modal, page .. " must release the first-person pointer")
 		if page == "Gear" and r:GetAttribute("CheckSwing") then
@@ -858,18 +873,19 @@ local function test()
 				return p:GetAttribute(key) == value and math.abs(group.Volume - value / 100) < 0.011
 			end, 2, row .. " slider")
 		end
+		assert(harbor["Coal break"].SoundGroup:IsDescendantOf(effectsChannel), "ore breaks follow the Sound effects setting")
 		adjust("Music volume", 0, "MusicVolume", song.SoundGroup)
-		assert(harbor["Coal break"].SoundGroup.Volume > 0.5, "music muted effects")
-		adjust("Sound effects", 23, "SfxVolume", harbor["Coal break"].SoundGroup)
+		assert(effectsChannel.Volume > 0.5, "music muted effects")
+		adjust("Sound effects", 23, "SfxVolume", effectsChannel)
 		assert(song.SoundGroup.Volume == 0, "effects changed music")
 		adjust("Music volume", 55, "MusicVolume", song.SoundGroup)
-		adjust("Sound effects", 80, "SfxVolume", harbor["Coal break"].SoundGroup)
+		adjust("Sound effects", 80, "SfxVolume", effectsChannel)
 		local function clickButton(button)
 			clickAt(button.AbsolutePosition + button.AbsoluteSize * 0.5 + game.GuiService:GetGuiInset())
 		end
 		for _, channel in {
 			{ "Music volume", "MusicMuted", "MusicVolume", song.SoundGroup },
-			{ "Sound effects", "SfxMuted", "SfxVolume", harbor["Coal break"].SoundGroup },
+			{ "Sound effects", "SfxMuted", "SfxVolume", effectsChannel },
 		} do
 			local row = menu.Listings[channel[1]]
 			local button, track = row.Mute, row.Slider.Track

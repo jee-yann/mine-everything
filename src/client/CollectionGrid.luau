@@ -1,6 +1,6 @@
 -- A cosmetics page: a grid of tiles on the left (owned ones in their rarity's colour, the rest dark
 -- with where they come from) and a detail pane on the right with a live preview of the effect and Wear.
--- Used by the Inventory for Mining FX and Player FX. While every effect is open for playtesting
+-- Used by the Inventory for Mining FX, Player FX and bag skins. While every effect is open for playtesting
 -- (GameConfig.AllFxForTesting), anything can be worn.
 local Run = game:GetService("RunService")
 local Shared = game:GetService("ReplicatedStorage").Shared
@@ -172,8 +172,9 @@ function Grid:refresh()
 		trail = "Colours your pickaxe's swing and its sparks as you mine.",
 		ribbon = "A trail that follows you as you walk.",
 		aura = "An aura that glows around you.",
+		bag = "Worn in place of the field pack on your back.",
 	})[kind]
-	if kind ~= "trail" then about ..= " One Player FX at a time." end
+	if C.playerFx[kind] then about ..= " One Player FX at a time." end
 	if col.allFx and not owned(id) then about ..= "\n" .. W.colored("Unlocked for playtesting.", rgb(255, 230, 128)) end
 	local fast = C.bonusText(kind, id)
 	local tone = if C.mineSpeed(kind, id) > 0 then rgb(255, 180, 90) else rgb(150, 255, 120)
