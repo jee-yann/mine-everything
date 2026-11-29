@@ -510,8 +510,9 @@ function Profile.learn(p, id)
 	local award = Guide.awardsById.Branch
 	return true, if Guide.progress(p, award) == award.goal then Profile.unlock(p, award.id) else nil
 end
-function Profile.equipTitle(p, id)
-	if not integer(id, #Expeditions.ranks) or id < 1 or Expeditions.ranks[id].level > Expeditions.level(p.xp) then
+-- `passes` is the set of benefits the miner's passes give (Store.benefits): a pass title needs its pass.
+function Profile.equipTitle(p, id, passes)
+	if not integer(id, #Expeditions.ranks) or id < 1 or not Expeditions.titleOwned(id, Expeditions.level(p.xp), passes) then
 		return false
 	end
 	p.title = id

@@ -1,6 +1,9 @@
 -- The leaderboards behind spawn as lists that scroll, up to the top 100. The server leaves the rankings
--- on each board; everyone scrolls their own copy.
+-- on each board; everyone scrolls their own copy with the wheel, a drag or a swipe. There are no
+-- buttons: the server decides what the global board ranks (its Kind attribute, levels and rebirths in
+-- turn), and the podiums follow the same attribute, so they always hold the top three of the list shown.
 local Http = game:GetService("HttpService")
+local Input = game:GetService("UserInputService")
 local W = require(script.Parent.Widgets)
 local Boards = {}
 local rgb = Color3.fromRGB
@@ -9,6 +12,28 @@ local medals = { W.gold, rgb(214, 224, 240), rgb(232, 158, 96) }
 
 local function scoreText(kind, score)
 	return if kind == "Rebirths" then "★" .. score else "Lv " .. score
+end
+
+local categories = { Level = "Highest level", Rebirths = "Most rebirths" }
+Boards.categories = categories
+
+-- The wheel scrolls the list under the pointer. The camera would zoom with it, so its zoom is held
+-- where it is while the pointer is over a board.
+local held
+function Boards.holdZoom(player, on)
+	if on and not held then
+		local camera = workspace.CurrentCamera
+		local least, most = player.CameraMinZoomDistance, player.CameraMaxZoomDistance
+		local distance = math.clamp((camera.CFrame.Position - camera.Focus.Position).Magnitude, least, most)
+		held = { least, most }
+		player.CameraMinZoomDistance, player.CameraMaxZoomDistance = distance, distance
+	elseif not on and held then
+		player.CameraMaxZoomDistance, player.CameraMinZoomDistance = held[2], held[1]
+		held = nil
+	end
+end
+function Boards.zoomHeld()
+	return held ~= nil
 end
 
 function Boards.build(player, key)
@@ -25,53 +50,32 @@ function Boards.build(player, key)
 	W.enamelPanel(bar, rgb(255, 230, 128), rgb(243, 165, 26), 22)
 	local title = W.title(bar, if key == "Global" then "Global Miners" else "Server Miners", 28, 0, 520, 76, 50, W.white, true)
 	W.navyText(title, 4)
-	local tabs = {}
-	if key == "Global" then
-		for i, kind in { "Rebirths", "Level" } do
-			local b = W.clearButton(bar, kind, 572 + (i - 1) * 198, 12, 188, 52, "Select")
-			W.round(b, 14)
-			local paint = W.enamelPanel(b, rgb(72, 68, 124), rgb(46, 43, 86), 14)
-			local label = W.title(b, if kind == "Rebirths" then "Rebirths" else "Level", 0, 0, 188, 50, 30, W.white)
-			label.ZIndex = 3
-			W.navyText(label, 3)
-			tabs[kind] = paint
-			b.Activated:Connect(function()
-				self.kind = kind
-				self.list.CanvasPosition = Vector2.zero
-				self.refresh(true)
-			end)
-		end
-	end
+	-- What the list ranks, where the category buttons used to be.
+	local category = W.title(bar, categories[self.kind], 560, 0, width - 588, 76, 36, W.white)
+	category.Name, category.TextXAlignment = "Category", Enum.TextXAlignment.Right
+	W.navyText(category, 3)
 	local list = Instance.new("ScrollingFrame")
-	list.Name, list.Position, list.Size = "Rows", UDim2.fromOffset(18, 88), UDim2.fromOffset(width - 118, height - 100)
-	list.BackgroundTransparency, list.BorderSizePixel, list.ScrollBarThickness = 1, 0, 12
+	list.Name, list.Position, list.Size = "Rows", UDim2.fromOffset(18, 88), UDim2.fromOffset(width - 36, height - 100)
+	list.BackgroundTransparency, list.BorderSizePixel, list.ScrollBarThickness = 1, 0, 14
 	list.ScrollBarImageColor3, list.ScrollingDirection, list.Parent = W.white, Enum.ScrollingDirection.Y, back
+	list.Active = true
 	self.list = list
-	-- Buttons too: a wheel over a board in the world can also move the camera.
-	for i, glyph in { "▲", "▼" } do
-		local b = W.clearButton(back, if i == 1 then "Up" else "Down", width - 88, 100 + (i - 1) * 184, 70, 170, "Select")
-		W.round(b, 16)
-		W.enamelPanel(b, rgb(134, 214, 255), rgb(47, 130, 230), 16)
-		local label = W.title(b, glyph, 0, 0, 70, 168, 44, W.white)
-		label.ZIndex = 3
-		W.navyText(label, 3)
-		b.Activated:Connect(function()
-			local by = (if i == 1 then -1 else 1) * rowHeight * 5
-			local most = math.max(0, list.AbsoluteCanvasSize.Y - list.AbsoluteWindowSize.Y)
-			W.tween(list, 0.2, { CanvasPosition = Vector2.new(0, math.clamp(list.CanvasPosition.Y + by, 0, most)) })
-		end)
-	end
-	local empty = W.title(list, "", 0, 0, width - 130, 80, 34, W.muted)
+	local rowWidth = width - 36 - 22
+	back.MouseEnter:Connect(function()
+		if Input.MouseEnabled then Boards.holdZoom(player, true) end
+	end)
+	back.MouseLeave:Connect(function() Boards.holdZoom(player, false) end)
+	local empty = W.title(list, "", 0, 0, rowWidth, 80, 34, W.muted)
 	local shown
 	local function row(i)
 		local entry = self.rows[i]
 		if not entry then
-			local frame = W.frame(list, "Row " .. i, 0, (i - 1) * rowHeight, width - 134, rowHeight - 5, W.navy, 10)
+			local frame = W.frame(list, "Row " .. i, 0, (i - 1) * rowHeight, rowWidth, rowHeight - 5, W.navy, 10)
 			entry = {
 				frame = frame,
 				rank = W.title(frame, "", 8, 0, 76, rowHeight - 5, 29, W.white),
-				name = W.title(frame, "", 92, 0, 480, rowHeight - 5, 28, W.white, true),
-				score = W.title(frame, "", 580, 0, width - 134 - 596, rowHeight - 5, 28, W.gold),
+				name = W.title(frame, "", 92, 0, rowWidth - 340, rowHeight - 5, 28, W.white, true),
+				score = W.title(frame, "", rowWidth - 240, 0, 224, rowHeight - 5, 28, W.gold),
 			}
 			entry.score.TextXAlignment = Enum.TextXAlignment.Right
 			entry.name.TextTruncate = Enum.TextTruncate.AtEnd
@@ -81,12 +85,14 @@ function Boards.build(player, key)
 	end
 	function self.refresh(force)
 		local board = self.board
-		local source = board and board:GetAttribute("Ranks" .. self.kind)
-		for kind, paint in tabs do
-			paint.Color = if kind == self.kind
-				then ColorSequence.new(rgb(166, 245, 110), rgb(62, 178, 52))
-				else ColorSequence.new(rgb(72, 68, 124), rgb(46, 43, 86))
+		-- The server's category for this board; the podiums stand for the same one.
+		local kind = board and board:GetAttribute("Kind")
+		if categories[kind] and kind ~= self.kind then
+			self.kind, force = kind, true
+			list.CanvasPosition = Vector2.zero
 		end
+		category.Text = categories[self.kind]
+		local source = board and board:GetAttribute("Ranks" .. self.kind)
 		if source == shown and not force then return end
 		shown = source
 		local ok, ranks = pcall(Http.JSONDecode, Http, source or "[]")
@@ -112,10 +118,20 @@ end
 
 function Boards.start(player, hud)
 	local boards = { Server = Boards.build(player, "Server"), Global = Boards.build(player, "Global") }
+	local mouse = player:GetMouse()
 	task.spawn(function()
 		while true do
 			local island = workspace:FindFirstChild("CitrineCove")
 			local court = island and island:FindFirstChild("Miners Court", true)
+			-- A pointer that left a board without saying so (the board went out of range, a menu opened)
+			-- must not leave the zoom held.
+			if held then
+				local over = false
+				for _, board in boards do
+					over = over or (board.gui.Enabled and board.gui.Adornee ~= nil and mouse.Target == board.gui.Adornee)
+				end
+				if not over then Boards.holdZoom(player, false) end
+			end
 			for key, board in boards do
 				local standings = court and court:FindFirstChild(key) and court[key]:FindFirstChild("Standings")
 				board.board = court and court:FindFirstChild(key)

@@ -1672,17 +1672,21 @@ local function test()
 	local joinLogBy
 	-- The owner's join log (anyone, in Studio): /joins in chat opens it, with both miners and their @names.
 	do
-		-- The test server has no text channels, so there the panel is asked for the way Ctrl+Shift+J asks.
+		-- A simulated player's chat message never leaves the Studio test (SendAsync waits for ever), so
+		-- /joins gets two seconds and then the panel is asked for the way Ctrl+Shift+J asks.
 		local channels = game:GetService("TextChatService"):WaitForChild("TextChannels", 3)
 		local channel = channels and channels:WaitForChild("RBXGeneral", 3)
-		if channel then
-			channel:SendAsync("/joins")
-		else
+		if channel then task.spawn(function() channel:SendAsync("/joins") end) end
+		local log
+		local typed = channel and pcall(waitFor, function()
+			log = p.PlayerGui:FindFirstChild("Join log")
+			return log and log.Enabled
+		end, 2, "")
+		if not typed then
 			assert(p:GetAttribute("JoinLogViewer"), "the owner is marked as a join log viewer")
 			rep.EndlessMiningNet.JoinLog:FireServer("page")
 		end
-		joinLogBy = if channel then "/joins" else "its shortcut"
-		local log
+		joinLogBy = if typed then "/joins" else "its shortcut"
 		waitFor(function()
 			log = p.PlayerGui:FindFirstChild("Join log")
 			return log and log.Enabled
@@ -1718,11 +1722,66 @@ local function test()
 		end
 		assert(count == 1, "one headshot per other miner, none for yourself: " .. count)
 	end
+	-- The court boards scroll and have no buttons, and the global board names the category its podiums
+	-- stand for.
+	do
+		local Boards = require(p.PlayerScripts.Client.CourtBoards)
+		for _, key in { "Server", "Global" } do
+			local board = p.PlayerGui:FindFirstChild(key .. " standings")
+			assert(board and not board:FindFirstChildWhichIsA("GuiButton", true), key .. " board has buttons")
+			local rows = board.Board.Rows
+			assert(rows:IsA("ScrollingFrame") and rows.ScrollingEnabled and rows.ScrollBarThickness > 0, key .. " board scrolls")
+		end
+		local court = workspace.CitrineCove:FindFirstChild("Miners Court", true)
+		assert(court.Server:GetAttribute("Kind") == "Level", "the server board ranks levels")
+		waitFor(function()
+			local kind = court.Global:GetAttribute("Kind")
+			local podium = court.Global["Podium 1"]
+			local stands = if podium:GetAttribute("StandingRebirths") then "Rebirths"
+				elseif podium:GetAttribute("StandingLevel") then "Level" else kind
+			return Boards.categories[kind] and stands == kind
+				and p.PlayerGui["Global standings"].Board.Header.Category.Text == Boards.categories[kind]
+		end, 4, "the global board and its podiums show the same category")
+	end
 	-- The podium statues are copies of miners: none may carry a miner's Fling prompt.
 	for _, item in workspace:GetDescendants() do
 		if item.Name == "Podium miner" then
 			assert(not item:FindFirstChildWhichIsA("ProximityPrompt", true), "a podium statue offers a fling")
 		end
+	end
+	-- A Starfall find is a line in everyone's chat, naming the finder.
+	do
+		local chat = game:GetService("TextChatService")
+		assert(chat.ChatVersion == Enum.ChatVersion.TextChatService, "the place uses the current chat")
+		local heard = {}
+		local function note(message)
+			if not message.TextSource then table.insert(heard, message.Text) end
+		end
+		local listening = chat.MessageReceived:Connect(note)
+		chat.OnIncomingMessage = function(message) note(message) return nil end
+		r:FireServer("starfallFound")
+		local wanted = p.DisplayName .. " unearthed Starfall!"
+		waitFor(function()
+			for _, text in heard do
+				if string.find(text, wanted, 1, true) then return true end
+			end
+			return false
+		end, 12, "the Starfall find is announced in chat")
+		listening:Disconnect()
+		-- Hand chat back to the game's own tags.
+		local Tags = require(p.PlayerScripts.Client.ChatTags)
+		Tags.start()
+		-- The owner's tag: OWNER before the name over the head (in place of VIP) and [OWNER] in chat.
+		local plate = p.Character:FindFirstChild("Miner title", true)
+		assert(plate and not string.find(plate.TextLabel.Text, "OWNER", 1, true) and Tags.of(p) == nil, "no owner tag on an ordinary miner")
+		r:FireServer("makeOwner", true)
+		waitFor(function() return string.find(plate.TextLabel.Text, ">OWNER</font> " .. p.DisplayName, 1, true) end, 3, "OWNER over the owner's head")
+		assert(not string.find(plate.TextLabel.Text, "VIP", 1, true), "the owner tag takes the VIP tag's place")
+		local shown = Tags.incoming({ TextSource = { UserId = p.UserId }, PrefixText = p.DisplayName .. ":" })
+		assert(shown and shown.PrefixText == Tags.owner .. p.DisplayName .. ":", "[OWNER] before the owner's name in chat")
+		r:FireServer("makeOwner", false)
+		waitFor(function() return not string.find(plate.TextLabel.Text, "OWNER", 1, true) end, 3, "the tag goes with the attribute")
+		assert(Tags.incoming({ TextSource = { UserId = p.UserId }, PrefixText = "x:" }) == nil)
 	end
 	-- A fling throws the miner into the air and leaves them down for five seconds: no jumping or getting
 	-- up early, then they stand. (The test's stations hold the miner in place, so let them go first.)
@@ -1757,8 +1816,68 @@ local function test()
 		end
 		assert(stood and human.Health > 0, "a flung miner stands again: " .. table.concat(seen, " > "))
 	end
+	-- A renewal: warnings, then every miner in the mine comes up through the black screen to the boarded
+	-- doorway. When the boards come off, a miner who was deep is back at their spot and one who was not
+	-- stays outside. (The renewal is the server's, so it waits until both miners are here.)
+	do
+		local Config = require(rep.Shared.GameConfig)
+		local net = rep.EndlessMiningNet
+		local body = p.Character.HumanoidRootPart
+		local deep = p.UserId % 2 == 0
+		local origin, entrance = net:GetAttribute("Origin"), net:GetAttribute("Entrance")
+		if deep then
+			-- Down the deepest shaft this test dug.
+			r:FireServer("renewalDeep")
+			r:FireServer("minedShaft")
+			waitFor(function()
+				return Config.depthInBlocks(origin.Y + Config.FloorY - body.Position.Y) >= 1 and body.AssemblyLinearVelocity.Magnitude < 0.5
+			end, 6, "down a shaft before the renewal")
+			task.wait(0.7)
+			assert(Config.inMine(body.Position - origin), "still down the shaft")
+		else
+			r:FireServer("position")
+			waitFor(function() return body.Anchored and Config.inMine(body.Position - origin) end, 5, "in the mine before the renewal")
+		end
+		local spot = body.Position
+		local passage = p.PlayerGui:WaitForChild("SurfaceReturn", 5)
+		local black, counted = false, false
+		local watching = game:GetService("RunService").Heartbeat:Connect(function()
+			if passage.Enabled and passage.Blackout.GroupTransparency < 0.1 then
+				for _, label in passage.Blackout:GetChildren() do
+					if label:IsA("TextLabel") and label.Text == "The mine is renewing" then black = true end
+				end
+			end
+			for _, label in gui.SafeArea.HUD.Feedback:GetChildren() do
+				if label:IsA("TextLabel") and string.match(label.Text, "^Mine renews in %d$") then counted = true end
+			end
+		end)
+		r:FireServer("renewalReady")
+		local boards = waitFor(function() return workspace.CitrineCove:FindFirstChild("Mine boards") end, 60, "boards over the mine doorway")
+		assert(counted, "the last seconds before a renewal are counted down")
+		assert(net:GetAttribute("Ready") == false and net:GetAttribute("MineClosed"), "the mine is closed while it renews")
+		local wall = boards:WaitForChild("Closed doorway", 2)
+		local planks = 0
+		for _, part in boards:GetChildren() do
+			if part.Name == "Board" or part.Name == "Brace" then planks += 1 end
+		end
+		assert(wall and wall.CanCollide and planks == 8, "the doorway is boarded and blocked: " .. planks)
+		assert(string.find(boards["Renewal sign"].Notice.Count.Text, "opens in", 1, true), "the sign counts down")
+		waitFor(function() return (body.Position - entrance).Magnitude < 10 end, 6, "brought up to the doorway")
+		assert(black, "the renewal comes up through the black screen")
+		assert(body.CFrame.LookVector.Z < -0.9, "facing the boarded doorway")
+		waitFor(function()
+			return not workspace.CitrineCove:FindFirstChild("Mine boards") and net:GetAttribute("Ready") and not net:GetAttribute("MineClosed")
+		end, Config.ResetClosed + 8, "the mine reopens")
+		watching:Disconnect()
+		if deep then
+			waitFor(function() return (body.Position - spot).Magnitude < Config.Cell end, 3, "a deep miner is back at their spot")
+		else
+			task.wait(0.6)
+			assert((body.Position - entrance).Magnitude < 10, "a miner near the surface stays outside")
+		end
+	end
 	return string.format(
-		"40 blocks, %d gold sale, larger pack, physical ore index, settings, join log by %s, fling, entrance return (%.1fs)",
+		"40 blocks, %d gold sale, larger pack, physical ore index, settings, join log by %s, Starfall in chat, fling, renewal, entrance return (%.1fs)",
 		saleGold,
 		joinLogBy,
 		os.clock() - first

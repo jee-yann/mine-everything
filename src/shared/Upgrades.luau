@@ -202,4 +202,13 @@ function api.describe(key, level)
 	end
 	return api.unlockTexts(level)[1]
 end
+-- How big the pack on a miner's back is drawn at a Capacity level. It grows with every level, a
+-- little less each time, and never past packScaleTop: there the pack (1.62 studs wide and tall at
+-- scale 1) is exactly as wide and tall as the default Roblox torso, 2 studs. It used to grow by the
+-- same step every level and ended up bigger than the miner.
+api.packScaleTop = 2 / 1.62
+function api.packScale(level)
+	local first = 0.785
+	return api.packScaleTop - (api.packScaleTop - first) * 0.9 ^ (math.max(1, level) - 1)
+end
 return api

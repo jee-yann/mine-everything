@@ -118,9 +118,17 @@ end
 local function put(player, key, value)
 	if player:GetAttribute(key) ~= value then player:SetAttribute(key, value) end
 end
+-- The title a miner wears: the one they picked while they still hold it, else their rank. An All
+-- Passes Bundle owner who has never picked one wears Celestial Miner.
+local function shownTitle(player, p)
+	local level, benefits = E.level(p.xp), Store.benefits(player)
+	if p.title and E.titleOwned(p.title, level, benefits) then return p.title end
+	if p.title == nil and benefits.Everything then return E.celestialTitle end
+	return (E.rank(level))
+end
 local function sync(player, p, awardName)
 	put(player, "Level", E.level(p.xp))
-	put(player, "EquippedTitle", Guide.selectedTitle(p))
+	put(player, "EquippedTitle", shownTitle(player, p))
 	local encoded = Collection.encode(p.col, os.time())
 	if player:GetAttribute("Collection") ~= encoded then
 		put(player, "Collection", encoded)
@@ -242,6 +250,10 @@ local function join(player)
 		return
 	end
 	loading[player] = true
+	-- The game's owner: an OWNER tag over the head and in chat, in place of the VIP tag.
+	if player.UserId == PIXELII_USER_ID or (game.CreatorType == Enum.CreatorType.User and game.CreatorId == player.UserId) then
+		player:SetAttribute("Owner", true)
+	end
 	Store.join(player)
 	Cosmetics.join(player)
 	player.RespawnLocation = site.spawn
@@ -576,7 +588,8 @@ local function action(player, key, option, value)
 			if player.Character == travel.character then
 				mineFit(travel.character, false)
 				applySkills(player, s.profile)
-				moveCharacter(travel.character, CFrame.lookAt(entrance, entrance + Vector3.zAxis))
+				-- A renewal stands its miners in rows facing the boarded doorway.
+				moveCharacter(travel.character, travel.spot or CFrame.lookAt(entrance, entrance + Vector3.zAxis))
 			end
 			net.Feedback:FireClient(player, "arrive", option)
 		end
@@ -739,7 +752,7 @@ local function action(player, key, option, value)
 		end
 		net.Feedback:FireClient(player, "hint", message)
 	elseif key == "Title" then
-		if Profile.equipTitle(p, option) then
+		if Profile.equipTitle(p, option, Store.benefits(player)) then
 			sync(player, p)
 		end
 	elseif key == "Skill" then
@@ -936,44 +949,107 @@ local function sendBack()
 	end
 	table.clear(returns)
 end
+-- A renewal: everyone in the mine comes up through the same black screen as a trip to the surface
+-- and stands in rows facing the doorway, which is boarded over until the new rock is in.
+local MineBoards = require(script.MineBoards)
+local mineClosed, boards, opensAt = false, nil, 0
+local function renewalSpot(index)
+	local at = entrance + Vector3.new(((index - 1) % 5 - 2) * 3, 0, 1 + math.floor((index - 1) / 5) % 3 * 2.8)
+	return CFrame.lookAt(at, at - Vector3.zAxis)
+end
+local function bringEveryoneUp()
+	local leaving, index = {}, 0
+	for _, player in Players:GetPlayers() do
+		local s = sessions[player]
+		local char = player.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if root and Config.inMine(root.Position - world.origin) then
+			local depth = math.max(0, Config.depthInBlocks(world.origin.Y + Config.FloorY - root.Position.Y))
+			if depth >= Config.ReturnDepth then
+				returns[player] = { character = char, cell = world.grid:cellAt(root.Position), depth = depth,
+					facing = root.CFrame.Rotation }
+			end
+			index += 1
+			if not s then
+				mineFit(char, false)
+				moveCharacter(char, renewalSpot(index))
+			elseif s.travel then
+				-- Already on the way up: that trip ends at the doorway too.
+				s.travel.spot = renewalSpot(index)
+				leaving[player] = s.travel
+			else
+				s.tripId = (s.tripId or 0) + 1
+				local travel = { id = s.tripId, character = char, spot = renewalSpot(index) }
+				s.climb, s.travel = nil, travel
+				leaving[player] = travel
+				net.Feedback:FireClient(player, "depart", travel.id, depth, "renewal")
+			end
+		end
+	end
+	-- Each screen goes black and then asks to be moved. Anyone who hasn't asked in time is moved anyway.
+	local deadline = os.clock() + 2.5
+	repeat
+		task.wait(0.1)
+		local waiting = false
+		for player, travel in leaving do
+			if sessions[player] and sessions[player].travel == travel then waiting = true end
+		end
+	until not waiting or os.clock() >= deadline
+	for player, travel in leaving do
+		local s = sessions[player]
+		if s and s.travel == travel then
+			s.travel = nil
+			if player.Character == travel.character then
+				mineFit(travel.character, false)
+				applySkills(player, s.profile)
+				moveCharacter(travel.character, travel.spot)
+			end
+			net.Feedback:FireClient(player, "arrive", travel.id)
+		end
+	end
+end
+local studio = game:GetService("RunService"):IsStudio()
 task.spawn(function()
 	while true do
 		world:generate()
 		-- A compass find belonged to the old rock.
 		for _, miner in Players:GetPlayers() do miner:SetAttribute("StarfallAt", nil) end
+		if boards then
+			-- The doorway stays boarded until ResetClosed seconds after the boards went up.
+			repeat
+				MineBoards.count(boards, opensAt - os.clock())
+				task.wait(0.2)
+			until os.clock() >= opensAt
+			MineBoards.open(boards)
+			boards, mineClosed = nil, false
+			net:SetAttribute("MineClosed", nil)
+			net.Feedback:FireAllClients("mineOpen")
+		end
 		sendBack()
 		local renewAt = os.clock() + Config.ResetSeconds
+		local warnings = table.clone(Config.ResetWarnings)
 		net:SetAttribute("Ready", true)
 		repeat
-			task.wait(1)
-			if next(world.grid.starterCuts) then
-				local miners = {}
-				for _, player in Players:GetPlayers() do
-					local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-					if root then
-						table.insert(miners, root.Position)
-					end
-				end
-				world.grid:refreshStarter(os.clock(), miners)
+			local left = renewAt - os.clock()
+			task.wait(if left < 12 then 0.2 else 1)
+			-- Studio only: a test sets TestRenewIn to bring the next renewal that many seconds away.
+			local hurry = studio and net:GetAttribute("TestRenewIn")
+			if hurry then
+				net:SetAttribute("TestRenewIn", nil)
+				renewAt, warnings = os.clock() + hurry, table.clone(Config.ResetWarnings)
 			end
+			left = renewAt - os.clock()
+			local due
+			while warnings[1] and left <= warnings[1] do due = table.remove(warnings, 1) end
+			if due and left > 0 then net.Feedback:FireAllClients("resetSoon", due) end
 		until os.clock() >= renewAt
-		net.Feedback:FireAllClients("resetSoon", Config.ResetWarning)
-		task.wait(Config.ResetWarning)
 		world.ready = false
 		net:SetAttribute("Ready", false)
-		for _, player in Players:GetPlayers() do
-			local char = player.Character
-			local root = char and char:FindFirstChild("HumanoidRootPart")
-			if root and Config.inMine(root.Position - world.origin) then
-				local depth = Config.depthInBlocks(world.origin.Y + Config.FloorY - root.Position.Y)
-				if depth >= Config.ReturnDepth then
-					returns[player] = { character = char, cell = world.grid:cellAt(root.Position), depth = depth,
-						facing = root.CFrame.Rotation }
-				end
-				mineFit(char, false)
-				moveCharacter(char, CFrame.lookAt(entrance, entrance - Vector3.zAxis))
-			end
-		end
+		mineClosed, opensAt = true, os.clock() + Config.ResetClosed
+		boards = MineBoards.build(world.origin, surface, Config.ResetClosed)
+		net:SetAttribute("MineClosed", true)
+		net.Feedback:FireAllClients("mineRenewal", Config.ResetClosed)
+		bringEveryoneUp()
 		local oldSeed = world.seed
 		repeat
 			world.seed = seeds:NextInteger(1, 2147483646)
@@ -999,6 +1075,13 @@ task.spawn(function()
 			end
 			local localPos = root.Position - world.origin
 			local mining = Config.inMine(localPos)
+			-- Nobody is in the mine while it is boarded up: anyone who gets in is put back outside.
+			if mineClosed and mining and not s.travel then
+				mineFit(player.Character, false)
+				applySkills(player, s.profile)
+				moveCharacter(player.Character, renewalSpot(1))
+				continue
+			end
 			if mining and localPos.Y < Config.FloorY then
 				local cell = world.grid:cellAt(root.Position)
 				local chunk, index = world.grid:slot(cell, false)

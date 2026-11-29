@@ -3,16 +3,25 @@ local E, Guide = require(Shared.Expeditions), require(Shared.FieldGuide)
 local W = require(script.Parent.Widgets)
 local Pages = {}
 function Pages.titles(menu)
+	-- The pass titles lead the list in their own colours; the level ranks follow.
+	local order = {}
 	for i, title in E.ranks do
-		local _, detail, b = menu:row(i, title.name, "Titles", W.gold)
-		detail.Text = "Level " .. title.level
+		if title.pass then table.insert(order, i) end
+	end
+	for i, title in E.ranks do
+		if not title.pass then table.insert(order, i) end
+	end
+	for place, i in order do
+		local title = E.ranks[i]
+		local _, detail, b = menu:row(place, if title.pass then "✦ " .. title.name .. " ✦" else title.name, "Titles", title.color or W.gold)
+		detail.Text = if title.pass then "All Passes Bundle" else "Level " .. title.level
 		b.Activated:Connect(function()
 			menu.net.Action:FireServer("Title", i)
 		end)
 		table.insert(menu.updates, function()
-			local owned = (menu.player:GetAttribute("Level") or 1) >= title.level
+			local owned = E.titleOwned(i, menu.player:GetAttribute("Level") or 1, E.passSet(menu.player:GetAttribute("Passes")))
 			local equipped = (menu.player:GetAttribute("EquippedTitle") or 1) == i
-			b.Text = if equipped then "Equipped" elseif owned then "Equip" else "Locked"
+			b.Text = if equipped then "Equipped" elseif owned then "Equip" elseif title.pass then "Bundle only" else "Locked"
 			b.BackgroundColor3 = if equipped then W.green elseif owned then W.gold else W.muted
 			b.Interactable = owned and not equipped
 		end)

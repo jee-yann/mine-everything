@@ -84,7 +84,7 @@ def run(studio, folder, mode, marker):
         ],
         check=True,
         startupinfo=startup,
-        timeout=250,
+        timeout=300,
     )
     output = log.read_text(encoding="utf-8", errors="replace")
     results = [line for line in output.splitlines() if line.startswith(marker + " ")]
