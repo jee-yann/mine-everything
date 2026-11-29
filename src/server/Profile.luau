@@ -92,6 +92,13 @@ local function validStore(store)
 			if type(key) ~= "string" or done ~= true then return false end
 		end
 	end
+	-- Redeemed codes (server/Codes).
+	if store.codes ~= nil then
+		if type(store.codes) ~= "table" then return false end
+		for key, done in store.codes do
+			if type(key) ~= "string" or #key > 32 or done ~= true then return false end
+		end
+	end
 	return true
 end
 
@@ -536,7 +543,7 @@ function Profile.unlock(p, id)
 end
 function Profile.learn(p, id)
 	local node = Guide.byId[id]
-	if not node or p.skills[id] or not Skills.ready(node, p.skills) or Guide.points(p.xp, p.skills) < 1 then
+	if not node or p.skills[id] or not Skills.ready(node, p.skills, p.rebirths or 0) or Guide.points(p.xp, p.skills) < 1 then
 		return false
 	end
 	p.skills[id] = true
@@ -634,6 +641,13 @@ function Profile.rebirth(p)
 	p.levels = { Speed = 1, Power = 1, Capacity = 1 }
 	p.flares, p.temper = 0, 0
 	p.supplies, p.charges = {}, {}
+	-- Bag skins that come with a rebirth count (Collectibles.bags `rebirth`): unlocked and worn.
+	for _, look in require(Shared.Collectibles).bags do
+		if look.rebirth and p.rebirths >= look.rebirth and not p.col.cos[look.id] then
+			p.col.cos[look.id] = true
+			p.col.bag = look.id
+		end
+	end
 	return p.rebirths, kept, crates
 end
 

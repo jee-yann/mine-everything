@@ -1,6 +1,7 @@
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Config = require(Shared.GameConfig)
 local Blocks = require(script.Parent.MineBlocks)
+local MineThemes = require(Shared.MineThemes)
 local World = {}
 World.__index = World
 local terrain = workspace.Terrain
@@ -62,8 +63,15 @@ function World:generate()
 	self.flares:ClearAllChildren()
 	self.removed = 0
 	self.generation = (self.generation or 0) + 1
-	self.grid:reset(self.seed)
+	-- Each renewal reopens in a new theme (MineThemes): the look, the cave decor and an ore perk.
+	self.theme = MineThemes.pick(self.seed, self.theme and self.theme.id)
+	local shared = game:GetService("ReplicatedStorage")
+	shared:SetAttribute("MineThemeSeed", self.seed % 1000003)
+	shared:SetAttribute("MineTheme", self.theme.id)
+	self.grid:reset(self.seed, self.theme)
 	if self.practiceStarfall then self:plantStarfall() end
+	-- Studio only: the ore range (Server.OreRange) lays every block out on the dig floor.
+	if self.range then self.range.plant(self.grid) end
 	self.grid:openHall()
 	if self.preview then
 		self.preview:Destroy()

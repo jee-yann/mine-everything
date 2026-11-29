@@ -15,6 +15,7 @@
 local Rebirth = require(script.Parent.Rebirth)
 local Collectibles = require(script.Parent.Collectibles)
 local Skills = require(script.Parent.Skills)
+local Events = require(script.Parent.Events)
 local Http = game:GetService("HttpService")
 local B = {}
 B.maxLuck = 12
@@ -87,7 +88,8 @@ function B.luck(state: State): number
 	local timed = if active(state, "luck2") or state.serverLuckUntil > state.now then 2
 		elseif active(state, "dowser") then 1.5 else 1
 	local skill = 1 + Skills.bonus(state.skills, "luck") / 100
-	return math.min(B.maxLuck, (if state.passes.Lucky then 2 else 1) * timed * skill)
+	-- The weekend event (shared/Events) stacks on top, still under the cap.
+	return math.min(B.maxLuck, (if state.passes.Lucky then 2 else 1) * timed * skill * Events.luck(state.now))
 end
 
 function B.gold(state: State): number
@@ -127,7 +129,7 @@ end
 -- XP from every cut: +20% with VIP, plus Scholar and Crowd Pleaser (near another miner).
 function B.xp(state: State): number
 	local skill = Skills.bonus(state.skills, "xpPercent") + (if state.crowd then Skills.bonus(state.skills, "crowdXP") else 0)
-	return (if state.passes.VIP then 1.2 else 1) * (1 + skill / 100) * (if active(state, "scholar") then 1.25 else 1)
+	return (if state.passes.VIP then 1.2 else 1) * (1 + skill / 100) * (if active(state, "scholar") then 1.25 else 1) * Events.xp(state.now)
 end
 
 function B.gemChance(_state: State): number

@@ -169,14 +169,35 @@ trade("DoubleDose", "Double Dose", "One tonic in ten isn't used up.", -1010, 100
 trade("BrewmasterII", "Brewmaster II", "Tonics last another 25% longer.", -880, 1115, { "Brewmaster" }, "brew", 25, "Boosts")
 trade("HagglerV", "Haggler V", "Another +3% gold (15% in all).", -1465, 635, { "HagglerIV" }, "gold", 3)
 
-function Skills.ready(node, owned)
+-- Reborn: new ways to mine that only open with rebirths (Skills.rebirthNeed), so every rebirth unlocks
+-- something to do and not just bigger numbers. Vein Miner and Wide Swing are applied in MiningService.
+local reborn = branch("Reborn", "Rebirth")
+reborn("WideSwing", "Wide Swing I", "Each cut also breaks the block straight behind it.", -1150, -835, { "HotStreakIII" }, "wide", 1, "Power")
+reborn("VeinMiner", "Vein Miner I", "Breaking an ore also breaks up to 2 touching blocks of the same ore.", -1010, -1000, { "RareTouch" }, "vein", 2, "Crystal")
+reborn("WideSwingII", "Wide Swing II", "Each cut breaks the next block behind too (2 in all).", -1270, -970, { "WideSwing" }, "wide", 1, "Power")
+reborn("VeinMinerII", "Vein Miner II", "Up to 4 touching blocks of the same ore.", -1130, -1130, { "VeinMiner" }, "vein", 2, "Crystal")
+reborn("StarfallSense", "Starfall Sense", "+15% luck on every ore rarer than 1%, Starfall included.", -1370, -1125, { "VeinMinerII", "WideSwingII" }, "luck", 15)
+reborn("VeinMinerIII", "Vein Miner III", "Up to 8 touching blocks of the same ore.", -1250, -1260, { "VeinMinerII" }, "vein", 4, "Crystal")
+
+function Skills.ready(node, owned, rebirths)
 	for _, id in node.requires do
 		if not owned[id] then
 			return false
 		end
 	end
+	if rebirths ~= nil and (Skills.rebirthNeed[node.id] or 0) > rebirths then
+		return false
+	end
 	return true
 end
+
+-- Rebirths a Reborn skill needs before it can be learned (Skills.ready checks it when given a count).
+-- Kept outside the generated tree block so art/skills/tree_layout.py leaves it alone.
+Skills.rebirthNeed = {
+	VeinMiner = 1, VeinMinerII = 1, VeinMinerIII = 1,
+	WideSwing = 2, WideSwingII = 2,
+	StarfallSense = 3,
+}
 
 -- After an update moves or removes skills, some a miner owns may no longer connect (they need a
 -- skill the miner doesn't have, or no longer exist). Drop those, and anything that hung off them,

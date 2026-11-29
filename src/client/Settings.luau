@@ -169,6 +169,29 @@ function Settings:build(menu)
 	replay.Activated:Connect(function()
 		if replay.Interactable and not menu.closing then menu.replayOpening() end
 	end)
-	return index + 1
+	-- Codes: type one in and redeem it (server/Codes keeps the list).
+	local codeRow, codeDetail, redeem = menu:row(index + 2, "Codes", "Inventory", W.pink)
+	codeDetail.Visible = false
+	local box = Instance.new("TextBox")
+	box.Name, box.PlaceholderText, box.Text, box.ClearTextOnFocus = "Code", "Enter a code", "", false
+	box.Font, box.TextScaled, box.TextColor3, box.PlaceholderColor3 = Enum.Font.FredokaOne, true, W.navy, Color3.fromRGB(110, 110, 140)
+	box.BackgroundColor3, box.Position, box.Size = W.white, UDim2.fromOffset(67, 30), UDim2.fromOffset(240, 26)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius, corner.Parent = UDim.new(0, 6), box
+	box.Parent = codeRow.Parent
+	redeem.Text = "Redeem"
+	table.insert(menu.updates, function()
+		redeem.Interactable = self.player:GetAttribute("ProfileReady") == true and not self.resetPending
+	end)
+	local function send()
+		local code = box.Text:gsub("%s", "")
+		if code ~= "" and redeem.Interactable then
+			self.net.Action:FireServer("Redeem", code)
+			box.Text = ""
+		end
+	end
+	redeem.Activated:Connect(send)
+	box.FocusLost:Connect(function(enter) if enter then send() end end)
+	return index + 2
 end
 return Settings

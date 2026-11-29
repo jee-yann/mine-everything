@@ -27,7 +27,7 @@ FIRST_RING, RING_STEP, LANE_WIDTH = 190, 176, 178
 
 # Order matters: a family's requirements must come from families listed before it.
 FAMILIES = ["Pickwork", "Lamplight", "Survey optics", "Footwork", "Hauling", "Geology",
-            "Momentum", "Showmanship", "Scholar", "Assaying", "Trade"]
+            "Momentum", "Showmanship", "Scholar", "Assaying", "Trade", "Reborn"]
 NOTES = {
     "Pickwork": "-- The tree is drawn as wedges round the Prospector, one family each, with its later skills further\n"
                 "-- out in the same wedge: Pickwork (upper left) leads on to Momentum, Survey optics (top) to Showmanship,\n"
@@ -48,6 +48,8 @@ NOTES = {
     "Scholar": "-- Scholar: experience.",
     "Assaying": "-- Assaying: purity and luck.",
     "Trade": "-- Trade: gold and tonics.",
+    "Reborn": "-- Reborn: new ways to mine that only open with rebirths (Skills.rebirthNeed), so every rebirth unlocks\n"
+              "-- something to do and not just bigger numbers. Vein Miner and Wide Swing are applied in MiningService.",
 }
 
 # Wedges: centre angle and half width in degrees (0 is right, 90 is down), then
@@ -166,6 +168,12 @@ WEDGES = [
         ("StreakKeeper", "Momentum", 7, -0.8, ["HotStreakII"]),
         ("Deepcutter", "Momentum", 7, -1.8, ["StoneBreakerII"]),
         ("CraterVeteran", "Momentum", 8, -1.8, ["Deepcutter"]),
+        ("VeinMiner", "Reborn", 8, 1.2, ["RareTouch"]),
+        ("WideSwing", "Reborn", 8, 0.0, ["HotStreakIII"]),
+        ("VeinMinerII", "Reborn", 9, 1.4, ["VeinMiner"]),
+        ("WideSwingII", "Reborn", 9, 0.2, ["WideSwing"]),
+        ("VeinMinerIII", "Reborn", 10, 1.6, ["VeinMinerII"]),
+        ("StarfallSense", "Reborn", 10, 0.6, ["VeinMinerII", "WideSwingII"]),
     ]),
 ]
 

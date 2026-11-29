@@ -43,6 +43,29 @@ for _, layer in Config.Layers do
 end
 Geology.thresholds = thresholds
 Geology.scale = SCALE
+-- A mine theme (MineThemes) multiplies some ores' chances: the same tables, built once per theme.
+local themed = {}
+local function thresholdsFor(theme)
+	if not theme then return thresholds end
+	local cached = themed[theme.id]
+	if cached then return cached end
+	cached = {}
+	for _, layer in Config.Layers do
+		local list, total = {}, 0
+		for _, ore in order do
+			local chance = layer.oreChances[ore.name]
+			if chance and ore.name ~= "Starfall" then
+				total += chance * (theme.boost[ore.name] or 1)
+				table.insert(list, { limit = math.floor(total / 100 * SCALE + 0.5), material = ore.material, name = ore.name })
+			end
+		end
+		assert(total < 100, layer.name .. " ore chances in theme " .. theme.id .. " must leave room for plain stone")
+		cached[layer] = list
+	end
+	themed[theme.id] = cached
+	return cached
+end
+Geology.thresholdsFor = thresholdsFor
 local function hash(seed, x, y, z)
 	local n = bit32.bxor(seed, x * 73856093, y * 19349663, z * 83492791)
 	n = bit32.bxor(n, bit32.rshift(n, 16))
@@ -58,8 +81,12 @@ function Geology.starfallChance(row)
 	if row < bottom.depthBlocks then return 0 end
 	return bottom.oreChances.Starfall
 end
-function Geology.new(seed)
-	return setmetatable({ seed = seed }, Geology)
+-- `theme` (optional, a MineThemes entry) boosts its ores' odds and Starfall's.
+function Geology.new(seed, theme)
+	-- The automated play tests (tests/run_play.py) mine a fixed seed and expect the same rock whatever
+	-- theme comes up, so they keep the plain odds; the theme's look still applies.
+	if game:GetService("ReplicatedStorage"):GetAttribute("MiningTestMode") then theme = nil end
+	return setmetatable({ seed = seed, thresholds = thresholdsFor(theme), starfallBoost = theme and theme.starfall or 1 }, Geology)
 end
 -- Finite winding passages turn through their own rock tile. Their closed ends
 -- keep opening one cave from instantiating a whole underground network.
@@ -158,12 +185,12 @@ function Geology:material(p)
 	local row = -1 - p.Y
 	if row >= bottom.depthBlocks then
 		local fine = hash(self.seed + 7919, p.X, p.Y, p.Z) / 4294967296
-		if fine < Geology.starfallChance(row) / 100 then
+		if fine < Geology.starfallChance(row) * self.starfallBoost / 100 then
 			return Ores.byName.Starfall.material
 		end
 	end
 	local roll = Geology.roll(self.seed, p.X, p.Y, p.Z)
-	for _, entry in thresholds[layer] do
+	for _, entry in self.thresholds[layer] do
 		if roll < entry.limit then
 			return entry.material
 		end

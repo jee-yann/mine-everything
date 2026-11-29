@@ -151,7 +151,7 @@ Looks.ores = {
 	},
 	-- Ores added in the region expansion. Only the exceptional ones glow.
 	Pyrite = { relief = "chunks", palette = { "5E4A1A", "A88A3A", "DCC06A", "FFF3C2" } },
-	Quartz = { relief = "shards", palette = { "9AA3B0", "C9D0D9", "EEF2F6", "FFFFFF" } },
+	Quartz = { relief = "shards", palette = { "B0687E", "E39AB0", "F7CFDB", "FFFFFF" } },
 	Sunstone = {
 		relief = "nugget",
 		palette = { "7A2E0A", "D2601E", "FF9A48", "FFE2B0" },
@@ -162,8 +162,8 @@ Looks.ores = {
 	Garnet = { relief = "hexes", palette = { "4A0A16", "8E1A2C", "D23A4E", "FFB0B8" } },
 	Silver = { relief = "chunks", palette = { "4A525E", "8E98A6", "CDD5DF", "FFFFFF" } },
 	Opal = { relief = "lumps", palette = { "5E7C86", "A6D6D8", "E2F6F2", "FFFFFF" }, glow = "B8FFF4", shine = 0.25 },
-	Selenite = { relief = "shards", palette = { "8E8676", "C9C2AE", "EEE9D8", "FFFFFF" } },
-	Jade = { relief = "lumps", palette = { "1E5A3A", "3A8A5C", "7CC08E", "D8F2DC" } },
+	Selenite = { relief = "shards", palette = { "6E6AA8", "B3B4EC", "E4E6FF", "FFFFFF" } },
+	Jade = { relief = "lumps", palette = { "2E6E4E", "5FAF83", "A8E3BE", "EFFFF4" } },
 	Platinum = { relief = "chunks", palette = { "5A6170", "9EA6B4", "D8DEE8", "FFFFFF" } },
 	Lumenite = { relief = "geode", palette = { "0E6A54", "22B08C", "7DFFD6", "E0FFF6" }, glow = "7DFFD6", shine = 0.6 },
 	Obsidian = { relief = "shards", palette = { "0C0812", "241C30", "4C4060", "C8C0E0" } },
@@ -184,7 +184,7 @@ Looks.ores = {
 		glow = "DDE8FF",
 		shine = 0.6,
 	},
-	Adamantite = { relief = "hexes", palette = { "0A3A36", "1E7A70", "4CC6B4", "C8FFF4" } },
+	Adamantite = { relief = "hexes", palette = { "3A0A12", "7A1424", "D23A52", "FFC6D0" } },
 	Resonite = { relief = "geode", palette = { "2A4A8A", "5A8ACE", "A6CCFF", "EAF4FF" }, glow = "9CCBFF", shine = 0.78 },
 	Voidshard = {
 		relief = "shards",

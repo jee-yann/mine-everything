@@ -28,8 +28,12 @@ end
 --   awards: achievement names earned
 --   discovered: ores found for the first time
 --   procs: { { id, blocks } } for each power that did something, to show
+-- What a strike returns when no power fires.
+function Enchanting.idle()
+	return { loot = {}, finds = {}, awards = {}, discovered = {}, procs = {} }
+end
 function Enchanting.strike(world, player, p, center, normal, name, grade, boost, rng)
-	local result = { loot = {}, finds = {}, awards = {}, discovered = {}, procs = {} }
+	local result = Enchanting.idle()
 	local e = p.enchants
 	if not e or not (e.s1 or e.s2) then return result end
 	local grid = world.grid

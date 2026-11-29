@@ -160,29 +160,79 @@ function Looks.streak(entry, a, b, mark, options)
 	local seq = Looks.sequence(entry)
 	local made = {}
 	local lifetime = options.lifetime or (0.4 + 0.05 * r)
-	-- Common and Uncommon trails stay plain, so the rare ones read as rare: a thin, short, unlit
-	-- streak (a Common one in a single colour), no sparks, no glow. Sparks start at Rare, the themed
-	-- layer and bright core at Epic, glow and flare at Legendary, vortex and ring at Mythic.
+	-- Every rarity adds one thing you can see from across the mine, so each tier is a clear step up:
+	--   Common     a thin, short, matte streak in one colour
+	--   Uncommon   the full gradient, a little wider and longer, and a few drifting specks
+	--   Rare       a lit body, a soft halo trail around it, and real sparks
+	--   Epic       a white-hot core, the look's themed particles, and a light that tints the rock
+	--   Legendary  glow, a lens flare and flying glints; the light reaches further
+	--   Mythic     a swirling vortex, expanding rings and themed particles at both ends
+	--   Exclusive  a long comet afterimage and a slow burst of rays (Limited too)
+	local tierLife = { 0.55, 0.75, 0.9, 1, 1.1, 1.2, 1.3, 1.3 }
+	lifetime *= tierLife[r] or 1
 	local plain = r <= 2
-	if plain then lifetime *= 0.6 end
+	-- Mining trails run across the pickaxe head itself, so with `clearHead` every trail starts fully
+	-- clear on the blade and shows a moment behind it, the halo stays slim, and particles at the tips
+	-- draw behind the pickaxe (ZOffset). The pickaxe's own design stays readable at every rarity.
+	local clear = options.clearHead
+	local function fade(...)
+		local points = { ... }
+		if clear then
+			table.insert(points, 1, { 0, 1 })
+			points[2] = { 0.2, points[2][2] }
+		end
+		return nums(table.unpack(points))
+	end
 	local body = Instance.new("Trail")
 	body.Name, body.Attachment0, body.Attachment1 = options.name or "Streak", a, b
 	body.Color, body.FaceCamera, body.MinLength = if r <= 1 then ColorSequence.new(palette[1]) else seq, true, 0.1
-	body.LightEmission, body.LightInfluence = if plain then 0 else 0.15 + 0.04 * r, if plain then 1 else 0
+	body.LightEmission, body.LightInfluence = if r <= 1 then 0 elseif plain then 0.1 else 0.15 + 0.04 * r, if plain then 1 else 0
 	body.Brightness = if plain then 1 else 1.3 + 0.25 * r
-	body.Transparency = if plain then nums({ 0, 0.35 }, { 0.5, 0.6 }, { 1, 1 }) else nums({ 0, 0.02 }, { 0.55, 0.35 }, { 1, 1 })
-	body.WidthScale = if plain then nums({ 0, 0.5 }, { 1, 0.15 }) else nums({ 0, 1 }, { 1, 0.3 })
+	body.Transparency = if r <= 1 then fade({ 0, 0.4 }, { 0.5, 0.65 }, { 1, 1 })
+		elseif plain then fade({ 0, 0.2 }, { 0.5, 0.5 }, { 1, 1 })
+		else fade({ 0, 0.02 }, { 0.55, 0.35 }, { 1, 1 })
+	body.WidthScale = if r <= 1 then nums({ 0, 0.45 }, { 1, 0.12 })
+		elseif plain then nums({ 0, 0.7 }, { 1, 0.2 })
+		else nums({ 0, 1 }, { 1, 0.3 })
 	body.Lifetime = lifetime
 	mark(body)
 	table.insert(made, body)
 	body.Parent = a.Parent
+	if r == 2 then
+		local specks = emitter("Streak specks", textures.square, seq, b, mark, made)
+		specks.LightEmission, specks.LightInfluence = 0.3, 0.6
+		specks.Size = nums({ 0, 0.09 * scale }, { 1, 0 })
+		specks.Lifetime, specks.Speed, specks.Rate = NumberRange.new(0.4, 0.7), NumberRange.new(0.2, 0.8), 6
+		specks.SpreadAngle, specks.Drag, specks.Acceleration = Vector2.new(180, 180), 1.5, Vector3.new(0, -2, 0)
+	end
+	if r >= 3 then
+		local halo = Instance.new("Trail")
+		halo.Name, halo.Attachment0, halo.Attachment1 = "Streak halo", a, b
+		halo.Color, halo.FaceCamera, halo.MinLength = seq, true, 0.1
+		halo.LightEmission, halo.LightInfluence, halo.Brightness = 1, 0, 1 + 0.15 * r
+		halo.Transparency = fade({ 0, 0.72 }, { 0.6, 0.88 }, { 1, 1 })
+		halo.WidthScale = nums({ 0, if clear then 1.2 else 1.7 + 0.1 * r }, { 1, 0.5 })
+		halo.Lifetime = lifetime * 0.8
+		mark(halo)
+		table.insert(made, halo)
+		halo.Parent = a.Parent
+	end
+	if r >= 4 then
+		local light = Instance.new("PointLight")
+		light.Name, light.Color, light.Shadows = "Streak light", palette[1]:Lerp(white, 0.2), false
+		local reach = if r >= 6 then 11 elseif r >= 5 then 9 else 6
+		light.Range, light.Brightness = reach * math.max(scale, 0.6), if r >= 5 then 1.8 else 1.2
+		mark(light)
+		table.insert(made, light)
+		light.Parent = a
+	end
 	if r >= 4 then
 		local core = Instance.new("Trail")
 		core.Name, core.Attachment0, core.Attachment1 = "Streak core", a, b
 		core.Color = ColorSequence.new(white, palette[1]:Lerp(white, 0.3))
 		core.FaceCamera, core.LightEmission, core.LightInfluence = true, 1, 0
 		core.Brightness = 2 + 0.3 * r
-		core.Transparency = nums({ 0, 0.15 }, { 1, 1 })
+		core.Transparency = fade({ 0, 0.15 }, { 1, 1 })
 		core.WidthScale = nums({ 0, 0.32 }, { 1, 0.04 })
 		core.Lifetime = lifetime * 0.55
 		mark(core)
@@ -193,32 +243,59 @@ function Looks.streak(entry, a, b, mark, options)
 		local sparks = emitter("Streak sparks", textures.star, seq, a, mark, made)
 		sparks.Size = nums({ 0, (0.2 + 0.04 * r) * scale }, { 1, 0 })
 		sparks.RotSpeed = NumberRange.new(-120, 120)
-		sparks.Lifetime, sparks.Speed, sparks.Rate = NumberRange.new(0.3, 0.7), NumberRange.new(0.3, 1.6), 3 * r - 3
+		sparks.Lifetime, sparks.Speed, sparks.Rate = NumberRange.new(0.3, 0.7), NumberRange.new(0.3, 1.6), 4 * r - 2
 		sparks.SpreadAngle, sparks.Drag = Vector2.new(180, 180), 2
 	end
 	if r >= 4 then themed(entry, b, scale, mark, made) end
 	if r >= 5 then
 		local glow = emitter("Streak glow", textures.glow, seq, a, mark, made)
-		glow.Size = nums({ 0, 0.9 * scale }, { 1, 0.5 * scale })
-		glow.Transparency = nums({ 0, 0.55 }, { 1, 1 })
-		glow.Lifetime, glow.Speed, glow.Rate = NumberRange.new(0.25, 0.4), NumberRange.new(0), 14
+		glow.Size = nums({ 0, 1.4 * scale }, { 1, 0.7 * scale })
+		glow.Transparency = nums({ 0, 0.5 }, { 1, 1 })
+		glow.Lifetime, glow.Speed, glow.Rate = NumberRange.new(0.25, 0.4), NumberRange.new(0), 16
 		glow.LockedToPart = false
 		local flare = emitter("Streak flare", textures.flare, seq, a, mark, made)
-		flare.Size = nums({ 0, 1.6 * scale }, { 1, 0.4 * scale })
-		flare.Transparency = nums({ 0, 0.2 }, { 1, 1 })
-		flare.Lifetime, flare.Speed, flare.Rate = NumberRange.new(0.15, 0.25), NumberRange.new(0), 6
+		flare.Size = nums({ 0, 2.6 * scale }, { 1, 0.5 * scale })
+		flare.Transparency = nums({ 0, 0.15 }, { 1, 1 })
+		flare.Lifetime, flare.Speed, flare.Rate = NumberRange.new(0.15, 0.25), NumberRange.new(0), 8
 		flare.Rotation = NumberRange.new(-25, 25)
+		local glints = emitter("Streak glints", textures.glint, ColorSequence.new(white, palette[1]), b, mark, made)
+		glints.Size = nums({ 0, 0.45 * scale }, { 1, 0 })
+		glints.Lifetime, glints.Speed, glints.Rate = NumberRange.new(0.25, 0.5), NumberRange.new(3, 7), 10
+		glints.SpreadAngle, glints.Drag, glints.Rotation = Vector2.new(180, 180), 3, NumberRange.new(0, 90)
 	end
 	if r >= 6 then
 		local vortex = emitter("Streak vortex", textures.vortex, ColorSequence.new(palette[#palette], palette[1]), b, mark, made)
-		vortex.Size = nums({ 0, 0.4 * scale }, { 1, 1.4 * scale })
-		vortex.Transparency = nums({ 0, 0.35 }, { 1, 1 })
-		vortex.Lifetime, vortex.Speed, vortex.Rate = NumberRange.new(0.45, 0.6), NumberRange.new(0), 5
+		vortex.Size = nums({ 0, 0.5 * scale }, { 1, 1.9 * scale })
+		vortex.Transparency = nums({ 0, 0.3 }, { 1, 1 })
+		vortex.Lifetime, vortex.Speed, vortex.Rate = NumberRange.new(0.45, 0.6), NumberRange.new(0), 6
 		vortex.RotSpeed, vortex.Rotation = NumberRange.new(260, 360), NumberRange.new(0, 360)
 		local ring = emitter("Streak ring", if Looks.theme(entry) == "bolt" then textures.boltRing else textures.ring, seq, a, mark, made)
-		ring.Size = nums({ 0, 0.2 * scale }, { 1, 2.2 * scale })
-		ring.Transparency = nums({ 0, 0.3 }, { 1, 1 })
-		ring.Lifetime, ring.Speed, ring.Rate = NumberRange.new(0.45), NumberRange.new(0), 1.2
+		ring.Size = nums({ 0, 0.2 * scale }, { 1, 2.8 * scale })
+		ring.Transparency = nums({ 0, 0.25 }, { 1, 1 })
+		ring.Lifetime, ring.Speed, ring.Rate = NumberRange.new(0.45), NumberRange.new(0), if r >= 7 then 2.4 else 1.6
+		themed(entry, a, scale * 0.8, mark, made)
+	end
+	if r >= 7 then
+		local comet = Instance.new("Trail")
+		comet.Name, comet.Attachment0, comet.Attachment1 = "Streak comet", a, b
+		comet.Color, comet.FaceCamera, comet.MinLength = seq, true, 0.1
+		comet.LightEmission, comet.LightInfluence, comet.Brightness = 1, 0, 2
+		comet.Transparency = fade({ 0, 0.55 }, { 0.4, 0.8 }, { 1, 1 })
+		comet.WidthScale = nums({ 0, 0.6 }, { 1, 0.05 })
+		comet.Lifetime = lifetime * 2.2
+		mark(comet)
+		table.insert(made, comet)
+		comet.Parent = a.Parent
+		local rays = emitter("Streak rays", textures.rays, seq, a, mark, made)
+		rays.Size = nums({ 0, 0.6 * scale }, { 1, 2.4 * scale })
+		rays.Transparency = nums({ 0, 0.4 }, { 1, 1 })
+		rays.Lifetime, rays.Speed, rays.Rate = NumberRange.new(0.6), NumberRange.new(0), 2
+		rays.RotSpeed, rays.Rotation = NumberRange.new(40, 80), NumberRange.new(0, 360)
+	end
+	if clear then
+		for _, item in made do
+			if item:IsA("ParticleEmitter") then item.ZOffset -= 1.5 end
+		end
 	end
 	return made
 end

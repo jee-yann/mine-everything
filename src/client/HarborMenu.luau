@@ -40,6 +40,7 @@ Menu.pages = {
 	Items = { name = "Inventory", color = W.orange },
 	MiningTrails = { name = "Mining FX", color = W.orange },
 	PlayerFX = { name = "Player Effects", color = W.orange },
+	Bags = { name = "Bag skins", color = W.orange },
 	Shop = { name = "Shop", color = W.pink },
 	ShopGeodes = { name = "Crates", color = W.orange },
 	ShopCrates = { name = "Crates", color = W.orange },
@@ -570,7 +571,7 @@ function Menu:attention(key)
 		end
 		local owned = Skills.read(p)
 		for _, node in Guide.skills do
-			if not owned[node.id] and Skills.ready(node, owned) then
+			if not owned[node.id] and Skills.ready(node, owned, p:GetAttribute("Rebirths") or 0) then
 				return true
 			end
 		end

@@ -70,6 +70,31 @@ function Preview.new(parent, kind, id, x, y, size, animate)
 	frame.Position, frame.Size, frame.ZIndex = UDim2.fromOffset(x, y), UDim2.fromOffset(size, size), 3
 	frame.Parent = parent
 	if not entry then return frame end
+	if kind == "bag" then
+		local view = Instance.new("ViewportFrame")
+		view.Size, view.BackgroundTransparency, view.ZIndex = UDim2.fromScale(1, 1), 1, 3
+		view.Ambient, view.LightColor, view.LightDirection = Color3.fromRGB(170, 170, 185), Color3.new(1, 1, 1), Vector3.new(-1, -1, -1)
+		view.Parent = frame
+		local model = require(game:GetService("ReplicatedStorage").Shared.BagLooks).build(id, 1)
+		if model then
+			model:PivotTo(CFrame.Angles(0, math.rad(200), 0))
+			model.Parent = view
+			local camera = Instance.new("Camera")
+			camera.FieldOfView = 40
+			camera.CFrame = CFrame.lookAt(Vector3.new(0, 0.6, -4.6), Vector3.new(0, 0.05, 0))
+			camera.Parent = view
+			view.CurrentCamera = camera
+			if animate ~= false then
+				local turn = 200
+				local run = game:GetService("RunService").RenderStepped:Connect(function(dt)
+					turn += dt * 40
+					model:PivotTo(CFrame.Angles(0, math.rad(turn), 0))
+				end)
+				frame.Destroying:Once(function() run:Disconnect() end)
+			end
+		end
+		return frame
+	end
 	local palette = Looks.palette(entry)
 	local rank = Looks.rank(entry)
 	local theme = Looks.theme(entry)

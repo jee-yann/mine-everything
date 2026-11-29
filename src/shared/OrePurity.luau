@@ -47,6 +47,20 @@ function Purity.text(percent)
 	return string.format("%.1f%%", math.floor(percent * 10) / 10)
 end
 
+-- How much a freshly dug piece gleams, for the break effects and sound (client Effects:gleam and
+-- HarborAudio.gleam): 0 under 65%, 1 Good (65+), 2 Fine (80+), 3 Pure (90+), 4 Flawless (98+),
+-- 5 Perfect (100%). With the roll's odds that is about 38%, 23%, 10%, 4% and 1% of finds.
+Purity.gleams = { 65, 80, 90, 98, 100 }
+function Purity.gleam(percent)
+	local level = 0
+	for i, from in Purity.gleams do
+		if (percent or 0) >= from then
+			level = i
+		end
+	end
+	return level
+end
+
 -- The sale multiplier a purity gives, as text: "×1.10".
 function Purity.multiplierText(percent)
 	return string.format("×%.2f", 1 + Purity.bonus(percent) / 100)

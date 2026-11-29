@@ -70,7 +70,7 @@ local list = {
 		hardness = 2,
 		effort = 1.3,
 		material = Enum.Material.Pebble,
-		color = rgb(232, 236, 240),
+		color = rgb(240, 170, 195),
 		flash = "Quartz point",
 	},
 	{
@@ -152,7 +152,7 @@ local list = {
 		hardness = 5,
 		effort = 2.2,
 		material = Enum.Material.Salt,
-		color = rgb(236, 232, 214),
+		color = rgb(206, 210, 255),
 		flash = "Selenite blade",
 	},
 	{
@@ -175,7 +175,7 @@ local list = {
 		hardness = 6,
 		effort = 2.5,
 		material = Enum.Material.Grass,
-		color = rgb(62, 160, 104),
+		color = rgb(130, 210, 165),
 		flash = "Jade nodule",
 		gem = true,
 	},
@@ -345,7 +345,7 @@ local list = {
 		hardness = 13,
 		effort = 4.6,
 		material = Enum.Material.Leather,
-		color = rgb(46, 150, 140),
+		color = rgb(210, 58, 82),
 		flash = "Adamantite",
 	},
 	{

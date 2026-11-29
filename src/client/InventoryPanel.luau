@@ -14,9 +14,10 @@ local tabs = {
 	{ "Items", "Items", "Inventory" },
 	{ "MiningTrails", "Mining FX", "Power" },
 	{ "PlayerFX", "Player FX", "Trail" },
+	{ "Bags", "Bags", "Inventory" },
 	{ "Titles", "Titles", "Achievements" },
 }
-local headings = { Items = "Inventory", MiningTrails = "Mining FX", PlayerFX = "Player FX", Titles = "Titles" }
+local headings = { Items = "Inventory", MiningTrails = "Mining FX", PlayerFX = "Player FX", Bags = "Bag skins", Titles = "Titles" }
 local green = ColorSequence.new(rgb(166, 245, 110), rgb(62, 178, 52))
 local grey = ColorSequence.new(rgb(150, 154, 176), rgb(98, 102, 128))
 local words, press, set = Grid.words, Grid.press, Grid.set
@@ -39,6 +40,7 @@ function Panel.new(menu)
 	self:buildItems()
 	self.grids.MiningTrails = Grid.new(self, self.pages.MiningTrails, "trail")
 	self.grids.PlayerFX = Grid.new(self, self.pages.PlayerFX, { "ribbon", "aura" })
+	self.grids.Bags = Grid.new(self, self.pages.Bags, "bag")
 	self:buildTitles()
 	return self
 end

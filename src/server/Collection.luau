@@ -42,7 +42,7 @@ function Col.valid(col)
 	for key, at in col.boosts do
 		if type(key) ~= "string" or type(at) ~= "number" then return false end
 	end
-	for _, key in { "trail", "ribbon", "aura", "style", "petAura" } do
+	for _, key in { "trail", "ribbon", "aura", "bag", "style", "petAura" } do
 		local id = col[key]
 		if id ~= nil and type(id) ~= "string" then return false end
 	end
@@ -169,7 +169,7 @@ function Col.open(p, geodeId, rng)
 	return reward, Col.grant(p, reward)
 end
 
--- Wears a cosmetic in its slot ("trail", "ribbon" or "aura"), or takes it off with nil.
+-- Wears a cosmetic in its slot ("trail", "ribbon", "aura" or "bag"), or takes it off with nil.
 function Col.wear(col, slot, id)
 	if not C.isCosmetic(slot) then return false end
 	if id == nil then

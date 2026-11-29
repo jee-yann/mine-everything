@@ -61,7 +61,7 @@ return function(player)
 		local look = C.trailById[player:GetAttribute("Trail") or ""]
 		if look and #tips >= 2 then
 			streak = Looks.streak(look, tips[1], tips[2], function() end,
-				{ name = "Mining trail", lifetime = 0.16 + 0.025 * Looks.rank(look), scale = 0.5 })
+				{ name = "Mining trail", lifetime = 0.16 + 0.025 * Looks.rank(look), scale = 0.5, clearHead = true })
 		end
 		copy.Parent = camera
 		view = copy

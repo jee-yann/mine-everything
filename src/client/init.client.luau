@@ -48,6 +48,7 @@ local hud = Hud.new(player, net, mobile)
 local minerFocus = require(script.MinerFocus).new()
 local Audio = require(script.HarborAudio)
 local fx = Effects.new()
+local Celebrate = require(script.Celebrate)
 require(script.PadAura).start(player, hud)
 local Swing = require(script.PickSwing)
 local held, rig
@@ -60,6 +61,10 @@ local swinging = false
 local params = RaycastParams.new()
 params.FilterType = Enum.RaycastFilterType.Exclude
 local origin = net:GetAttribute("Origin")
+-- The middle of the mine doorway (Server.MineBoards.doorway), where the boards go up for a renewal.
+local doorway = CFrame.new(origin + Vector3.new(0, 5.45, -1.4))
+-- The deepest region (an index into Config.Layers) reached this visit. A deeper one is announced once.
+local deepestRegion = 1
 local landing = net:GetAttribute("Landing")
 local entrance = net:GetAttribute("Entrance")
 local passage = require(script.Passage).new(player, net)
@@ -78,6 +83,7 @@ end)
 local receipt = require(script.SaleReceipt).new(hud)
 task.spawn(require(script.Tramway).run, origin)
 local restoreSurfaceLight = require(script.MineView).start(player, origin, hud)
+require(script.MineDressing).start(origin)
 task.spawn(require(script.OreFaces))
 local function cancelStroke()
 	if rig then
@@ -287,6 +293,7 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 	if kind == "hint" then hud.checkout:refused() end
 	if kind == "achievement" or kind == "titleUnlocked" or kind == "levelUp" then
 		hud.unlocks:show(kind, a)
+		if kind == "levelUp" then Celebrate.levelUp() end
 	elseif kind == "skillLearned" then
 		fx:chime(1.32)
 		if hud.menu.map then
@@ -308,6 +315,11 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 			end
 		end
 		Audio.ore(a)
+		-- The hardest ore this pick can cut gets a small extra under its break (Audio.peak). Not with
+		-- the first pick, where every block would have it, and not Starfall, which has its own moment.
+		local power = Upgrades.items.Power.values[player:GetAttribute("Power") or 1]
+		local atLimit = power >= 2 and best.hardness >= power and not best.host and best.name ~= "Starfall"
+		if atLimit or Audio.limit.every then Audio.peak() end
 		-- The XP attribute can land just after the loot. The server says what this block earned.
 		task.delay(0.06, function()
 			hud:showXP(point, earned)
@@ -317,8 +329,19 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		end
 		fx:burst(point, spread, best)
 		fx:labels(finds, a, normal)
+		if a.Starfall then Celebrate.starfall(finds.Starfall or point) end
+	elseif kind == "vein" then
+		-- Blocks a Reborn talent (Vein Miner, Wide Swing) took along with the cut: `a` lists
+		-- { centre, ore name }, `point` is the face normal.
+		for _, cut in a do
+			local extra = Ores.byName[cut[2]]
+			if extra then fx:veinCut(cut[1], extra, point) end
+		end
 	elseif kind == "assay" then
+		-- a = ore name, point = purity, spread = units, finds = new personal best. The purer the
+		-- piece, the more the cut gleams (Effects:gleam).
 		fx:assay(a, point, spread, finds)
+		fx:gleam(point, expedition.lastCut)
 	elseif kind == "caveCache" then
 		fx:chime(1.65)
 		hud:notice(
@@ -330,7 +353,8 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		if a == "ORE DISCOVERED" then hud.unlocks:show("discovery", point) else hud:milestone(a, point, spread) end
 	elseif kind == "starfall" then
 		-- a = finder's name, point = their lifetime Starfall count, spread = this player found it
-		fx:chime(1.9)
+		-- The finder hears the Starfall cascade; everyone else the usual chime.
+		if spread then fx:cue("starfall") else fx:chime(1.9) end
 		hud:notice(
 			if spread then "★ You unearthed Starfall!" else "★ " .. a .. " unearthed Starfall!",
 			if point > 1 then "Your Starfall number " .. point .. ". Every one counts toward a rebirth." else "The rarest ore in the mine. Every one counts toward a rebirth.",
@@ -349,6 +373,9 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 	elseif kind == "sale" then
 		if a > 0 then
 			fx:chime(1.45)
+			-- Gold sparks off the counter, for a miner standing at it.
+			local counter, seller = net:GetAttribute("SellPosition"), player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			if typeof(counter) == "Vector3" and seller and (seller.Position - counter).Magnitude < 40 then Celebrate.sale(counter, a) end
 			receipt:show(a, point, spread, finds)
 			hud.soldAt = os.clock()
 			if hud.overlay.Visible and hud.menu.page == "Sell" then
@@ -410,11 +437,13 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		-- a = how many seconds the doorway stays boarded
 		release()
 		fx:chime(1.9)
+		Celebrate.boardsUp(doorway)
 		hud:milestone("MINE RENEWAL", "Fresh ore! The mine opens in " .. a .. " seconds", W.aqua)
 		hud:notice("The mine is renewing", "Boarded up for " .. a .. " seconds while the new rock goes in", W.aqua, 5)
 		hud:chatLine("⛏ The mine has renewed!", "New ore everywhere. It opens again in " .. a .. " seconds.", W.aqua)
 	elseif kind == "mineOpen" then
 		fx:chime(1.65)
+		Celebrate.mineOpen(doorway)
 		hud:notice("The mine is open", "All new rock and ore. Head back in!", W.aqua, 3)
 	elseif kind == "progressReset" then
 		hud.menu.preferences.resetPending = false
@@ -545,6 +574,8 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		hud:chatLine("◆ " .. a .. " opened a " .. spread .. " " .. point .. "!", "", rarity and rarity.color or W.gold)
 	elseif kind == "upgrade" then
 		fx:chime(1.55)
+		local item = Upgrades.items[point]
+		Celebrate.upgrade(item and item.color)
 		hud:workshop(point, spread)
 		if hud.overlay.Visible then hud.menu.status.Text = a end
 	else
@@ -569,6 +600,9 @@ for _, other in Players:GetPlayers() do
 	end
 end
 
+require(script.Footsteps)(player)
+-- Studio only: the ore range's sound and effects test panel.
+if RunService:IsStudio() then require(script.RangeTools)({ doorway = doorway }) end
 require(script.OreCompass)(hud, origin)
 require(script.StarfallCompass)(hud)
 require(script.TrollFling).start(hud, net)
@@ -613,6 +647,21 @@ local function sampleAim()
 	local region = if inMine then Config.layer(Config.FloorY - localPos.Y).name else Config.SurfaceName
 	if lastRegion ~= region or lastDepth ~= depth then
 		lastRegion, lastDepth = region, depth
+		-- A region deeper than any reached this visit gets a banner and a pulse underfoot, in the
+		-- colour of the most valuable ore that is common there.
+		local layer = inMine and Config.layer(Config.FloorY - localPos.Y)
+		local index = layer and table.find(Config.Layers, layer)
+		if index and index > deepestRegion then
+			deepestRegion = index
+			local signature
+			for name, chance in layer.oreChances do
+				local ore = Ores.byName[name]
+				if ore and chance >= 2 and (not signature or ore.value > signature.value) then signature = ore end
+			end
+			local tint = if signature then signature.color:Lerp(Color3.new(1, 1, 1), 0.3) else W.aqua
+			Celebrate.region(tint)
+			hud:milestone("NEW REGION", layer.name, tint)
+		end
 		hud.depth.Text = if not inMine
 			then "Surface"
 			elseif depth == 0 then "Mine entrance"

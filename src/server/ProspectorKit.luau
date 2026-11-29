@@ -1,6 +1,7 @@
 local Rebirth = require(game:GetService("ReplicatedStorage").Shared.Rebirth)
 local E = require(game.ReplicatedStorage.Shared.Expeditions)
 local Collectibles = require(game.ReplicatedStorage.Shared.Collectibles)
+local BagLooks = require(game.ReplicatedStorage.Shared.BagLooks)
 local Upgrades = require(game.ReplicatedStorage.Shared.Upgrades)
 local function equip(player, char)
 	local human = char:WaitForChild("Humanoid", 8)
@@ -65,6 +66,37 @@ local function equip(player, char)
 	local limit = Instance.new("UITextSizeConstraint")
 	limit.MinTextSize, limit.MaxTextSize, limit.Parent = 5, 14, title
 	title.Parent = nameplate
+	-- A worn bag skin (BagLooks) takes the field pack's place, at the same spot and scale.
+	local skin, skinId, skinScale
+	local function dressSkin(scale, z)
+		local id = player:GetAttribute("Bag") or ""
+		if id ~= skinId or (skin and math.abs(scale - skinScale) > 0.01) then
+			if skin then skin:Destroy() end
+			skin, skinId, skinScale = nil, id, scale
+			local model = Collectibles.bagById[id] and BagLooks.build(id, scale)
+			if model then
+				local root = model.PrimaryPart
+				for _, p in model:GetDescendants() do
+					if p:IsA("BasePart") then
+						p.Anchored = false
+						if p ~= root then
+							local weld = Instance.new("WeldConstraint")
+							weld.Part0, weld.Part1, weld.Parent = root, p, p
+						end
+					end
+				end
+				local joint = Instance.new("Weld")
+				joint.Part0, joint.Part1, joint.Parent = torso, root, root
+				model.Parent = kit
+				skin = model
+			end
+		end
+		if skin then
+			skin.PrimaryPart:FindFirstChildOfClass("Weld").C0 = CFrame.new(0, -0.14, z)
+		end
+		local hide = if skin then 1 else 0
+		bag.Transparency, flap.Transparency, buckle.Transparency = hide, hide, hide
+	end
 	local function fit()
 		local level = player:GetAttribute("Capacity") or 1
 		-- Never bigger than a default Roblox torso, however large the pack's capacity.
@@ -76,6 +108,7 @@ local function equip(player, char)
 		binding.C0 = CFrame.new(0, -0.14, z)
 		seam.C0 = binding.C0 * CFrame.new(0, 0.59 * scale, 0.02 * scale)
 		clasp.C0 = binding.C0 * CFrame.new(0, 0.36 * scale, 0.442 * scale)
+		dressSkin(scale, z)
 		-- A halo aura sits just over the head, where the nameplate would cover it: lift the plate above it.
 		local aura = Collectibles.auraById[player:GetAttribute("Aura") or ""]
 		local lift = if aura and aura.look == "halo" then 1.1 else 0
@@ -104,7 +137,7 @@ local function equip(player, char)
 	end
 	fit()
 	local signals = { torso:GetPropertyChangedSignal("Size"):Connect(fit) }
-	for _, key in { "Capacity", "MiningXP", "EquippedTitle", "Rebirths", "Passes", "Aura", "Owner" } do
+	for _, key in { "Capacity", "MiningXP", "EquippedTitle", "Rebirths", "Passes", "Aura", "Bag", "Owner" } do
 		table.insert(signals, player:GetAttributeChangedSignal(key):Connect(fit))
 	end
 	kit.Destroying:Once(function()
