@@ -3,8 +3,8 @@ local Config = {
 	LandscapeSeed = 73129,
 	-- The mine renews once an hour, on the clock: no cut budget, so nobody can bring it on sooner by
 	-- mining fast. Everyone in the mine is brought up to the doorway, which is boarded over for
-	-- ResetClosed seconds while the new rock goes in. Then miners who were at least ReturnDepth blocks
-	-- down go back to their spot in the new mine, so a reset never costs anyone their climb down.
+	-- ResetClosed seconds while the new rock goes in. Everyone starts again from the top: nobody is
+	-- sent back down to where they were.
 	ResetSeconds = 3600,
 	-- Everyone is warned this many seconds before a renewal: a banner for the first three, then a
 	-- count of the last five seconds.
@@ -13,7 +13,6 @@ local Config = {
 	-- Starfall's chance grows by this share of its crater chance for every row below the crater's top
 	-- (0.001: +10% at 100 rows down, double at 1,000).
 	StarfallDeeper = 0.001,
-	ReturnDepth = 12,
 	-- The gallery begins one cell behind the entrance and spans ten cells on each axis.
 	Cell = cell,
 	Chunk = 8,
