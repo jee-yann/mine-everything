@@ -220,6 +220,10 @@ The two newer lobby captures ending in `1795070093346` and `1795070096049` infor
 
 Every pass and product ID is in `src/shared/StoreConfig.luau`. All are 0 until configured: create them under **Creator Dashboard → Monetization** at the listed prices, and give Double Gold and Prism Trail their existing pass IDs so current owners keep them. In an unpublished Studio test an item without an ID is granted for free. The server checks pass ownership on join, grants each developer product receipt once and only reports it granted after the save succeeds, counts limited stock across servers, and refuses paid crates and luck products where Roblox restricts paid random items. Set `TestPaidRandomRestricted` on ReplicatedStorage to try the restricted path in Studio.
 
+## The trailer place
+
+`python trailer/build.py` builds `build/Trailer.rbxl`: the game plus a director's panel for recording the trailer. It puts the stall keepers' avatars in the mine as bot miners who cut real blocks under the game's own rules, and plays scripted camera shots (a bird's-eye view of the island, an orbit, the view down a shaft) with the HUD cleared. None of it is in the game's own place: the trailer's two modules live in `trailer/` and only that build includes them. [How to use it](trailer/README.md)
+
 ## Reproduce the checks
 
 The tests live outside the game’s Rojo tree. Use a fresh local build for the map check. With Studio open, these PowerShell commands select its installed executable.

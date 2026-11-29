@@ -603,6 +603,8 @@ end
 require(script.Footsteps)(player)
 -- Studio only: the ore range's sound and effects test panel.
 if RunService:IsStudio() then require(script.RangeTools)({ doorway = doorway }) end
+-- The trailer place only (trailer/trailer.project.json adds the module): camera shots for recording.
+if script:FindFirstChild("TrailerStage") then require(script.TrailerStage).start({ hud = hud, net = net, origin = origin }) end
 require(script.OreCompass)(hud, origin)
 require(script.StarfallCompass)(hud)
 require(script.TrollFling).start(hud, net)

@@ -1057,6 +1057,11 @@ if game:GetService("RunService"):IsStudio() then
 	-- pick. It turns on with ReplicatedStorage's OreRange attribute or "/test range".
 	require(script.OreRange).start({ sessions = sessions, sync = sync, world = world, net = net })
 end
+-- The trailer place only: its project (trailer/trailer.project.json) adds this module, and the game's
+-- own place never has it. Bot miners and scenes for recording the trailer.
+if script:FindFirstChild("TrailerStage") then
+	require(script.TrailerStage).start({ sessions = sessions, sync = sync, world = world, net = net, mineFit = mineFit, moveCharacter = moveCharacter })
+end
 Players.PlayerAdded:Connect(join)
 Players.PlayerRemoving:Connect(leave)
 for _, player in Players:GetPlayers() do
