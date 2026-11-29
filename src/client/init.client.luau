@@ -58,6 +58,15 @@ local target, targetSide, strokeStart
 local finishedCell, retryAt
 local aimPoint, aimSide, aimOre, aimPart, aimFacePoint
 local swinging = false
+-- Blocks this client has already broken, waiting for the server's cut (see predictBreak).
+local predicted = {}
+-- A step-by-step log of predicted breaks for tests/run_dig.py, only where the place asks for it.
+local function trace(...)
+	if game:GetService("ReplicatedStorage"):GetAttribute("MiningTrace") then
+		print("MINING_TRACE", string.format("%.2f", os.clock()), ...)
+	end
+end
+local predictBreak, breakSound
 local params = RaycastParams.new()
 params.FilterType = Enum.RaycastFilterType.Exclude
 local origin = net:GetAttribute("Origin")
@@ -288,7 +297,7 @@ require(script.AltarCrystals)(player)
 hud.reveal = reveal
 local Collectibles = require(shared.Collectibles)
 local function chime(pitch) fx:chime(pitch) end
-net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, normal, earned)
+net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, normal, earned, opened)
 	-- A refusal right after asking to buy ends the checkout's waiting screen.
 	if kind == "hint" then hud.checkout:refused() end
 	if kind == "achievement" or kind == "titleUnlocked" or kind == "levelUp" then
@@ -314,12 +323,19 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 				best = ore
 			end
 		end
-		Audio.ore(a)
-		-- The hardest ore this pick can cut gets a small extra under its break (Audio.peak). Not with
-		-- the first pick, where every block would have it, and not Starfall, which has its own moment.
-		local power = Upgrades.items.Power.values[player:GetAttribute("Power") or 1]
-		local atLimit = power >= 2 and best.hardness >= power and not best.host and best.name ~= "Starfall"
-		if atLimit or Audio.limit.every then Audio.peak() end
+		-- This client broke the block already (predictBreak), with its dust and sound: they play again
+		-- only for something better inside, a lucky find.
+		local early
+		for entry in predicted do
+			if (entry.point - point).Magnitude < 0.5 then early = entry end
+		end
+		if early then
+			early.confirmed, predicted[early] = true, nil
+			early.landed(if type(opened) == "table" then opened else {})
+		end
+		local heard = early ~= nil and a[early.ore.name] ~= nil and best.value <= early.ore.value
+		trace("loot", point, if early then "matched" else "unmatched", type(opened) == "table" and #opened or "no opened")
+		if not heard then breakSound(a, best) end
 		-- The XP attribute can land just after the loot. The server says what this block earned.
 		task.delay(0.06, function()
 			hud:showXP(point, earned)
@@ -327,7 +343,7 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		if owned.LightTrail and not best.host then
 			fx:oreLight(point, owned.Constellation)
 		end
-		fx:burst(point, spread, best)
+		if not heard then fx:burst(point, spread, best) end
 		fx:labels(finds, a, normal)
 		if a.Starfall then Celebrate.starfall(finds.Starfall or point) end
 	elseif kind == "vein" then
@@ -548,6 +564,11 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		-- a = name, point = "pass" or "product", spread = its key
 		fx:chime(1.8)
 		hud.checkout:purchased(a, point, spread)
+	elseif kind == "cutRefused" then
+		-- a = the cell of a cut the server didn't make
+		for entry in predicted do
+			if typeof(a) == "Vector3" and (entry.point - a).Magnitude < 0.5 then entry.undo() end
+		end
 	elseif kind == "lucky" then
 		-- a = what the block looked like, point = the rare ore inside, spread = luck
 		fx:chime(1.85)
@@ -819,6 +840,148 @@ game:GetService("TeleportService").TeleportInitFailed:Connect(function(who)
 	end
 end)
 
+-- The sound of a break: each ore in it, and a small extra under the hardest ore this pick can cut
+-- (Audio.peak). Not with the first pick, where every block would have it, and not Starfall, which has
+-- its own moment.
+function breakSound(loot, best)
+	Audio.ore(loot)
+	local power = Upgrades.items.Power.values[player:GetAttribute("Power") or 1]
+	local atLimit = power >= 2 and best.hardness >= power and not best.host and best.name ~= "Starfall"
+	if atLimit or Audio.limit.every then Audio.peak() end
+end
+
+-- The break shows the moment the last crack lands, not a round trip later when the server's cut
+-- arrives: the block leaves this client's copy of the mine (as when the server takes it, so its ore
+-- drawings and any dressing on it go too) with its dust and sound. The server's "loot" then adds the
+-- pickup, labels and XP, and the burst and sound only if the block held something else (a lucky
+-- find). If no loot for it arrives within 3 s the server refused the cut, and the block comes back.
+-- Not with a full pack: the server refuses those, and the pack-full hint says so.
+--
+-- The rock behind the block is only built when the server makes the cut, so until then each side of
+-- the hole that wasn't open (the block's OpenFaces) gets a stand-in: a block of the wall's rock in
+-- the mine's own folder, so its face is drawn like a real block's and it can be aimed at and cut
+-- straight away. The real block takes its place when it arrives, and the cut carries on into it.
+-- A stand-in is never broken itself: a cut finished on one waits for the real block. One goes when
+-- its real block arrives, or when the server's loot says its cell is open air (a cave the cut
+-- opened), and never on a guess: with streaming, a new block can arrive well after the loot, and a
+-- miner standing on a stand-in taken away too soon fell through the unbuilt rock below and out of the
+-- mine. Any still waiting after 10 s go (the mine renewed, or the cut was undone).
+local function opposite(face)
+	local back = -Vector3.FromNormalId(face)
+	for _, other in Enum.NormalId:GetEnumItems() do
+		if Vector3.FromNormalId(other):FuzzyEq(back) then return other end
+	end
+	return face
+end
+local function placeStandIns(part, folder)
+	local open = part:GetAttribute("OpenFaces") or 0
+	local nearby = OverlapParams.new()
+	nearby.FilterType, nearby.FilterDescendantsInstances = Enum.RaycastFilterType.Include, { folder }
+	-- The wall's rock: the block's own if it is plain rock, else the nearest plain rock showing.
+	local own = Ores.byName[part.Name]
+	local look = if own and own.host then part else nil
+	if not look then
+		local best = math.huge
+		for _, other in workspace:GetPartBoundsInRadius(part.Position, Config.Cell * 3, nearby) do
+			local ore = Ores.byName[other.Name]
+			local gap = (other.Position - part.Position).Magnitude
+			if ore and ore.host and not other:GetAttribute("StandIn") and gap < best then look, best = other, gap end
+		end
+	end
+	local made = {}
+	for _, face in Enum.NormalId:GetEnumItems() do
+		if bit32.btest(open, bit32.lshift(1, face.Value)) then continue end
+		local center = part.Position + Vector3.FromNormalId(face) * Config.Cell
+		-- Nothing is built at or above the dig floor, and a block already shown needs no stand-in.
+		if center.Y - origin.Y > Config.FloorY then continue end
+		if #workspace:GetPartBoundsInBox(CFrame.new(center), Vector3.one * Config.Cell * 0.5, nearby) > 0 then continue end
+		local strength = Config.strength(center.Y - origin.Y)
+		local rock = Instance.new("Part")
+		rock.Name = if look then look.Name else "Stone"
+		rock.Anchored, rock.CanTouch, rock.CastShadow = true, false, true
+		rock.Size, rock.Position = Vector3.one * Config.Cell, center
+		rock.Color = if look then look.Color else Config.StoneGrades[strength].color
+		rock.Material, rock.CollisionGroup = Enum.Material.SmoothPlastic, part.CollisionGroup
+		local smooth = Enum.SurfaceType.Smooth
+		rock.TopSurface, rock.BottomSurface, rock.LeftSurface, rock.RightSurface, rock.FrontSurface, rock.BackSurface =
+			smooth, smooth, smooth, smooth, smooth, smooth
+		rock:SetAttribute("StandIn", true)
+		rock:SetAttribute("Hardness", strength)
+		rock:SetAttribute("OpenFaces", bit32.lshift(1, opposite(face).Value))
+		rock.Parent = folder
+		made[rock] = center
+		trace("stand-in", center)
+	end
+	local arrived = folder.ChildAdded:Connect(function(block)
+		if not block:IsA("BasePart") or block:GetAttribute("StandIn") then return end
+		for rock, center in made do
+			if (block.Position - center).Magnitude < 0.5 then
+				made[rock] = nil
+				trace("arrived", center, block.Name)
+				-- A cut under way on the stand-in carries on into the real block.
+				if aimPart == rock then
+					aimPart, aimOre = block, Ores.byName[block.Name] or aimOre
+				end
+				rock:Destroy()
+			end
+		end
+	end)
+	local function clear()
+		arrived:Disconnect()
+		for rock, center in made do
+			trace("cleared", center)
+			rock:Destroy()
+		end
+		table.clear(made)
+	end
+	-- `opened`: the cells beside the cut the server says are open air.
+	local function settle(opened)
+		for _, cell in opened do
+			for rock, center in made do
+				if typeof(cell) == "Vector3" and (cell - center).Magnitude < 0.5 then
+					made[rock] = nil
+					trace("opened", center)
+					rock:Destroy()
+				end
+			end
+		end
+		task.delay(10, clear)
+	end
+	return clear, settle
+end
+function predictBreak(part, point, ore)
+	local used, slots = player:GetAttribute("Used") or 0, player:GetAttribute("PackSlots") or 0
+	if not part or not part.Parent or not ore or used >= slots then return end
+	local folder = part.Parent
+	fx:clearDamage()
+	trace("break", point, part.Name, part.Position)
+	local clear, settle = placeStandIns(part, folder)
+	part.Parent = nil
+	fx:burst(point, Config.Cell, ore)
+	breakSound({ [ore.name] = 1 }, ore)
+	local entry = { point = point, ore = ore, part = part, landed = settle }
+	-- The cut wasn't made after all: the block comes back, the stand-ins go, and a miner who had
+	-- dropped into the hole is stood on the block again, not left inside it over unbuilt rock.
+	function entry.undo()
+		if entry.confirmed or entry.undone then return end
+		entry.undone, predicted[entry] = true, nil
+		trace("undone", point)
+		-- Not straight back at it: the server must first see the miner stood on the block again.
+		finishedCell, retryAt = point, os.clock() + 0.5
+		clear()
+		if part.Parent or not folder.Parent then return end
+		if not pcall(function() part.Parent = folder end) then return end -- the server destroyed it meanwhile
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		local top = part.Position.Y + part.Size.Y / 2
+		local off = root and root.Position - part.Position
+		if off and math.abs(off.X) < part.Size.X / 2 + 1 and math.abs(off.Z) < part.Size.Z / 2 + 1 and root.Position.Y < top + 2.5 then
+			player.Character:PivotTo(root.CFrame.Rotation + Vector3.new(root.Position.X, top + 3.2, root.Position.Z))
+		end
+	end
+	predicted[entry] = true
+	task.delay(3, entry.undo)
+end
+
 local elapsed = 1
 RunService.RenderStepped:Connect(function(dt)
 	elapsed += dt
@@ -854,6 +1017,7 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 		target, targetSide, strokeStart = aimPoint, aimSide, now
 		net.Swing:FireServer(true, target, targetSide)
+		trace("swing", target, aimPart.Name, aimPart:GetAttribute("StandIn") == true)
 		swinging = true
 	end
 	if starting or sampled then
@@ -903,11 +1067,19 @@ RunService.RenderStepped:Connect(function(dt)
 	hud.cursorPick.Rotation = -14 + 23 * math.sin(progress * math.pi * 6)
 	hud.cursorEdge.Color = W.gold
 	fx:damage(aimPart, progress)
-	if progress == 1 then
+	-- A stand-in is cut to the end, then waits there for the real block (see predictBreak). A block
+	-- only breaks at once when the server has taken up this stroke (it names the cell in the
+	-- character's MiningTarget): a cut it refused never shows broken. If word of the stroke is slow,
+	-- the cut waits for it a little, then goes to the server the old way, the block staying until
+	-- the server takes it.
+	local taken = player.Character and player.Character:GetAttribute("MiningTarget") == target
+	if progress == 1 and not aimPart:GetAttribute("StandIn") and (taken or now - strokeStart > duration + 0.6) then
 		if rig then
 			rig:stop()
 		end
 		net.Mine:FireServer(target, aimSide, 1, 1)
+		trace("mine", target, aimPart.Name, if taken then "predicted" else "unconfirmed stroke")
+		if taken then predictBreak(aimPart, target, aimOre) end
 		finishedCell, retryAt = target, now + 0.5
 		fx:setMiningLight(nil)
 		hud.meter.Visible = false
@@ -967,7 +1139,11 @@ task.spawn(function()
 			Audio.startHarborMusic()
 			return
 		end
+		-- The film flies over the whole island: a loading card holds it until the island is in.
+		local done = require(script.IslandLoad).prepare(player, net)
+		task.delay(0.6, done)
 		playOpening()
+		done()
 		if player.Character == character and character:IsDescendantOf(workspace) then
 			joinOpeningPending = false
 			Audio.startHarborMusic()

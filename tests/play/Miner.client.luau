@@ -1212,8 +1212,12 @@ local function test()
 		assert(p:GetAttribute("Used") == startingHaul + 1, "completed cut")
 		hits:Disconnect()
 		assert(hitCount >= 2, "expected repeated digging sounds during the cut")
-		assert(not lamp.Enabled, "completed cut left its lamp on")
-		assert(not workspace.CitrineCove.MineBlocks:FindFirstChild("Fractures", true), "completed cracks lingered")
+		-- The block breaks on this client at its last crack, and a held button goes straight on to the
+		-- next block (the rock behind stands in until the server builds it), so the lamp and cracks are
+		-- the next cut's until the release lands, a frame later.
+		waitFor(function()
+			return not lamp.Enabled and not workspace.CitrineCove.MineBlocks:FindFirstChild("Fractures", true)
+		end, 1, "completed cut left its lamp on or its cracks")
 		assert(peaks >= 2, "expected repeated swings during the first cut, saw " .. peaks)
 		assert(maxGap < 0.035, "grip drift: " .. maxGap)
 		assert(replicated, "swing start was not replicated")
