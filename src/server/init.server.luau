@@ -1028,6 +1028,9 @@ require(script.JoinLog).start(net, { PIXELII_USER_ID })
 -- Studio only: /test commands in chat that skip the grind (server/StudioTest lists them).
 if game:GetService("RunService"):IsStudio() then
 	require(script.StudioTest).start({ sessions = sessions, sync = sync, world = world, net = net, mineFit = mineFit, moveCharacter = moveCharacter })
+	-- The ore range: every block in labelled rows on the dig floor, for trying each one with the real
+	-- pick. It turns on with ReplicatedStorage's OreRange attribute or "/test range".
+	require(script.OreRange).start({ sessions = sessions, sync = sync, world = world, net = net })
 end
 Players.PlayerAdded:Connect(join)
 Players.PlayerRemoving:Connect(leave)

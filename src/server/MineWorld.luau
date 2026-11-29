@@ -70,6 +70,8 @@ function World:generate()
 	shared:SetAttribute("MineTheme", self.theme.id)
 	self.grid:reset(self.seed, self.theme)
 	if self.practiceStarfall then self:plantStarfall() end
+	-- Studio only: the ore range (Server.OreRange) lays every block out on the dig floor.
+	if self.range then self.range.plant(self.grid) end
 	self.grid:openHall()
 	if self.preview then
 		self.preview:Destroy()

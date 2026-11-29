@@ -9,6 +9,7 @@
 --   /test depth 700      goes to that many blocks down (650+ are the rebirth layers)
 --   /test power nova4    puts a power in slot 1 (/test power2 for slot 2); /test powers lists them
 --   /test starfall 3     counts Starfalls found this run, for the Rebirth card
+--   /test range          every block in labelled rows on the dig floor (Server.OreRange); again to clear
 local Players = game:GetService("Players")
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Config, Ores, Upgrades = require(Shared.GameConfig), require(Shared.Ores), require(Shared.Upgrades)
@@ -35,7 +36,12 @@ end
 function Test.run(ctx, player, p, words)
 	local what, value = words[1], words[2]
 	local number = tonumber(value)
-	if what == "pick" then
+	if what == "range" then
+		local shared = game:GetService("ReplicatedStorage")
+		local on = shared:GetAttribute("OreRange") ~= true
+		shared:SetAttribute("OreRange", on)
+		return if on then "Ore range on: every block is on the dig floor" else "Ore range off: gone at the next renewal"
+	elseif what == "pick" then
 		topGear(p)
 		return "Top pick, speed and pack"
 	elseif what == "rebirths" and number and number >= 0 then
@@ -82,7 +88,7 @@ function Test.run(ctx, player, p, words)
 		local layer = Config.layer(row * Config.Cell + Config.Cell / 2)
 		return string.format("%d blocks down: %s%s", row, layer.name, if layer.rebirths then " (needs Rebirth " .. layer.rebirths .. ")" else "")
 	end
-	return "/test all · pick · rebirths N · essence N · ores · depth N · power ID · power2 ID · powers · starfall N"
+	return "/test all · pick · rebirths N · essence N · ores · depth N · power ID · power2 ID · powers · starfall N · range"
 end
 
 -- `ctx`: sessions (player -> session), sync(player, profile), world, net, mineFit and moveCharacter.

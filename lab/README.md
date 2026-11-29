@@ -1,3 +1,30 @@
+# Test places
+
+Two small ways to try sounds and effects without playing through the game. Both are for Studio only.
+
+- **The ore range** is the real game with every block laid out at the mine entrance. Use it to feel
+  each ore with the real pick.
+- **The FX lab** is a separate little place with sliders. Use it to compare settings and agree on
+  levels.
+
+# Ore range
+
+Every block in the game lies in labelled rows on the dig floor, just inside the mine doorway. You
+mine them with the real pick, so the taps, cracks, break, find chime, purity gleam and pickup are
+exactly what a miner gets. Any pick cuts them, each grows back about three seconds after it is
+mined, and you are handed the top pick, speed and pack so cuts are quick. The mine below is
+untouched.
+
+```powershell
+rojo build lab/ore-range.project.json -o build/OreRange.rbxl
+```
+
+Open `build/OreRange.rbxl` in Studio, press **Play** and walk through the arch. In any other
+Studio session of the game, `/test range` in chat turns it on (and off again).
+
+`lab/ore-range.project.json` is `default.project.json` with one attribute added (`OreRange` on
+ReplicatedStorage). If the main project file changes, copy the change across.
+
 # FX lab
 
 A small separate place for trying the game's block-break effects and sounds, and for agreeing on

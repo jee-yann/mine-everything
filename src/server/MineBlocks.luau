@@ -53,6 +53,20 @@ function Blocks:plant(p, ore, practice)
 		end
 	end
 end
+-- Puts `ore` back into a mined-out cell (the Studio ore range grows back), showing the faces that
+-- look onto open space. Returns false, and does nothing, if the cell is not empty.
+function Blocks:refill(p, ore, practice)
+	local chunk, i = self:slot(p, true)
+	if chunk[i] ~= false then return false end
+	chunk[i] = nil
+	self.planted[p] = { material = ore.material, practice = practice }
+	for j, delta in directions do
+		local q = p + delta
+		local beside, k = self:slot(q, false)
+		if q.Y >= 0 or (beside and beside[k] == false) then self:expose(p, j - 1, {}) end
+	end
+	return true
+end
 function Blocks:practice(p)
 	local planted = self.planted and self.planted[p]
 	return planted ~= nil and planted.practice == true
