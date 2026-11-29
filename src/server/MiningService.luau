@@ -106,6 +106,17 @@ function Mining.start(world, net, sessions, sync, hooks)
 	end
 	local strokes, pending, nextInput, stagedSwing, nextSwing, lastHint, queue = {}, {}, {}, {}, {}, {}, {}
 	local credit = Config.BurstCells
+	-- Test places only (tests/run_dig.py --refuse N): every Nth finished cut is refused, to check
+	-- that a block the client already showed broken comes back with the miner stood on it.
+	local refuseEvery = if game:GetService("ReplicatedStorage"):GetAttribute("MiningTestMode")
+		then tonumber(game:GetService("ReplicatedStorage"):GetAttribute("TestRefuseEvery")) else nil
+	local finishedCuts = 0
+	-- A step-by-step log for tests/run_dig.py, only where the place asks for it.
+	local function trace(...)
+		if game:GetService("ReplicatedStorage"):GetAttribute("MiningTrace") then
+			print("MINING_TRACE_SERVER", string.format("%.2f", os.clock()), ...)
+		end
+	end
 	local function hint(player, message, now)
 		if now >= (lastHint[player] or 0) then
 			lastHint[player] = now + 1.4
@@ -139,8 +150,13 @@ function Mining.start(world, net, sessions, sync, hooks)
 		)
 		if #selected ~= 1 then
 			strokes[player] = nil
+			-- MiningTarget names only a stroke the server has taken up and not yet finished: the
+			-- client breaks a block at once only for that one.
+			character:SetAttribute("MiningTarget", nil)
+			trace("stroke refused", point)
 			return
 		end
+		trace("stroke", point)
 		local ore = world:oreAt(point)
 		-- Where and how they mine, for the depth, crowd and streak skills (the client reads the same).
 		local ctx = {
@@ -188,16 +204,24 @@ function Mining.start(world, net, sessions, sync, hooks)
 			return
 		end
 		local now = os.clock()
-		if now < (nextSwing[player] or 0) then
-			-- A quick change of aim keeps the most recent face for the next check.
+		if now < (nextSwing[player] or 0) or pending[player] then
+			-- A quick change of aim keeps the most recent face for the next check. A swing that comes
+			-- while the last cut waits to be made waits for it: the client breaks a block at once and
+			-- starts on the next, which the server only builds when it makes that cut.
 			stagedSwing[player] = { character = character, point = point, normal = normal }
+			trace("swing staged", point)
 		else
 			beginStroke(player, character, point, normal, now)
 		end
 	end)
 	net.Mine.OnServerEvent:Connect(function(player, point, normal, count, mask)
 		local now = os.clock()
+		-- The client has already shown this block broken: a cut not made is said, so it can put it back.
+		local function refuse()
+			net.Feedback:FireClient(player, "cutRefused", point)
+		end
 		if now < (nextInput[player] or 0) then
+			refuse()
 			return
 		end
 		nextInput[player] = now + 0.05
@@ -212,10 +236,19 @@ function Mining.start(world, net, sessions, sync, hooks)
 			or cut.generation ~= world.generation
 			or point ~= cut.point
 			or typeof(normal) ~= "Vector3"
-			or now + 0.18 < cut.due
 		then
+			trace("mine dropped", point, if cut then cut.point else "no stroke", pending[player] ~= nil)
+			refuse()
 			return
 		end
+		finishedCuts += 1
+		if refuseEvery and finishedCuts % refuseEvery == 0 then
+			trace("mine refused for the test", point)
+			strokes[player] = nil
+			refuse()
+			return
+		end
+		trace("mine queued", point)
 		strokes[player] = nil
 		cut.character:SetAttribute("MiningSwing", nil)
 		cut.time, cut.normal = now, normal
@@ -238,6 +271,7 @@ function Mining.start(world, net, sessions, sync, hooks)
 			space
 		)
 		if #selected ~= 1 then
+			trace("cut refused", request.point)
 			return
 		end
 		-- A practice block (the ore range's) is cut on its own: no talent or enchant power reaches past
@@ -378,7 +412,15 @@ function Mining.start(world, net, sessions, sync, hooks)
 		end
 		-- The XP this cut earned (the blocks a Reborn talent took with it included), so the "+XP" shown is
 		-- exactly this cut's.
-		net.Feedback:FireClient(player, "loot", loot, center, spread, finds, request.normal, profile.xp - xpBefore)
+		-- And which cells beside the cut are open air now: the client stood rock in every side of the
+		-- hole until the real blocks came, and takes away only these (a cave the cut opened).
+		local opened, cut = {}, world.grid:cellAt(center)
+		for _, step in faceSteps do
+			if world.grid:isOpen(cut + step) then table.insert(opened, world.grid:center(cut + step)) end
+		end
+		trace("cut", center, name, #opened)
+		request.made = true
+		net.Feedback:FireClient(player, "loot", loot, center, spread, finds, request.normal, profile.xp - xpBefore, opened)
 		if #extras > 0 then net.Feedback:FireClient(player, "vein", extras, request.normal) end
 		if purity then net.Feedback:FireClient(player, "assay", name, purity, units, record) end
 		if discovery then
@@ -430,7 +472,7 @@ function Mining.start(world, net, sessions, sync, hooks)
 	RunService.Heartbeat:Connect(function(dt)
 		local tickTime = os.clock()
 		for player, swing in stagedSwing do
-			if tickTime >= nextSwing[player] then
+			if tickTime >= (nextSwing[player] or 0) and not pending[player] then
 				stagedSwing[player] = nil
 				if swing.character == player.Character then
 					beginStroke(player, swing.character, swing.point, swing.normal, tickTime)
@@ -446,7 +488,10 @@ function Mining.start(world, net, sessions, sync, hooks)
 			local session, request = sessions[player], pending[player]
 			local now = os.clock()
 			if request and now < request.due then
-				-- Allow a slightly early packet to wait for the same server cooldown.
+				-- An early request waits here until the stroke is due, however early it came: a busy
+				-- server frame or a network stall can deliver the swing and the finished cut together.
+				-- It was once dropped when more than 0.18 s early, and the miner then waited half a
+				-- second and cut the whole block again. Waiting gives nobody a faster cut.
 				table.remove(queue, 1)
 				table.insert(queue, player)
 				continue
@@ -459,7 +504,7 @@ function Mining.start(world, net, sessions, sync, hooks)
 				and request.profile == session.profile
 				and request.generation == world.generation
 				and request.character == player.Character
-				and now - request.time < 1
+				and now - math.max(request.time, request.due) < 1
 			then
 				local p = session.profile
 				if credit < 1 then
@@ -468,6 +513,13 @@ function Mining.start(world, net, sessions, sync, hooks)
 				credit -= 1
 
 				pulse(player, p, request, now)
+			end
+			if request and request.character and request.character:GetAttribute("MiningTarget") == request.point then
+				request.character:SetAttribute("MiningTarget", nil)
+			end
+			if request and not request.made then
+				trace("cut not made", request.point)
+				net.Feedback:FireClient(player, "cutRefused", request.point)
 			end
 			pending[player] = nil
 			table.remove(queue, 1)
