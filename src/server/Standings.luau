@@ -42,6 +42,9 @@ local function draw(board, scores, kind, empty)
 		board:SetAttribute("Ranks" .. kind, text)
 	end
 	board:SetAttribute("Notice", empty)
+	-- What this board ranks right now. Each player's copy of the board and the podiums both follow it,
+	-- so the miners on the podiums are always the top three of the list shown.
+	board:SetAttribute("Kind", kind)
 	for i = 1, 3 do
 		local podium = board["Podium " .. i]
 		local row = rows[i]
@@ -51,6 +54,8 @@ local function draw(board, scores, kind, empty)
 		podium:SetAttribute("StandingId", row and row.id)
 	end
 end
+
+Standings.draw = draw
 
 -- The court has room for two boards, so the global one alternates between the highest levels and the
 -- most rebirths across servers. Depth records stay in each profile.

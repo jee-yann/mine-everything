@@ -23,7 +23,30 @@ E.ranks = {
 	{ name = "Gem Baron", level = 55 },
 	{ name = "Magma Walker", level = 75 },
 	{ name = "Starfall Seeker", level = 100 },
+	-- Not a rank: the All Passes Bundle's own title. No level reaches it, so E.rank never gives it;
+	-- its owners equip it from Titles like any other, and it is drawn in its own colours.
+	{ name = "Celestial Miner", level = math.huge, pass = "Everything", color = Color3.fromRGB(127, 242, 230) },
 }
+E.celestialTitle = #E.ranks
+-- The benefits in a Passes attribute ("Everything,VIP") as a set.
+function E.passSet(text)
+	local set = {}
+	for key in string.gmatch(text or "", "[^,]+") do set[key] = true end
+	return set
+end
+-- Whether a miner at `level` holding `passes` (a set of benefit names) may wear title `index`.
+function E.titleOwned(index, level, passes)
+	local title = E.ranks[index]
+	if not title then return false end
+	if title.pass then return passes ~= nil and passes[title.pass] == true end
+	return level >= title.level
+end
+-- A title as rich text: a pass title in its own colour between two stars.
+function E.titleText(index)
+	local title = E.ranks[index] or E.ranks[1]
+	if not title.pass then return title.name end
+	return string.format('<font color="#%s">✦ %s ✦</font>', title.color:ToHex(), title.name)
+end
 -- Levels. The XP a miner has is what is saved; their level is worked out from it here, so changing
 -- this curve changes everyone's level the next time they join.
 --
@@ -44,6 +67,8 @@ function E.levelXP(level)
 end
 function E.level(xp)
 	-- Start from the curve without its linear part (never too low), then step to the exact level.
+	-- (A save holds at most 9e15 XP; the cap keeps an endless number from stepping for ever.)
+	xp = math.min(xp, 9e15)
 	local level = math.max(1, math.floor((math.max(0, xp) / scale) ^ (1 / power)) + 1)
 	while level > 1 and E.levelXP(level) > xp do level -= 1 end
 	while E.levelXP(level + 1) <= xp do level += 1 end

@@ -1251,19 +1251,17 @@ function Hud:announceStarfall(who)
 end
 -- One system line in chat, the same for everyone: a bold coloured lead and plain words after it.
 function Hud:chatLine(lead, rest, tint)
-	local line = lead .. " " .. rest
-	local chat = game:GetService("TextChatService")
-	if chat.ChatVersion == Enum.ChatVersion.TextChatService then
-		local channels = chat:FindFirstChild("TextChannels")
-		local general = channels and (channels:FindFirstChild("RBXGeneral") or channels:FindFirstChild("RBXSystem"))
-		if general then
-			pcall(general.DisplaySystemMessage, general,
-				string.format('<font color="#%s"><b>%s</b></font> %s', tint:ToHex(), lead, rest))
-		end
-		return
-	end
-	-- The older chat takes its system lines through SetCore, once it has started.
+	local line = if rest == "" then lead else lead .. " " .. rest
+	local rich = string.format('<font color="#%s"><b>%s</b></font>', tint:ToHex(), lead)
+		.. (if rest == "" then "" else " " .. rest)
 	task.spawn(function()
+		-- Go by the channels, not by ChatVersion: a place can still say "legacy" while Roblox runs the
+		-- new chat, and then the legacy route below shows nothing. The channels can arrive a moment
+		-- after joining, so wait for them.
+		local channels = game:GetService("TextChatService"):WaitForChild("TextChannels", 10)
+		local general = channels and (channels:WaitForChild("RBXGeneral", 5) or channels:FindFirstChild("RBXSystem"))
+		if general and pcall(general.DisplaySystemMessage, general, rich) then return end
+		-- The older chat takes its system lines through SetCore, once it has started.
 		for _ = 1, 10 do
 			local sent = pcall(StarterGui.SetCore, StarterGui, "ChatMakeSystemMessage",
 				{ Text = line, Color = tint, Font = Enum.Font.FredokaOne, TextSize = 18 })

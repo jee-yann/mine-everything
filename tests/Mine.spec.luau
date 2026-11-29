@@ -295,9 +295,12 @@ oldMiner.xp, oldMiner.mined = nil, 38
 oldMiner.bag = { Coal = 2, Stone = 3 }
 assert(Data.claim({ profile = oldMiner }, "xp", 0).profile.xp == 6)
 for i, title in titles.ranks do
+	-- A pass title (Celestial Miner) has no level.
+	if title.pass then continue end
 	local level = titles.level(titles.levelXP(title.level))
 	assert(level == title.level and titles.rank(level) == i)
 end
+assert(titles.level(math.huge) == titles.level(9e15) and titles.level(9e15) > 100, "no amount of XP hangs the level sum")
 -- The 100-hour level curve: level 100 is exactly topXP, every level costs more than the last, and
 -- level() and levelXP() agree on both sides of every level.
 do
@@ -605,6 +608,28 @@ miner.xp = titles.levelXP(3)
 assert(not Profile.learn(miner, "ReachII") and Profile.learn(miner, "Reach") and not Profile.learn(miner, "Reach"))
 assert(Profile.learn(miner, "ReachII") and Guide.points(miner.xp, miner.skills) == 0)
 assert(Profile.equipTitle(miner, 1) and not Profile.equipTitle(miner, 6))
+do
+	-- Celestial Miner is a title in the list like the ranks, but no level gives it: only the All
+	-- Passes Bundle does, and then it is equipped like any other.
+	local celestial = titles.celestialTitle
+	assert(celestial == #titles.ranks and titles.ranks[celestial].name == "Celestial Miner" and titles.ranks[celestial].pass == "Everything")
+	assert(titles.rank(100) == celestial - 1 and titles.rank(100000) == celestial - 1, "no level reaches the bundle's title")
+	assert(not titles.titleOwned(celestial, 100000, nil) and not titles.titleOwned(celestial, 100000, { VIP = true }))
+	assert(titles.titleOwned(celestial, 1, { Everything = true }) and titles.titleOwned(1, 1, nil) and not titles.titleOwned(6, 1, { Everything = true }))
+	assert(titles.passSet("Everything,VIP").VIP and titles.passSet("Everything,VIP").Everything and next(titles.passSet(nil)) == nil)
+	assert(titles.titleText(1) == "Noob Miner" and titles.titleText(celestial):find("✦ Celestial Miner ✦", 1, true) and titles.titleText(celestial):find("<font", 1, true))
+	local wearer = Profile.new()
+	assert(not Profile.equipTitle(wearer, celestial) and not Profile.equipTitle(wearer, celestial, { VIP = true }), "not without the bundle")
+	assert(Profile.equipTitle(wearer, celestial, { Everything = true }) and wearer.title == celestial and Profile.valid(wearer), "the bundle's owner equips it")
+	assert(Profile.equipTitle(wearer, 1, { Everything = true }) and wearer.title == 1, "and can go back to a rank")
+	-- Chat: the owner speaks with an [OWNER] tag, nobody else is touched.
+	local Tags = require(game.StarterPlayer.StarterPlayerScripts.Client.ChatTags)
+	local someone = Instance.new("Folder")
+	assert(Tags.of(someone) == nil and Tags.of(nil) == nil)
+	someone:SetAttribute("Owner", true)
+	assert(Tags.of(someone) == Tags.owner and Tags.owner:find("[OWNER]", 1, true))
+	assert(Tags.incoming({ TextSource = nil, PrefixText = "x" }) == nil, "system lines keep their look")
+end
 miner.counts.Dirt = 1000
 miner.pet = "Rock"
 miner.petName = "Flint"
@@ -919,6 +944,14 @@ do
 	assert(packs[1] == 8 and packs[2] == 16 and packs[40] == 852, "the smaller pack curve")
 	assert(Upgrades.migrateCapacity(40) == 40 and Upgrades.migrateCapacity(1) == 1, "the biggest old packs keep the top level")
 	assert(Upgrades.migrateLevel("Speed", 1) == 1 and Upgrades.migrateLevel("Capacity", 2) == 2, "starter levels unchanged")
+	-- The pack on a miner's back grows with every Capacity level but never past a default Roblox
+	-- torso (2 studs wide and tall, 1 deep).
+	assert(math.abs(Upgrades.packScale(1) - 0.785) < 1e-6, "the first pack is the size it always was")
+	for level = 2, 200 do
+		local scale = Upgrades.packScale(level)
+		assert(scale > Upgrades.packScale(level - 1) or level > 150, "every level's pack is a little bigger")
+		assert(1.62 * scale <= 2 + 1e-6 and 1.58 * scale <= 2 and 0.80 * scale <= 1, "never bigger than a torso at level " .. level)
+	end
 	assert(Upgrades.price("Power", 6) and not Upgrades.price("Speed", 30) and Upgrades.price("Capacity", 5), "migrated gear upgrades further")
 	-- The 30-level Speed curve: every level about 5% faster (none too small to feel), 0.90 s to 0.20 s,
 	-- and a save on the old 100-level curve keeps at least its speed.
@@ -941,7 +974,39 @@ do
 	reloaded.bag.Fakeite = 1
 	assert(not Profile.valid(reloaded), "unknown ores are still rejected")
 end
-assert(Config.ResetSeconds == 3600 and Config.ResetAfter == nil and Config.ReturnDepth > 0, "the mine renews hourly, on the clock only")
+assert(Config.ResetSeconds == 3600 and Config.ResetAfter == nil and Config.ReturnDepth == nil, "the mine renews hourly, on the clock only, and everyone starts again from the top")
+do
+	-- Warnings count down to a renewal, the first a minute ahead and the last five a second apart; the
+	-- doorway is then boarded for five to ten seconds.
+	local warnings = Config.ResetWarnings
+	assert(warnings[1] == 60 and warnings[#warnings] == 1 and Config.ResetWarning == nil, "a minute of warnings")
+	for i = 2, #warnings do
+		assert(warnings[i] < warnings[i - 1], "warnings run down")
+	end
+	assert(Config.ResetClosed >= 5 and Config.ResetClosed <= 10, "boarded for five to ten seconds")
+	local Boards = require(game.ServerScriptService.Server.MineBoards)
+	local holder = Instance.new("Folder")
+	local boards = Boards.build(Vector3.new(100, 20, 30), holder, 8)
+	local wall = boards["Closed doorway"]
+	assert(wall.CanCollide and wall.Transparency == 1 and wall.Anchored and wall.Size.X >= 18 and wall.Size.Y >= 10.9, "an unseen wall fills the doorway")
+	assert((wall.Position - (Vector3.new(100, 20, 30) + Boards.doorway)).Magnitude < 0.01, "at the doorway")
+	local planks = 0
+	for _, part in boards:GetChildren() do
+		if part.Name == "Board" or part.Name == "Brace" then
+			planks += 1
+			assert(part.Anchored and part.Material == Enum.Material.Plastic and part.TopSurface == Enum.SurfaceType.Studs, "studded timber")
+		end
+	end
+	assert(planks == 8 and boards["Renewal sign"].Notice.Count.Text == "New ore · opens in 8" and boards:GetAttribute("OpensIn") == 8)
+	Boards.count(boards, 2.3)
+	assert(boards["Renewal sign"].Notice.Count.Text == "New ore · opens in 3" and boards:GetAttribute("OpensIn") == 3, "the sign counts down")
+	Boards.open(boards)
+	assert(not boards:FindFirstChild("Closed doorway") and boards.Name == "Mine boards falling", "the way is clear as soon as it opens")
+	for _, part in boards:GetChildren() do
+		assert(not part:IsA("BasePart") or (not part.Anchored and not part.CanCollide), "the boards fall away")
+	end
+	holder:Destroy()
+end
 print("PASS expansion regions, grade boundaries, ore reach, Starfall rarity, 32-bit precision, rare sampling and old saves")
 local surface = workspace.CitrineCove
 do
@@ -1523,6 +1588,29 @@ local ranks = require(Server.Standings).top({
 	[3] = { name = "Deep", score = 90 },
 })
 assert(#ranks == 3 and ranks[1]:find("Deep") and ranks[2]:find("Earlier"))
+do
+	-- A board says what it ranks, and its podiums hold the top three of exactly that list.
+	local Standings = require(Server.Standings)
+	local board = site.court.Global
+	local scores = { [8] = { name = "Later", score = 4 }, [1] = { name = "Earlier", score = 4 }, [3] = { name = "Deep", score = 9 } }
+	Standings.draw(board, scores, "Rebirths", "none")
+	assert(board:GetAttribute("Kind") == "Rebirths" and board:GetAttribute("RanksRebirths"):find("Deep"))
+	assert(board["Podium 1"]:GetAttribute("StandingId") == 3 and board["Podium 1"]:GetAttribute("StandingRebirths") == 9
+		and board["Podium 1"]:GetAttribute("StandingLevel") == nil and board["Podium 2"]:GetAttribute("StandingId") == 1)
+	Standings.draw(board, { [5] = { name = "Leveller", score = 77 } }, "Level", "none")
+	assert(board:GetAttribute("Kind") == "Level", "the board changes category with its podiums")
+	assert(board["Podium 1"]:GetAttribute("StandingId") == 5 and board["Podium 1"]:GetAttribute("StandingLevel") == 77
+		and board["Podium 1"]:GetAttribute("StandingRebirths") == nil and board["Podium 2"]:GetAttribute("StandingId") == nil)
+	-- The players' copy of a board has no buttons, scrolls, and holds the camera's zoom under the pointer.
+	local Boards = require(game.StarterPlayer.StarterPlayerScripts.Client.CourtBoards)
+	assert(Boards.categories.Level == "Highest level" and Boards.categories.Rebirths == "Most rebirths")
+	local viewer = { CameraMinZoomDistance = 0.5, CameraMaxZoomDistance = 28 }
+	Boards.holdZoom(viewer, true)
+	assert(Boards.zoomHeld() and viewer.CameraMinZoomDistance == viewer.CameraMaxZoomDistance, "the zoom is held under the pointer")
+	Boards.holdZoom(viewer, true)
+	Boards.holdZoom(viewer, false)
+	assert(not Boards.zoomHeld() and viewer.CameraMinZoomDistance == 0.5 and viewer.CameraMaxZoomDistance == 28, "and given back")
+end
 for _, key in { "Sell", "Shop" } do
 	local group = site.stations[key].Parent.Parent
 	assert(group["Name tag"]:FindFirstChildOfClass("BillboardGui") and group:FindFirstChildWhichIsA("PointLight", true))
@@ -1826,24 +1914,18 @@ end
 print(
 	"PASS winding cave discovery, narrow entrance, clearance, depth gates, distant chunk cuts, shared depletion and reset"
 )
-local starter = Vector3.new(-5, -1, -2)
-grid:refreshStarter(math.huge, { grid:center(starter) })
-assert(entry(-5, -1, -2) == false, "Replenished underneath a miner")
-grid:refreshStarter(math.huge, {})
-assert(entry(-5, -1, -2).Name == "Dirt" and entry(4, -1, -2) == false, "Starter refill affected other tunnels")
+-- A cut block stays cut until the mine renews: no patch of dirt by the doorway grows back.
+assert(grid.refreshStarter == nil and grid.starterCuts == nil and grid.otherExit == nil, "the refilling dirt patch is gone")
+assert(entry(-5, -1, -2) == false and entry(-3, -1, -3) == false, "blocks cut by the doorway stay cut")
 world:generate()
-local now = os.clock() + 80
-local miner = { center(-5, -5, -2) }
+assert(entry(-5, -1, -2).Name == "Dirt" and entry(-3, -1, -3).Name == "Dirt", "only a renewal brings them back")
 for y = -1, -5, -1 do
 	cut(-5, y, -2)
 end
-grid:refreshStarter(now, miner)
-assert(entry(-5, -1, -2) == false, "Starter refill sealed the only exit")
 cut(-5, -2, -3)
 cut(-5, -2, -4)
 cut(-5, -1, -4)
-grid:refreshStarter(now + 6, miner)
-assert(entry(-5, -1, -2).Name == "Dirt" and entry(-5, -1, -4) == false, "Connected alternate exit should allow refill")
+assert(entry(-5, -1, -2) == false and entry(-5, -1, -4) == false)
 local spill = Profile.new()
 spill.bag, spill.gold = { Dirt = 8, Coal = 11, Starfall = 1 }, 99
 assert(Profile.spill(spill) == 2 and spill.bag.Dirt == 6 and spill.bag.Starfall == 1 and spill.gold == 99)

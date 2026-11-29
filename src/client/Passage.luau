@@ -10,11 +10,11 @@ function Passage.new(player, net)
 	local shade = Instance.new("CanvasGroup")
 	shade.Name, shade.BackgroundColor3, shade.BorderSizePixel = "Blackout", Color3.new(), 0
 	shade.Size, shade.Active, shade.Parent = UDim2.fromScale(1, 1), true, gui
-	local title = W.title(shade, "Back to daylight", 0, 0, 320, 44, 31, W.white)
+	local title = W.title(shade, "Back to daylight", 0, 0, 460, 44, 31, W.white)
 	W.anchor(title, 0.5, 1, UDim2.fromScale(0.5, 0.5))
-	local detail = W.text(shade, "", 0, 0, 320, 24, 17, W.gold)
+	local detail = W.text(shade, "", 0, 0, 460, 24, 17, W.gold)
 	W.anchor(detail, 0.5, 0, UDim2.fromScale(0.5, 0.5))
-	return setmetatable({ gui = gui, shade = shade, detail = detail, net = net, player = player }, Passage)
+	return setmetatable({ gui = gui, shade = shade, title = title, detail = detail, net = net, player = player }, Passage)
 end
 
 function Passage:fade(transparency, duration)
@@ -27,13 +27,16 @@ function Passage:fade(transparency, duration)
 	tween.Completed:Wait()
 end
 
-function Passage:depart(id, depth)
+-- `reason` is "renewal" when the mine itself sends everyone up.
+function Passage:depart(id, depth, reason)
 	if self.active then
 		return
 	end
 	self.active, self.arrived = id, false
-	self.detail.Text = if depth > 0
-		then string.format("%d %s to the surface", depth, if depth == 1 then "block" else "blocks")
+	local renewal = reason == "renewal"
+	self.title.Text = if renewal then "The mine is renewing" else "Back to daylight"
+	self.detail.Text = if renewal then "Everyone up while the new rock goes in"
+		elseif depth > 0 then string.format("%d %s to the surface", depth, if depth == 1 then "block" else "blocks")
 		else "Mine entrance"
 	self.shade.GroupTransparency, self.gui.Enabled = 1, true
 	self:fade(0, 0.23)
@@ -42,7 +45,8 @@ function Passage:depart(id, depth)
 	end
 	self.net.Action:FireServer("ReturnReady", id)
 	local blackAt = os.clock()
-	local hold = 0.22 + math.min(depth, 288) * 0.0065
+	-- A renewal stays black long enough to read.
+	local hold = math.max(if renewal then 1.4 else 0, 0.22 + math.min(depth, 288) * 0.0065)
 	repeat
 		task.wait()
 		local root = self.player.Character and self.player.Character:FindFirstChild("HumanoidRootPart")

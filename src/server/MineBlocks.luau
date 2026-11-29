@@ -30,7 +30,6 @@ end
 function Blocks:reset(seed, theme)
 	self.folder:ClearAllChildren()
 	self.chunks = {}
-	self.starterCuts = {}
 	self.planted = {}
 	self.seed, self.theme = seed, theme
 	self.geology = Geology.new(seed, theme)
@@ -231,9 +230,6 @@ function Blocks:take(p)
 	end
 	chunk[i] = false
 	if self.planted then self.planted[p] = nil end
-	if p.Y == -1 and p.X >= -5 and p.X <= -3 and p.Z >= -3 and p.Z <= -2 then
-		self.starterCuts[p] = os.clock() + 75
-	end
 	part:Destroy()
 	self:openNeighbours({ p })
 	return ore
@@ -249,65 +245,5 @@ function Blocks:hollow(p)
 	chunk[i] = false
 	if self.planted then self.planted[p] = nil end
 	self:openNeighbours({ p })
-end
--- Only refill a shaft mouth above an occupied tunnel if there is still another
--- connected exit to the hall. Unexplored cells are solid, including outside the island.
-function Blocks:otherExit(start, closing)
-	local queue, seen = { start }, { [start] = true, [closing] = true }
-	local cursor = 1
-	while cursor <= #queue and cursor <= 1024 do
-		local p = queue[cursor]
-		if p.Y == -1 and Config.inHall((p + Vector3.one * 0.5) * cell) then
-			return true
-		end
-		for _, delta in directions do
-			local q = p + delta
-			if q.Y < 0 and not seen[q] then
-				seen[q] = true
-				local chunk, index = self:slot(q, false)
-				if chunk and chunk[index] == false then
-					table.insert(queue, q)
-				end
-			end
-		end
-		cursor += 1
-	end
-	return false
-end
-function Blocks:refreshStarter(now, miners)
-	for p, due in self.starterCuts do
-		if now < due then
-			continue
-		end
-		local center = self:center(p)
-		local below, bi = self:slot(p - Vector3.yAxis, false)
-		local clear, underground = true, false
-		for _, position in miners do
-			local offset = position - center
-			underground = underground or position.Y < self.top.Y
-			if offset.Magnitude < cell * 2 then
-				clear = false
-				break
-			end
-		end
-		if not clear or (underground and below and below[bi] == false and not self:otherExit(p - Vector3.yAxis, p)) then
-			self.starterCuts[p] = now + 5
-			continue
-		end
-		local chunk, i = self:slot(p, false)
-		chunk[i] = nil
-		self:expose(p, Enum.NormalId.Top.Value, {})
-		for j, delta in directions do
-			local neighbor, index = self:slot(p + delta, false)
-			local solid = neighbor and neighbor[index]
-			if solid == false then
-				self:expose(p, j - 1, {})
-			elseif solid then
-				local opposite = (j + 2) % 6
-				solid:SetAttribute("OpenFaces", bit32.band(solid:GetAttribute("OpenFaces"), bit32.bnot(2 ^ opposite)))
-			end
-		end
-		self.starterCuts[p] = nil
-	end
 end
 return Blocks

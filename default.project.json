@@ -27,6 +27,12 @@
         "$path": "src/server"
       }
     },
+    "TextChatService": {
+      "$ignoreUnknownInstances": true,
+      "$properties": {
+        "ChatVersion": "TextChatService"
+      }
+    },
     "StarterGui": {
       "$ignoreUnknownInstances": true,
       "$properties": {
