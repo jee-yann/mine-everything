@@ -1,4 +1,4 @@
--- The Enchanting Altar's crystals (server/EnchantAltar tags them EnchantCrystal) turn and bob. It
+-- The Enchanting Altar's crystals (the island's own; server/EnchantAltar tags them EnchantCrystal) turn and bob. It
 -- is done here, on each client, so it is smooth and costs the server nothing.
 local Tags = game:GetService("CollectionService")
 local Run = game:GetService("RunService")

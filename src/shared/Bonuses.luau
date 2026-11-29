@@ -5,7 +5,8 @@
 -- cut actually uses.
 --
 -- Luck multiplies the chance of every ore rarer than 1% in a region:
---   luck = (2 with 2× Lucky) × (2 while any of 2× Luck, Lucky Brew or Server Luck runs)
+--   luck = (2 with 2× Lucky) × (2 while any of 2× Luck, Lucky Brew or Server Luck runs, else 1.5
+--          with a Dowser's draught)
 -- Timed luck boosts never multiply each other. The total is capped at 12×.
 --
 -- Gold multiplies every sale:
@@ -83,7 +84,9 @@ function B.left(state: State, key: string): number
 end
 
 function B.luck(state: State): number
-	local timed = if active(state, "luck2") or state.serverLuckUntil > state.now then 2 else 1
+	-- Timed luck never multiplies: the best one running counts (Dowser's draught is the weakest).
+	local timed = if active(state, "luck2") or state.serverLuckUntil > state.now then 2
+		elseif active(state, "dowser") then 1.5 else 1
 	local skill = 1 + Skills.bonus(state.skills, "luck") / 100
 	-- The weekend event (shared/Events) stacks on top, still under the cap.
 	return math.min(B.maxLuck, (if state.passes.Lucky then 2 else 1) * timed * skill * Events.luck(state.now))
@@ -91,6 +94,7 @@ end
 
 function B.gold(state: State): number
 	local flat = 1 + (if state.passes.VIP then 0.2 else 0) + (if active(state, "goldTonic") then 0.5 else 0)
+		+ (if active(state, "gilding") then 0.2 else 0)
 	-- Skills: Haggler, Cash Out Crew (near another miner) and Reborn Trader.
 	flat += Skills.bonus(state.skills, "gold") / 100
 	if state.crowd then flat += Skills.bonus(state.skills, "crowdGold") / 100 end
@@ -103,7 +107,7 @@ end
 -- little, by rarity (Collectibles.mineSpeeds).
 function B.speed(state: State): number
 	return (if state.passes.FastPick then 0.3 else 0) + (if active(state, "speedTonic") then 0.2 else 0)
-		+ Collectibles.mineSpeed("trail", state.trail) / 100
+		+ (if active(state, "emberTea") then 0.1 else 0) + Collectibles.mineSpeed("trail", state.trail) / 100
 end
 
 -- Instamine: while it runs, every block the pick can mine breaks in one quick hit.
@@ -125,7 +129,7 @@ end
 -- XP from every cut: +20% with VIP, plus Scholar and Crowd Pleaser (near another miner).
 function B.xp(state: State): number
 	local skill = Skills.bonus(state.skills, "xpPercent") + (if state.crowd then Skills.bonus(state.skills, "crowdXP") else 0)
-	return (if state.passes.VIP then 1.2 else 1) * (1 + skill / 100) * Events.xp(state.now)
+	return (if state.passes.VIP then 1.2 else 1) * (1 + skill / 100) * (if active(state, "scholar") then 1.25 else 1) * Events.xp(state.now)
 end
 
 function B.gemChance(_state: State): number

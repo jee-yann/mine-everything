@@ -38,6 +38,7 @@ local Pickaxe = require(script.Pickaxe)
 local Rebirth = require(Rep.Shared.Rebirth)
 local Enchants = require(Rep.Shared.Enchants)
 local Enchanting = require(script.Enchanting)
+local FieldSupplies = require(script.FieldSupplies)
 local enchantRandom = Random.new()
 local FriendsHere = require(script.FriendsHere)
 local Data, Profile, Mining = require(script.DataService), require(script.Profile), require(script.MiningService)
@@ -152,6 +153,14 @@ local function sync(player, p, awardName)
 	put(player, "Rebirths", p.rebirths)
 	put(player, "RunStarfalls", p.runStarfalls)
 	-- Enchanting: Essence, the power in each slot, and a roll waiting to be kept or let go.
+	-- Field supplies carried, and treatments on the pick.
+	for key, item in Materials.supplies do
+		if item.max then
+			put(player, "Supply" .. key, p.supplies[key] or 0)
+		elseif item.charges then
+			put(player, "Charge" .. key, p.charges[key] or 0)
+		end
+	end
 	put(player, "Essence", p.essence)
 	put(player, "Enchant1", p.enchants.s1)
 	put(player, "Enchant2", p.enchants.s2)
@@ -345,6 +354,8 @@ world.grid.onFeature = function(player, kind, item)
 		then
 			return false
 		end
+		-- A Frost salve (Field Supplies) keeps the lava off.
+		if Bonuses.left(bonusState(player, s.profile), "salve") > 0 then return false end
 		s.lavaUntil = os.clock() + 2
 		local lost = Profile.spill(s.profile)
 		moveCharacter(char, CFrame.lookAt(entrance, entrance - Vector3.zAxis))
@@ -396,6 +407,8 @@ local function atCounter(player, prompt)
 end
 
 local counterFor = { Sell = "Sell", Buy = "Shop", Supply = "Supplies", Infuse = "Enchant", InfuseUndo = "Enchant", EnchantRoll = "Enchant" }
+-- What server/FieldSupplies needs to move a miner and to place things in the mine.
+local supplyCtx = { world = world, net = net, mineFit = mineFit, moveCharacter = moveCharacter, entrance = entrance }
 -- Ore offered for Essence can be taken back until a roll spends Essence. What was offered is kept
 -- for the visit only (session.offered), and EssenceOffered tells the client how much it gave.
 local function setOffered(player, s, offered)
@@ -647,6 +660,7 @@ local function action(player, key, option, value)
 		and key ~= "Gift"
 		and key ~= "Pulse"
 		and key ~= "OwnerClear"
+		and key ~= "UseSupply"
 		and key ~= "Infuse"
 		and key ~= "InfuseUndo"
 		and key ~= "EnchantRoll"
@@ -750,6 +764,16 @@ local function action(player, key, option, value)
 		else
 			net.Feedback:FireClient(player, "hint", "Stand near exposed stone underground.")
 		end
+	elseif key == "UseSupply" and type(option) == "string" then
+		-- A carried field supply, from the Inventory (server/FieldSupplies).
+		if s.travel then return end
+		times[actionKey] = now + 1
+		local ok, message = FieldSupplies.use(supplyCtx, player, s, option)
+		if ok then
+			sync(player, p)
+			net.Feedback:FireClient(player, "close")
+		end
+		if message then net.Feedback:FireClient(player, "hint", message) end
 	elseif key == "Infuse" and type(option) == "string" then
 		-- Ore from the pack for Essence: one kind, or "All".
 		local gained, offered, record = Profile.infuse(p, option)
@@ -784,17 +808,16 @@ local function action(player, key, option, value)
 			net.Feedback:FireClient(player, "enchantRefused", why)
 		end
 	elseif key == "EnchantRoll" then
-		-- `option` is the slot; `value` an ore to offer whole in place of Essence, or nil.
+		-- `option` is the slot.
 		times[actionKey] = now + 0.6
-		if value ~= nil and type(value) ~= "string" then return end
-		local power, equipped = Profile.enchantRoll(p, option, value, enchantRandom)
+		local power, equipped = Profile.enchantRoll(p, option, enchantRandom)
 		if not power then
 			net.Feedback:FireClient(player, "enchantRefused", equipped)
 			return
 		end
 		if equipped then Enchanting.reset(player) end
 		-- Essence spent on a roll ends the chance to take ore back.
-		if value == nil then setOffered(player, s, nil) end
+		setOffered(player, s, nil)
 		sync(player, p)
 		net.Feedback:FireClient(player, "enchantRoll", power.id, option, equipped)
 		-- A Mythic or Divine roll is told to the server.
@@ -1025,6 +1048,8 @@ Mining.start(world, net, sessions, sync, {
 FriendsHere.start()
 require(script.Standings).start(site.court)
 require(script.JoinLog).start(net, { PIXELII_USER_ID })
+-- A keeper behind each counter, in a chosen miner's avatar (the owner keeps the Upgrades stall).
+require(script.StallKeepers).start(site.stations, PIXELII_USER_ID)
 -- Studio only: /test commands in chat that skip the grind (server/StudioTest lists them).
 if game:GetService("RunService"):IsStudio() then
 	require(script.StudioTest).start({ sessions = sessions, sync = sync, world = world, net = net, mineFit = mineFit, moveCharacter = moveCharacter })

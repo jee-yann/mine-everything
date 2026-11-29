@@ -251,7 +251,10 @@ def clipping(parts):
 
 def floating(parts):
     """Groups of touching parts that never reach the island."""
-    live = [p for p in parts if p.alpha < 0.9 and p.name != "Outer cliff boundary" and "Moving cabins" not in p.path and "Ore tender" not in p.path]
+    # The Enchanting Altar's crystals hover over it on purpose (each client turns them), under their beam.
+    hovering = {"Altar crystal", "Altar crystal core", "Altar beam", "Obelisk shard"}
+    live = [p for p in parts if p.alpha < 0.9 and p.name != "Outer cliff boundary" and "Moving cabins" not in p.path and "Ore tender" not in p.path
+            and not ("Enchanting Altar" in p.path and p.name in hovering)]
     cell = defaultdict(list)
     for n, p in enumerate(live):
         for x in range(int(p.lo[0] // 8), int(p.hi[0] // 8) + 1):

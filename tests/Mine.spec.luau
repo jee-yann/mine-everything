@@ -195,6 +195,8 @@ end
 for _, bag in { {}, { Dirt = 2, Stone = 3, Coal = 1, Copper = 2, Gold = 1 } } do
 	local miner = Profile.new()
 	miner.bag = table.clone(bag)
+	-- The deep picks above the Starcaller need rebirths; this miner has them all.
+	miner.rebirths = 10
 	local startingLoad = Profile.used(miner)
 	local function checkBag()
 		assert(Profile.used(miner) == startingLoad, "workshop changed the pack's load")
@@ -751,7 +753,8 @@ do
 	local craterIndex = table.find(layers, Config.Crater)
 	assert(craterIndex and appears.Starfall[1] == craterIndex and #appears.Starfall == last - craterIndex + 1,
 		"Starfall appears in the crater and every layer below it")
-	assert(Ores.byName.Starfall.hardness == #grades, "Starfall needs the top pick")
+	assert(Ores.byName.Starfall.hardness == Upgrades.starcaller and Upgrades.pickNames[Upgrades.starcaller] == "Starcaller Pick",
+		"Starfall needs the Starcaller, the last pick every miner can buy")
 	local base = Config.Crater.depthBlocks
 	local craterOdds = Config.Crater.oreChances.Starfall
 	assert(Geology.starfallChance(base - 1) == 0 and Geology.starfallChance(base) == craterOdds)
@@ -760,18 +763,17 @@ do
 	for i = craterIndex, last do
 		assert(layers[i].oreChances.Starfall == craterOdds, layers[i].name .. " lists the crater's Starfall odds")
 	end
-	-- Rebirth layers: below the crater, each needs more rebirths and cuts slower than the one above,
-	-- and their own ores are found nowhere else. The deepest holds a one-in-a-million ore.
+	-- Rebirth layers: below the crater, each needs more rebirths than the one above, and their own ores
+	-- are found nowhere else. The deepest holds a one-in-a-million ore.
 	assert(craterIndex < last and not Config.Crater.rebirths, "the crater is open to everyone, with layers below it")
 	assert(layers[craterIndex + 1].rebirths == 2 and layers[craterIndex + 2].rebirths == 5, "the first two need 2 and 5")
 	assert(layers[last].rebirths == 10, "the deepest layer needs ten rebirths")
 	for i = craterIndex + 1, last do
 		local layer, above = layers[i], layers[i - 1]
-		assert(layer.rebirths > (above.rebirths or 0) and layer.slow > (above.slow or 1), layer.name .. " is harder than the layer above")
+		assert(layer.rebirths > (above.rebirths or 0) and layer.slow == nil, layer.name .. " asks for more rebirths than the layer above")
 		assert(Config.rebirthsAt(layer.depthBlocks) == layer.rebirths and Config.rebirthsAt(layer.depthBlocks - 1) == (above.rebirths or 0))
-		assert(Config.slowAt(layer.depthBlocks) == layer.slow)
 	end
-	assert(Config.rebirthsAt(base) == 0 and Config.slowAt(base) == 1, "the crater keeps its speed and stays open")
+	assert(Config.rebirthsAt(base) == 0, "the crater stays open")
 	for _, ore in Ores.list do
 		if ore.deep then
 			for _, i in appears[ore.name] do
@@ -780,6 +782,74 @@ do
 		end
 	end
 	assert(layers[last].oreChances.Eternium == 0.0001, "Eternium is one block in a million")
+	-- Each rebirth layer is a stone grade of its own, with a pick of its own: the five above the
+	-- Starcaller. The pick asks for its layer's rebirths, costs far more than the last, and is the only
+	-- way to cut that layer's rock. The grades climb steeply, and a stronger pick still cuts faster.
+	do
+		local SkillRules = require(Shared.Skills)
+		local caller = Upgrades.starcaller
+		assert(#grades == caller + (last - craterIndex), "one grade per rebirth layer above the Starcaller's")
+		local stone = Ores.byName.Stone
+		local function seconds(strength, power)
+			return (SkillRules.cutTime(1, stone, strength, 0, {}, 0, 0, power, { row = 0 }))
+		end
+		local before = Upgrades.price("Power", caller - 1)
+		local steps = { 1.28, 1.6, 1.94, 2.33, 3 }
+		for tier = 1, last - craterIndex do
+			local level, layer = caller + tier, layers[craterIndex + tier]
+			-- The grade begins exactly where the layer does, and holds all the way down it.
+			assert(grades[level].depth == layer.depthBlocks and tierAt(layer.depthBlocks) == level, layer.name .. " is grade " .. level)
+			assert(tierAt(layer.depthBlocks - 1) == level - 1, layer.name .. " starts no higher")
+			local below = layers[craterIndex + tier + 1]
+			if below then assert(tierAt(below.depthBlocks - 1) == level, layer.name .. " is one grade throughout") end
+			-- Its pick: named, priced far above the last, and locked to the layer's rebirths.
+			assert(Upgrades.items.Power.values[level] == level and #Upgrades.pickNames[level] > 0)
+			assert(Upgrades.rebirthsFor("Power", level) == layer.rebirths, Upgrades.pickNames[level] .. " needs Rebirth " .. layer.rebirths)
+			local price = Upgrades.price("Power", level - 1)
+			assert(price >= 1e6 and price > before * 2, Upgrades.pickNames[level] .. " costs far more than the pick before")
+			before = price
+			-- With the matching pick the layer cuts 1.28x to 3x slower than the Starcaller's own grade.
+			local ratio = seconds(level, level) / seconds(caller, caller)
+			assert(math.abs(ratio - steps[tier]) < 1e-9, layer.name .. " cuts " .. ratio .. "x slower")
+			-- A pick with Power to spare cuts faster, here as everywhere: 7% a level, up to 28%.
+			if level < #grades then
+				assert(math.abs(seconds(level, level + 1) / seconds(level, level) - 0.93) < 1e-9)
+			end
+			-- The layer's own ore needs the layer's pick, and the Workshop names what the pick opens.
+			local texts = Upgrades.benefitTexts(level)
+			assert(string.sub(texts[1], 1, 6) == "Mines " and string.find(texts[1], grades[level].name, 1, true), texts[1])
+			local own = false
+			for name in layer.oreChances do
+				local ore = Ores.byName[name]
+				assert(ore.hardness <= level, name .. " can be cut with " .. layer.name .. "'s pick")
+				own = own or (ore.deep and ore.hardness == level)
+			end
+			assert(own, layer.name .. " has an ore that first needs its pick")
+		end
+		assert(Ores.byName.Eternium.hardness == #grades and Ores.byName.Duskiron.hardness == caller + 1)
+		assert(math.abs(seconds(caller, #grades) / seconds(caller, caller) - 0.72) < 1e-9, "the Eternal Pick has Power to spare in the crater")
+		assert(string.sub(Upgrades.benefitTexts(2)[1], 1, 12) == "Mines Copper")
+		assert(Upgrades.rebirthsFor("Power", caller) == 0 and Upgrades.rebirthsFor("Power", 1) == 0 and Upgrades.rebirthsFor("Speed", 20) == 0)
+		-- The Starcaller can't cut a rebirth layer's rock, whatever the miner's rebirths.
+		local cells, locked, required = Pattern.select(Vector3.zero, Vector3.new(3, Config.FloorY - (layers[craterIndex + 1].depthBlocks + 2.5) * Config.Cell, 3),
+			stone, caller, 10, false)
+		assert(#cells == 0 and locked == stone and required == caller + 1, "Mantlestone needs Power " .. caller + 1)
+		-- Buying: gold alone doesn't buy a deep pick.
+		local rich = Profile.new()
+		rich.levels.Power, rich.gold, rich.rebirths = caller, 1e12, 1
+		local ok, why = Profile.buy(rich, "Power")
+		assert(not ok and why == "Needs Rebirth 2" and rich.gold == 1e12 and rich.levels.Power == caller)
+		rich.rebirths = 2
+		assert(Profile.buy(rich, "Power") and rich.levels.Power == caller + 1 and rich.gold == 1e12 - 3000000)
+		local again, wait = Profile.buy(rich, "Power")
+		assert(not again and wait == "Needs Rebirth 5" and Profile.valid(rich))
+		-- A rebirth takes the deep pick with the rest of the workshop.
+		rich.runStarfalls = 99
+		Profile.rebirth(rich)
+		assert(rich.levels.Power == 1 and rich.rebirths == 3)
+		-- The Speed benchmark still times the Starcaller: over nine seconds at top Speed.
+		assert(Upgrades.starfallSeconds(30) > 9 and Upgrades.starfallSeconds(30) < 10.5, Upgrades.starfallSeconds(30))
+	end
 	assert(#appears.Sunstone == 1 and appears.Sunstone[1] == 1, "Sunstone is found only in the first stone region")
 	assert(Ores.byName.Sunstone.hardness <= tierAt(layers[1].depthBlocks), "a starter pick can mine Sunstone")
 	local exclusive = 0
@@ -2026,4 +2096,52 @@ do
 	assert(#Mining.progressGeodes(col, 4, 5) == 1 and #Mining.progressGeodes(col, 5, 5) == 0)
 	print("PASS redeem codes are once per miner and saved; free crates once per level")
 end
+-- Stall keepers: one for each of the six stalls, behind its counter and facing the customer.
+do
+	local Keepers = require(Server.StallKeepers)
+	local count = 0
+	for key, entry in Keepers.stalls do
+		count += 1
+		local prompt = site.stations[key]
+		assert(prompt and (entry.owner or (type(entry.user) == "number" and entry.user > 0)), key .. " has a stall and a keeper")
+		local stall, pad = prompt.Parent.Parent, prompt.Parent
+		local top = stall.Countertop
+		-- A stand-in figure: a root, a head above it and a foot below.
+		local rig = Instance.new("Model")
+		local function limb(name, size, at)
+			local part = Instance.new("Part")
+			part.Name, part.Size, part.Position, part.Parent = name, size, at, rig
+			return part
+		end
+		limb("HumanoidRootPart", Vector3.new(2, 2, 1), Vector3.new(0, 3, 0))
+		limb("Head", Vector3.new(1.2, 1.2, 1.2), Vector3.new(0, 4.6, 0))
+		limb("LeftFoot", Vector3.new(1, 2, 1), Vector3.new(-0.5, 1, 0))
+		Instance.new("Humanoid").Parent = rig
+		assert(Keepers.stand(rig, stall, entry.along) == rig and rig.Parent == stall and rig.Name == "Stall keeper")
+		local body = rig.HumanoidRootPart
+		assert(body.Anchored, key .. " keeper is frozen")
+		for _, part in rig:GetChildren() do
+			if part:IsA("BasePart") then
+				assert(not part.CanCollide and not part.CanQuery and not part.CanTouch, key .. " keeper is scenery")
+			end
+		end
+		-- Behind the counter, facing the pad where the customer stands.
+		local toPad = ((pad.Position - top.Position) * Vector3.new(1, 0, 1)).Unit
+		local behind = ((body.Position - top.Position) * Vector3.new(1, 0, 1)):Dot(toPad)
+		assert(behind < -1.5 and behind > -4, key .. " keeper stands behind the counter: " .. behind)
+		assert(body.CFrame.LookVector:Dot(toPad) > 0.95, key .. " keeper faces the customer")
+		-- Feet on the stall floor.
+		local floor = top.Position.Y - Keepers.floorUnderCounter
+		assert(math.abs(rig.LeftFoot.Position.Y - 1 - floor) < 0.05, key .. " keeper stands on the floor")
+		local boards = stall["Stall floor"]
+		assert(math.abs(boards.Position.Y + boards.Size.Y / 2 - floor) < 0.15, key .. ": the stall floor is where the keeper stands")
+		rig:Destroy()
+	end
+	assert(count == 6, "six stalls, six keepers")
+	local stalls = Keepers.stalls
+	assert(stalls.Sell.user == 2883466488 and stalls.Store.user == 1520793448 and stalls.Book.user == 2975677651
+		and stalls.Supplies.user == 8819836 and stalls.Jobs.user == 1516848827 and stalls.Shop.owner, "each stall has the avatar asked for")
+	assert(not Keepers.stand(Instance.new("Model"), site.stations.Sell.Parent.Parent, 0), "a figure that isn't whole is left out")
+end
+print("PASS stall keepers stand behind their counters, facing the customer")
 print("MINING_TESTS_PASSED")

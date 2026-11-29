@@ -625,6 +625,12 @@ local function test()
 				local body = wideCard.Body:FindFirstChild(if page == "Titles" then "Titles" else "Items")
 				return body and body.Visible and (listing == nil or body:FindFirstChild(listing, true) ~= nil)
 			end
+			if page == "Supplies" then
+				-- Field Supplies: a tab for each kind, with the first supplies under Survey.
+				local card = overlay:FindFirstChild("Field Supplies")
+				return card and card.Visible and not menu.Visible and card.Body.Survey.Supplies:FindFirstChild("Survey flare") ~= nil
+					and card.Body.Blasting.Supplies:FindFirstChild("Dynamite") ~= nil and card.Body.Blasting.Visible
+			end
 			if page == "Enchant" then
 				-- The Enchanting card: Essence, both slots (the second locked for a new miner) and the roll.
 				local card = overlay:FindFirstChild("Enchanting")
@@ -646,6 +652,7 @@ local function test()
 		local wide = if page == "Book" then overlay["Ore index"] elseif page == "Daily" or page == "Playtime" then overlay.Rewards
 			elseif page:match("^Shop") then overlay.Shop
 			elseif page == "Enchant" then overlay.Enchanting
+			elseif page == "Supplies" then overlay["Field Supplies"]
 			elseif page == "Inventory" or page == "Titles" then overlay.Inventory else nil
 		local close = if page == "Skills" then overlay["Skill map"]["Map header"].Close else (wide or menu).Marquee.Close
 		assert(close.Visible and close.Modal, page .. " must release the first-person pointer")
@@ -669,7 +676,7 @@ local function test()
 				and packText.TextFits, packText.ContentText)
 		end
 		if page == "Enchant" then
-			-- The altar it belongs to stands behind spawn with its crystals and its prompt.
+			-- The altar it belongs to stands between Jobs and Field Supplies with its crystals and its prompt.
 			local place = n:GetAttribute("EnchantPosition")
 			assert(typeof(place) == "Vector3", "the altar's place is not shared")
 			-- The island streams: the altar is only sure to be here for a miner standing near it.
@@ -1467,7 +1474,10 @@ local function test()
 	task.wait(0.4)
 	assert(p:GetAttribute("Capacity") == 1 and p:GetAttribute("Gold") == saleGold, "workshop must require a visit")
 	visit("Supplies", true)
-	waitFor(function() return menu.Listings:FindFirstChild("Survey flare") end, 3, "Field Supplies")
+	waitFor(function()
+		local card = overlay:FindFirstChild("Field Supplies")
+		return card and card.Visible and card.Body.Survey.Supplies:FindFirstChild("Survey flare")
+	end, 3, "Field Supplies")
 	assert(not menu.Listings:FindFirstChild("Coal") and not menu.Listings:FindFirstChild("Copper"))
 	n.Action:FireServer("Supply", "Coal")
 	task.wait(0.3)

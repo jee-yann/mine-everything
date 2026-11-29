@@ -1,6 +1,5 @@
 local Ores = require(script.Parent.Ores)
 local FieldRewards = require(script.Parent.FieldRewards)
-local Config = require(script.Parent.GameConfig)
 local Skills = { nodes = {}, byId = {} }
 local byEffect = {}
 
@@ -313,8 +312,6 @@ function Skills.cutTime(base, ore, strength, charges, owned, hasteCuts, stoneChi
 	end
 	if ctx then
 		local row = ctx.row or 0
-		-- The rebirth layers cut slower and slower (GameConfig.Layers `slow`).
-		duration *= Config.slowAt(row)
 		if row >= 300 then duration *= (100 - Skills.bonus(owned, "deep")) / 100 end
 		if row >= 550 then duration *= (100 - Skills.bonus(owned, "crater")) / 100 end
 		if ctx.crowd then duration *= (100 - Skills.bonus(owned, "crowdCut")) / 100 end

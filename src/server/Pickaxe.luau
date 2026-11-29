@@ -3,8 +3,10 @@ local Collectibles = require(game.ReplicatedStorage.Shared.Collectibles)
 local Looks = require(game.ReplicatedStorage.Shared.CosmeticLooks)
 local Pickaxe = {}
 -- The pick's socket takes the colour of the ore its Power level is named for.
+-- The deep picks (levels 15 to 19) take the colour of their rebirth layer's own ore.
 local socketOres = { "Coal", "Copper", "Iron", "Gold", "Diamond", "Emerald", "Platinum", "Obsidian", "Ruby",
-	"Aquamarine", "Emberglass", "Moonstone", "Adamantite", "Starfall" }
+	"Aquamarine", "Emberglass", "Moonstone", "Adamantite", "Starfall",
+	"Magmacore", "Prismheart", "Eclipsite", "Astralite", "Eternium" }
 -- RightGripAttachment points along the hand's tool axis. Match it at the wrapped
 -- part of the shaft, with the steel head reaching forward from the palm at rest.
 local tapeY = -0.54

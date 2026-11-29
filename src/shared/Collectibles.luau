@@ -107,6 +107,12 @@ C.boosts = {
 	luck2 = { name = "2× Luck", effect = "luckTimes", amount = 2 },
 	instamine = { name = "Instamine", effect = "instant", amount = 1 },
 	autosell = { name = "Auto Sell", effect = "autoSell", amount = 1 },
+	-- Brews from Field Supplies (Shared.Materials), ten minutes a cup.
+	emberTea = { name = "Ember tea", effect = "speed", amount = 0.1 },
+	scholar = { name = "Scholar's draught", effect = "xp", amount = 0.25 },
+	dowser = { name = "Dowser's draught", effect = "luckTimes", amount = 1.5 },
+	gilding = { name = "Gilding wash", effect = "gold", amount = 0.2 },
+	salve = { name = "Frost salve", effect = "lava", amount = 1 },
 }
 C.maxBoostMinutes = 240
 
