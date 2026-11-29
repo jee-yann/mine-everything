@@ -138,16 +138,27 @@ end
 
 function Panel:buildTitles()
 	local list = Card.scroller(self.pages.Titles, "Titles", 0, 0, 764, 358)
+	-- The pass titles lead the list in their own colours; the level ranks follow.
+	local order = {}
 	for i, title in E.ranks do
-		local entry = self:row(list, title.name, { rgb(255, 230, 128), rgb(243, 165, 26) }, "Achievements")
-		entry.row.Position = UDim2.fromOffset(0, (i - 1) * 80)
-		entry.detail.Text = "Unlocks at level " .. title.level
+		if title.pass then table.insert(order, i) end
+	end
+	for i, title in E.ranks do
+		if not title.pass then table.insert(order, i) end
+	end
+	for place, i in order do
+		local title = E.ranks[i]
+		local entry = self:row(list, if title.pass then "✦ " .. title.name .. " ✦" else title.name,
+			if title.pass then { rgb(150, 255, 240), rgb(52, 150, 214) } else { rgb(255, 230, 128), rgb(243, 165, 26) }, "Achievements")
+		entry.row.Position = UDim2.fromOffset(0, (place - 1) * 80)
+		entry.detail.Text = if title.pass then "Exclusive · comes with the All Passes Bundle" else "Unlocks at level " .. title.level
 		entry.use[1].Activated:Connect(function() self.net.Action:FireServer("Title", i) end)
 		table.insert(self.updates, function()
-			local owned = (self.player:GetAttribute("Level") or 1) >= title.level
+			local owned = E.titleOwned(i, self.player:GetAttribute("Level") or 1, E.passSet(self.player:GetAttribute("Passes")))
 			local equipped = (self.player:GetAttribute("EquippedTitle") or 1) == i
 			entry.count.Text = ""
-			set(entry.use[1], entry.use[2], entry.use[3], if equipped then "Equipped ✓" elseif owned then "Equip" else "Locked",
+			set(entry.use[1], entry.use[2], entry.use[3],
+				if equipped then "Equipped ✓" elseif owned then "Equip" elseif title.pass then "Bundle only" else "Locked",
 				if equipped then grey elseif owned then green else grey, owned and not equipped)
 		end)
 	end

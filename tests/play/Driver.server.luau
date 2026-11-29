@@ -28,7 +28,7 @@ local function finish(result)
 		test:EndTest(result)
 	end
 end
-task.delay(180, function()
+task.delay(230, function()
 	finish("FAIL: playtest timeout")
 end)
 local report = Instance.new("RemoteEvent")
@@ -36,7 +36,7 @@ local inputTest = mode == "Swing"
 report:SetAttribute("CheckSwing", inputTest)
 report.Name = "MiningTestReport"
 report.Parent = rep
-local done = {}
+local done, renewalReady = {}, {}
 report.OnServerEvent:Connect(function(player, stage, detail)
 	local n = rep.EndlessMiningNet
 	if (inputTest and stage == "respawnOpening") or (mode == "Multiplayer" and stage == "respawnAfterOpening") then
@@ -76,6 +76,22 @@ report.OnServerEvent:Connect(function(player, stage, detail)
 		end
 	elseif stage == "walk" then
 		player.Character.HumanoidRootPart.Anchored = false
+	elseif stage == "renewalDeep" then
+		-- The test's shafts are only a couple of blocks deep, so that counts as deep for this renewal.
+		config.ReturnDepth = 1
+	elseif stage == "renewalReady" then
+		-- The renewal is for the whole server, so it comes once every miner is waiting for it.
+		renewalReady[player] = true
+		local waiting = 0
+		for _ in renewalReady do waiting += 1 end
+		if waiting == (if inputTest then 1 else 2) then n:SetAttribute("TestRenewIn", 4) end
+	elseif stage == "makeOwner" then
+		player:SetAttribute("Owner", detail == true or nil)
+	elseif stage == "starfallFound" then
+		-- What the server sends everyone when this miner cuts a Starfall.
+		for _, other in game:GetService("Players"):GetPlayers() do
+			n.Feedback:FireClient(other, "starfall", player.DisplayName, 1, other == player)
+		end
 	elseif stage == "openPage" then
 		n.Feedback:FireClient(player, "page", detail)
 	elseif stage == "renewalNotice" then

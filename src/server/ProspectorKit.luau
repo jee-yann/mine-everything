@@ -1,6 +1,7 @@
 local Rebirth = require(game:GetService("ReplicatedStorage").Shared.Rebirth)
 local E = require(game.ReplicatedStorage.Shared.Expeditions)
 local Collectibles = require(game.ReplicatedStorage.Shared.Collectibles)
+local Upgrades = require(game.ReplicatedStorage.Shared.Upgrades)
 local function equip(player, char)
 	local human = char:WaitForChild("Humanoid", 8)
 	if not human then
@@ -66,7 +67,8 @@ local function equip(player, char)
 	title.Parent = nameplate
 	local function fit()
 		local level = player:GetAttribute("Capacity") or 1
-		local scale = 0.70 + 0.085 * level
+		-- Never bigger than a default Roblox torso, however large the pack's capacity.
+		local scale = Upgrades.packScale(level)
 		local z = torso.Size.Z / 2 + 0.36 * scale
 		bag.Size = Vector3.new(1.58, 1.62, 0.75) * scale
 		flap.Size = Vector3.new(1.62, 0.54, 0.80) * scale
@@ -79,13 +81,13 @@ local function equip(player, char)
 		local lift = if aura and aura.look == "halo" then 1.1 else 0
 		nameplate.StudsOffsetWorldSpace = Vector3.new(0, torso.Size.Y / 2 + 1.85 + lift, 0)
 		local tier, rank = E.rank(E.level(player:GetAttribute("MiningXP") or 0))
-		-- VIP owners get a gold tag; Celestial Miner owners wear its title in place of their rank.
+		-- The game's owner gets an OWNER tag, which takes the place of the gold VIP tag VIP owners get.
+		-- The second line is the title the miner has equipped (Celestial Miner in its own colours).
 		local passes = "," .. (player:GetAttribute("Passes") or "") .. ","
-		local vip = if passes:find(",VIP,", 1, true) then '<font color="#FFD25A">VIP</font> ' else ""
-		local rankName = (E.ranks[player:GetAttribute("EquippedTitle") or tier] or rank).name
-		if passes:find(",Everything,", 1, true) then
-			rankName = '<font color="#7FF2E6">✦ Celestial Miner ✦</font>'
-		end
+		local vip = if player:GetAttribute("Owner") then '<font color="#FF5F6D">OWNER</font> '
+			elseif passes:find(",VIP,", 1, true) then '<font color="#FFD25A">VIP</font> ' else ""
+		local worn = player:GetAttribute("EquippedTitle")
+		local rankName = if worn and E.ranks[worn] then E.titleText(worn) else rank.name
 		title.Text = vip .. player.DisplayName .. Rebirth.richBadge(player:GetAttribute("Rebirths") or 0) .. "\n" .. rankName
 		bag.Color = ({
 			fabric,
@@ -102,7 +104,7 @@ local function equip(player, char)
 	end
 	fit()
 	local signals = { torso:GetPropertyChangedSignal("Size"):Connect(fit) }
-	for _, key in { "Capacity", "MiningXP", "EquippedTitle", "Rebirths", "Passes", "Aura" } do
+	for _, key in { "Capacity", "MiningXP", "EquippedTitle", "Rebirths", "Passes", "Aura", "Owner" } do
 		table.insert(signals, player:GetAttributeChangedSignal(key):Connect(fit))
 	end
 	kit.Destroying:Once(function()

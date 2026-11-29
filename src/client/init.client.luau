@@ -336,7 +336,7 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		hud:announceStarfall(a)
 	elseif kind == "depart" then
 		release()
-		passage:depart(a, point)
+		passage:depart(a, point, spread)
 	elseif kind == "arrive" then
 		passage:arrive(a)
 	elseif kind == "sale" then
@@ -387,8 +387,27 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		fx:chime(1.65)
 		hud.unlocks:show("job", a, "+" .. W.number(point) .. " gold", nil, point)
 	elseif kind == "resetSoon" then
-		hud:milestone("MINE RENEWAL", "New ore in " .. a .. " seconds", W.aqua)
-		hud:notice("Mine renews in " .. a .. " seconds", "Deep miners go straight back to their spot", W.aqua)
+		-- a = seconds until the mine renews: a banner while there is time, then a count of the last five.
+		if a > 5 then
+			fx:chime(1.2)
+			hud:milestone("MINE RENEWAL", "New ore in " .. a .. " seconds", W.aqua)
+			hud:notice("Mine renews in " .. a .. " seconds", "Everyone comes up · deep miners go back to their spot after", W.aqua, 4)
+			if a >= 60 then
+				hud:chatLine("⛏ The mine renews in " .. a .. " seconds.", "Everyone is brought up while the new rock goes in.", W.aqua)
+			end
+		else
+			hud:notice("Mine renews in " .. a, "Everyone comes up to the surface", W.aqua, 1.3)
+		end
+	elseif kind == "mineRenewal" then
+		-- a = how many seconds the doorway stays boarded
+		release()
+		fx:chime(1.9)
+		hud:milestone("MINE RENEWAL", "Fresh ore! The mine opens in " .. a .. " seconds", W.aqua)
+		hud:notice("The mine is renewing", "Boarded up for " .. a .. " seconds while the new rock goes in", W.aqua, 5)
+		hud:chatLine("⛏ The mine has renewed!", "New ore everywhere. It opens again in " .. a .. " seconds.", W.aqua)
+	elseif kind == "mineOpen" then
+		fx:chime(1.65)
+		hud:notice("The mine is open", "All new rock and ore. Head back in!", W.aqua, 3)
 	elseif kind == "progressReset" then
 		hud.menu.preferences.resetPending = false
 		if a then
@@ -488,6 +507,7 @@ end)
 
 require(script.Podiums).start(player, hud)
 require(script.CourtBoards).start(player, hud)
+require(script.ChatTags).start()
 hud.friendMarkers = require(script.FriendMarkers)(player, hud)
 
 Players.PlayerAdded:Connect(Swing.observe)
