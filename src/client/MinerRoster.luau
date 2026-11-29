@@ -114,12 +114,18 @@ function Roster:toggle()
 end
 
 function Roster:layout(scale, top, compact, availableHeight, touch)
-	local roomForRows = math.floor((availableHeight / scale - 73) / rowHeight)
+	local room = (availableHeight / scale - 73) / rowHeight
+	local roomForRows = math.floor(room)
 	local maxRows = if touch then 3 else math.clamp(roomForRows, 1, if compact then 2 else 4)
 	local expanded = if self.override == nil then not touch else self.override
 	self.expanded = expanded
 	self.scale.Scale = scale
 	local rows = math.min(self.count, maxRows)
+	if self.count > maxRows then
+		-- With more miners than rows, half of the next row shows at the bottom, so the list plainly
+		-- scrolls: 4½ rows on a computer. Where there isn't room for the half, half a row less shows.
+		rows = math.max(1, if touch or room >= maxRows + 0.5 then maxRows + 0.5 else maxRows - 0.5)
+	end
 	local height = if expanded then 73 + rows * rowHeight else 44
 	self.panel.Size = UDim2.fromOffset(width, height)
 	self.list.Size = UDim2.fromOffset(width - 10, rows * rowHeight)
