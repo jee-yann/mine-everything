@@ -2,6 +2,7 @@
 
 import math
 import re
+import xml.etree.ElementTree as ET
 
 from cove import *  # noqa: F403
 
@@ -67,12 +68,31 @@ b.pad(plaza, "Bridge apron", 0, 46, 20, 6.2, 23.4, 24.5, P["stone"], 2.4)
 for s in (-1, 1):
     # The middle of the square is for walking. Lamps and banners stand at its edges.
     lamp(plaza, s * 11.6, 24.3, 47.4, lit=True)
-    # Nothing stands between spawn and the boards: it is where people take pictures.
-    lamp(plaza, s * 42.5, 24.3, 107.2, lit=True)
+    # Nothing stands between spawn and the boards: it is where people take pictures. West of spawn the
+    # Enchanting Altar stands in this corner and lights it.
+    if s > 0:
+        lamp(plaza, s * 42.5, 24.3, 107.2, lit=True)
+
+
+def spare(n):
+    """Draws `n` random numbers where a prop used to stand, so every prop after it keeps its place."""
+    scrap = ET.Element("Item")
+
+    def draw():
+        for _ in range(n):
+            rng.random()
+        b.part(scrap, "Spare", [0, 900, 0], [1, 1, 1], P["ink"], solid=False)
+    b.place("spare", draw, 0)
+
 
 # Four planters frame the compass. Benches face it.
 for s in (-1, 1):
     for px, z, sz in ((41, 70.5, 1), (47.6, 100.4, -1)):
+        if s < 0 and sz < 0:
+            # The Enchanting Altar stands here, beside Supplies, in place of this planter and its bench.
+            # Its tree and flowers drew 41 random numbers (1, then 20 for each bed of five).
+            spare(41)
+            continue
         f = Frame(s * px, 0, z, 0)
         b.pad(plaza, "Planter wall", 0, 0, 10, 8, 24.4, 26.0, P["slate2"], 2, f)
         b.pad(plaza, "Planter earth", 0, 0, 8.4, 6.4, 24.4, 26.2, P["umber"], 1.5, f)
@@ -80,7 +100,40 @@ for s in (-1, 1):
         leafy(plaza, s * px, z, 26.5, 0.8, ("leafgold", "citrine", "honey") if sz > 0 else ("lilac", "violet", "lilac"))
         flowers(plaza, s * px + 2.4, 26.5, z + 1.2, 5, 1.2)
         flowers(plaza, s * px - 2.4, 26.5, z - 1.2, 5, 1.2, ("violet", "lilac", "cream2"))
-    bench(plaza, s * 39.6, 24.5, 100.2, -90 * s)
+    if s > 0:
+        bench(plaza, s * 39.6, 24.5, 100.2, -90 * s)
+
+# ---------------------------------------------------------------- enchanting altar
+# Beside Supplies, in the plaza's south-west corner: a stepped dais, a ring of runes, a pedestal under
+# a floating crystal and four obelisks, each under a shard in the colour of a rebirth layer's ore.
+# The server adds the prompt and the name over it, and each client turns the crystals
+# (src/server/EnchantAltar.luau, src/client/AltarCrystals.luau).
+altar = group("Harbor Plaza", "Enchanting Altar")
+AX, AZ = -42.5, 102.5
+GLOW = dict(mat=NEON, solid=False, shadow=False, studs=False)
+b.pad(altar, "Dais step", AX, AZ, 12.0, 12.0, 24.2, 24.95, P["slate3"], 3.9)
+b.pad(altar, "Dais band", AX, AZ, 11.4, 11.4, 24.95, 25.05, P["citrine"], 3.7, studs=False, mat=SMOOTH)
+b.pad(altar, "Dais step", AX, AZ, 9.2, 9.2, 25.05, 25.6, P["slate"], 3.0)
+b.pad(altar, "Rune ring", AX, AZ, 7.2, 7.2, 25.6, 25.66, P["lilac"], 2.3, **GLOW)
+b.pad(altar, "Rune floor", AX, AZ, 6.2, 6.2, 25.6, 25.72, P["ink"], 2.0, studs=False, mat=SMOOTH)
+for i in range(8):
+    f = Frame(AX, 0, AZ, i * 45 + 22.5)
+    b.part(altar, "Rune", [0, 25.76, -2.3], [0.5, 0.08, 1.0], P["citrine2" if i % 2 == 0 else "lilac"], f, **GLOW)
+b.part(altar, "Pedestal foot", [AX, 26.0, AZ], [3.4, 0.6, 3.4], P["slate3"])
+b.part(altar, "Pedestal", [AX, 27.3, AZ], [2.4, 2.0, 2.4], P["ink"])
+b.part(altar, "Pedestal top", [AX, 28.55, AZ], [3.2, 0.5, 3.2], P["citrine"])
+b.part(altar, "Pedestal bowl", [AX, 28.86, AZ], [2.2, 0.12, 2.2], P["lilac"], **GLOW)
+STOOD = matmul(rx(45), rz(35.26))
+heart = b.part(altar, "Altar crystal", [AX, 31.4, AZ], [2.1, 2.1, 2.1], "D6A0FF", rot=STOOD, **GLOW)
+b.part(altar, "Altar crystal core", [AX, 31.4, AZ], [1.2, 1.2, 1.2], "FFF0FF", rot=STOOD, **GLOW)
+b.light(heart, "BE96FF", 22, 1.3)
+b.part(altar, "Altar beam", [AX, 44.0, AZ], [0.5, 22.0, 0.5], P["lilac"], alpha=0.78, **GLOW)
+for i, ink in enumerate(("FF6028", "FF80E8", "8CCEFF", "FFF0B0")):
+    f = Frame(AX, 0, AZ, i * 90 + 45)
+    b.part(altar, "Obelisk foot", [0, 25.2, -4.9], [1.5, 0.5, 1.5], P["slate"], f)
+    b.part(altar, "Obelisk", [0, 27.15, -4.9], [1.0, 3.4, 1.0], P["slate3"], f)
+    b.part(altar, "Obelisk cap", [0, 28.98, -4.9], [1.3, 0.25, 1.3], P["citrine"], f, studs=False, mat=SMOOTH)
+    b.part(altar, "Obelisk shard", [0, 30.1, -4.9], [0.75, 0.75, 0.75], ink, f, STOOD, **GLOW)
 
 # ---------------------------------------------------------------- market
 @thing

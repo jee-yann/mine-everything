@@ -1,25 +1,30 @@
 -- Studio only: chat commands that skip the grind, so the late game can be tried by hand. The server
 -- starts this only when RunService:IsStudio() is true, so a published game never has them.
 --
---   /test all            the top pick and pack, Rebirth 10, 2,000 Essence and the altar's ores
---   /test pick           the top pick, speed and pack
+--   /test all            the top pick and pack, Rebirth 10, 25,000 Essence (100 rolls) and the altar's ores
+--   /test pick           the best pick your rebirths allow, with top speed and pack
+--   /test gold 5000000   adds gold (a billion if no number), to try buying the deep picks
 --   /test rebirths 5     sets the rebirth count
---   /test essence 500    adds Essence (500 if no number)
+--   /test essence 500    adds Essence (2,500, ten rolls, if no number)
 --   /test ores           five of each mystery ore and two of each rebirth layer ore, in the pack
+--   /test supplies       every field supply, as many as can be carried (explosives, brews, the lot)
 --   /test depth 700      goes to that many blocks down (650+ are the rebirth layers)
 --   /test power nova4    puts a power in slot 1 (/test power2 for slot 2); /test powers lists them
 --   /test starfall 3     counts Starfalls found this run, for the Rebirth card
 local Players = game:GetService("Players")
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Config, Ores, Upgrades = require(Shared.GameConfig), require(Shared.Ores), require(Shared.Upgrades)
-local Enchants = require(Shared.Enchants)
+local Enchants, Materials = require(Shared.Enchants), require(Shared.Materials)
 local Enchanting = require(script.Parent.Enchanting)
 local Pickaxe = require(script.Parent.Pickaxe)
 local Test = {}
 
+-- The best gear the miner's rebirths allow: the deep picks above the Starcaller need rebirths.
 local function topGear(p)
 	for _, key in { "Power", "Speed", "Capacity" } do
-		p.levels[key] = #Upgrades.items[key].values
+		local level = #Upgrades.items[key].values
+		while Upgrades.rebirthsFor(key, level) > (p.rebirths or 0) do level -= 1 end
+		p.levels[key] = level
 	end
 end
 local function altarOres(p)
@@ -42,7 +47,7 @@ function Test.run(ctx, player, p, words)
 		p.rebirths = math.floor(number)
 		return "Rebirth " .. p.rebirths
 	elseif what == "essence" then
-		p.essence += math.max(0, math.floor(number or 500))
+		p.essence += math.max(0, math.floor(number or 2500))
 		return p.essence .. " Essence"
 	elseif what == "ores" then
 		topGear(p)
@@ -51,11 +56,23 @@ function Test.run(ctx, player, p, words)
 	elseif what == "starfall" then
 		p.runStarfalls = math.max(0, math.floor(number or 1))
 		return p.runStarfalls .. " Starfalls this run"
+	elseif what == "supplies" then
+		for key, item in Materials.supplies do
+			if item.max then
+				p.supplies[key] = item.max
+			elseif item.charges then
+				p.charges[key] = item.charges
+			end
+		end
+		return "Every field supply packed. Use them from Inventory → Items"
+	elseif what == "gold" then
+		p.gold += math.max(0, math.floor(number or 1e9))
+		return p.gold .. " G"
 	elseif what == "all" then
+		p.rebirths = math.max(p.rebirths or 0, 10)
 		topGear(p)
 		altarOres(p)
-		p.rebirths = math.max(p.rebirths or 0, 10)
-		p.essence += 2000
+		p.essence += 25000
 		return "Top gear, Rebirth " .. p.rebirths .. ", " .. p.essence .. " Essence and the altar's ores"
 	elseif what == "power" or what == "power2" then
 		local power = value and Enchants.byId[string.lower(value)]
@@ -82,7 +99,7 @@ function Test.run(ctx, player, p, words)
 		local layer = Config.layer(row * Config.Cell + Config.Cell / 2)
 		return string.format("%d blocks down: %s%s", row, layer.name, if layer.rebirths then " (needs Rebirth " .. layer.rebirths .. ")" else "")
 	end
-	return "/test all · pick · rebirths N · essence N · ores · depth N · power ID · power2 ID · powers · starfall N"
+	return "/test all · pick · supplies · gold N · rebirths N · essence N · ores · depth N · power ID · power2 ID · powers · starfall N"
 end
 
 -- `ctx`: sessions (player -> session), sync(player, profile), world, net, mineFit and moveCharacter.

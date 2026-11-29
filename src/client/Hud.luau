@@ -1279,7 +1279,7 @@ function Hud:workshop(key, level)
 			elseif key == "Capacity" then "Bigger Backpack"
 			else "Faster Swings"
 		local detail = "Lv " .. from .. " → Lv " .. to .. "  ·  "
-			.. (if key == "Power" then "Mines " .. Upgrades.unlockTexts(to)[math.min(2, #Upgrades.unlockTexts(to))] else Upgrades.describe(key, to))
+			.. (if key == "Power" then Upgrades.benefitTexts(to)[math.min(2, #Upgrades.benefitTexts(to))] else Upgrades.describe(key, to))
 		return headline, detail
 	end)
 end

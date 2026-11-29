@@ -32,6 +32,7 @@ end
 local Config, Ores, Upgrades = require(shared.GameConfig), require(shared.Ores), require(shared.Upgrades)
 local Skills = require(shared.Skills)
 local Enchants = require(shared.Enchants)
+local SupplyFx = require(script.SupplyFx)
 local Rebirth = require(game:GetService("ReplicatedStorage").Shared.Rebirth)
 local owned = Skills.read(player)
 player.AttributeChanged:Connect(function(key)
@@ -367,7 +368,7 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 				elseif a == "Shop" then "Upgrades under the cyan sign"
 				elseif a == "Supplies" then "Visit Field Supplies beside the market"
 				elseif a == "Jobs" then "Deliver materials at the Jobs board"
-				elseif a == "Enchant" then "The Enchanting Altar stands behind spawn"
+				elseif a == "Enchant" then "The Enchanting Altar stands beside Field Supplies"
 				else "Outfitters at the pink stall",
 			W.gold
 		)
@@ -470,6 +471,17 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 				hud:notice(power.name .. "!", spread .. (if spread == 1 then " block" else " blocks") .. " broken", power.color, 1.2)
 			end
 		end
+	elseif kind == "blast" then
+		-- A charge went off: a = where, point = its reach in studs, spread = blocks of rock it broke.
+		if player:GetAttribute("MenuMotion") ~= false then fx:pulse(a, point + Config.Cell, Color3.fromRGB(255, 170, 80)) end
+		fx:chime(0.55)
+	elseif kind == "ping" then
+		-- A seismic ping found something: a = where, point = the ore (nil for an unfound mystery ore).
+		fx:chime(1.7)
+		SupplyFx.ping(a, point)
+	elseif kind == "firework" then
+		-- a = where it was lit, point = its seed, spread = who lit it
+		SupplyFx.firework(a, point)
 	elseif kind == "enchantRoll" then
 		-- a = the power rolled, point = its slot, spread = it went straight into an empty slot
 		if hud.menu.enchant then hud.menu.enchant:rolled(a, point, spread) end

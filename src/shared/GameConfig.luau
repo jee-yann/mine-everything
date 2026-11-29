@@ -247,17 +247,16 @@ Config.Layers = {
 		material = Enum.Material.Basalt,
 		color = Color3.fromRGB(66, 54, 98),
 	},
-	-- The rebirth layers. Each opens only to miners with `rebirths` rebirths and cuts `slow` times
-	-- slower than the crater (all of them are Starbound Rock, the top grade, so the top pick is still
-	-- enough). The slowdown climbs layer by layer, so the Endless Core is very slow even with
-	-- +200% rebirth speed. Each layer has one signature ore, rarer the deeper it lies. Starfall
-	-- keeps its own roll here, at the crater's odds.
+	-- The rebirth layers. Each opens only to miners with `rebirths` rebirths, and each is a stone grade
+	-- of its own (StoneGrades 15 to 19), so it needs its own pick: the five above the Starcaller
+	-- (Shared.Upgrades), which ask for the same rebirths. The grades climb steeply (Ores.cutTime), so
+	-- the Endless Core is slow even with +200% rebirth speed. Each layer has one signature ore, rarer
+	-- the deeper it lies. Starfall keeps its own roll here, at the crater's odds.
 	{
 		depthBlocks = 650,
 		name = "Shattered Mantle",
 		theme = "Cracked red mantle rock, still warm from below",
 		rebirths = 2,
-		slow = 1.6,
 		oreChances = {
 			Obsidian = 2,
 			Mithril = 2,
@@ -277,7 +276,6 @@ Config.Layers = {
 		name = "Crystal Abyss",
 		theme = "A pink-lit abyss of giant crystal pillars",
 		rebirths = 5,
-		slow = 2.4,
 		oreChances = {
 			Moonstone = 2,
 			Meteorite = 4,
@@ -296,7 +294,6 @@ Config.Layers = {
 		name = "Eclipse Rift",
 		theme = "A black rift where the light comes in rings",
 		rebirths = 7,
-		slow = 3.5,
 		oreChances = {
 			Meteorite = 3,
 			Adamantite = 3.5,
@@ -314,7 +311,6 @@ Config.Layers = {
 		name = "Astral Wastes",
 		theme = "Silent blue wastes scattered with fallen sky",
 		rebirths = 9,
-		slow = 5,
 		oreChances = {
 			Adamantite = 3,
 			Duskiron = 4.5,
@@ -331,7 +327,6 @@ Config.Layers = {
 		name = "Endless Core",
 		theme = "The bottom of everything, white-hot and still",
 		rebirths = 10,
-		slow = 7.5,
 		oreChances = {
 			Adamantite = 2,
 			Duskiron = 5,
@@ -352,10 +347,6 @@ end
 -- Rebirths a miner needs to mine on block row `row` (0 above the rebirth layers).
 function Config.rebirthsAt(row)
 	return Config.layer(row * Config.Cell + Config.Cell / 2).rebirths or 0
-end
--- How many times slower the rock cuts on block row `row` (1 above the rebirth layers).
-function Config.slowAt(row)
-	return Config.layer(row * Config.Cell + Config.Cell / 2).slow or 1
 end
 function Config.depthInBlocks(depthStuds)
 	return math.floor(depthStuds / Config.Cell)
@@ -399,6 +390,12 @@ Config.StoneGrades = {
 	{ depth = 470, name = "Abyssal Basalt", material = Enum.Material.Basalt, color = Color3.fromRGB(46, 59, 74) },
 	{ depth = 550, name = "Voidglass", material = Enum.Material.Glass, color = Color3.fromRGB(43, 36, 64) },
 	{ depth = 620, name = "Starbound Rock", material = Enum.Material.Slate, color = Color3.fromRGB(53, 43, 82) },
+	-- The rebirth layers, a grade each: they begin exactly where their layers do.
+	{ depth = 650, name = "Mantlestone", material = Enum.Material.Basalt, color = Color3.fromRGB(96, 46, 40) },
+	{ depth = 750, name = "Prism Bedrock", material = Enum.Material.Glacier, color = Color3.fromRGB(98, 76, 128) },
+	{ depth = 850, name = "Umbral Rock", material = Enum.Material.Slate, color = Color3.fromRGB(40, 34, 54) },
+	{ depth = 950, name = "Astral Bedrock", material = Enum.Material.Basalt, color = Color3.fromRGB(34, 44, 82) },
+	{ depth = 1050, name = "Corestone", material = Enum.Material.Basalt, color = Color3.fromRGB(92, 38, 34) },
 }
 function Config.strength(localY)
 	local depth = Config.depthInBlocks(Config.FloorY - localY)

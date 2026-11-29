@@ -2,6 +2,7 @@
 -- of finding each ore by depth.
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Ores, Config, Purity = require(Shared.Ores), require(Shared.GameConfig), require(Shared.OrePurity)
+local Upgrades = require(Shared.Upgrades)
 local W, Icons, Card = require(script.Parent.Widgets), require(script.Parent.Icons), require(script.Parent.WideCard)
 local Drawn = require(script.Parent.DrawnFaces)
 local Bonuses = require(Shared.Bonuses)
@@ -151,6 +152,8 @@ function Panel:buildOdds()
 		local rows = math.ceil(#entries / 5)
 		-- Starfall's listed chance is for the crater's first row; it rises from there.
 		local deeper = layer.rebirths
+		-- A rebirth layer is a stone grade of its own: the Power and the pick it needs.
+		local grade = Config.strength(Config.FloorY - layer.depthBlocks * Config.Cell - 0.01)
 		local height = 70 + rows * 46 + (if deeper then 30 else 0)
 		local panel = W.frame(list, layer.name, 3, y, 744, height, W.white, 15)
 		local base = layer.color or rgb(120, 120, 160)
@@ -181,8 +184,8 @@ function Panel:buildOdds()
 		end
 		if deeper then
 			local note = W.text(panel, string.format(
-				"★ Rebirth layer: needs Rebirth %d to mine · rock cuts %gx slower",
-				layer.rebirths, layer.slow or 1), 17, 64 + rows * 46, 710, 26, 18, rgb(232, 214, 255), true)
+				"★ Needs Rebirth %d and the %s (Power %d) · %s",
+				layer.rebirths, Upgrades.pickNames[grade], grade, Config.StoneGrades[grade].name), 17, 64 + rows * 46, 710, 26, 18, rgb(232, 214, 255), true)
 			note.Name, note.TextScaled = "Deeper", true
 			local size = Instance.new("UITextSizeConstraint")
 			size.MinTextSize, size.MaxTextSize, size.Parent = 10, 18, note

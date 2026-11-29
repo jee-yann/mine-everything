@@ -62,22 +62,21 @@ do
 		assert(Ores.byName[name] and not Ores.byName[name].host and each >= 1 and table.find(Enchants.essenceOrder, name), name)
 	end
 	assert(#Enchants.essenceOrder == 12)
-	for name, terms in Enchants.offerings do
-		assert(Ores.byName[name].deep and Enchants.essence[name] and Enchants.rank[terms.min], name)
+	-- Enchanting is the end game: an Eternium is worth 100 rolls, and the rest is counted from it.
+	assert(Enchants.offerings == nil, "no ore pays for a roll by itself")
+	assert(Enchants.essence.Eternium == 100 * Enchants.rollCost and Enchants.essence.Astralite == 10 * Enchants.rollCost)
+	for name, each in Enchants.essence do
+		assert(name == "Eternium" or name == "Astralite" or each <= 2 * Enchants.rollCost, name .. " is worth too many rolls")
+		assert(Ores.byName[name].deep or each * 8 < Enchants.rollCost, name .. ": a mystery ore is a small part of a roll")
 	end
-	-- Odds: the usual ones, an offering's floor, Astralite's own split, and the guarantee.
+	-- Odds: the usual ones, and the guarantee.
 	local usual = Enchants.odds()
 	assert(usual.Common == 45 and near(usual.Divine, 0.3))
-	local epic = Enchants.odds(Enchants.offerings.Magmacore)
-	assert(not epic.Common and not epic.Rare and near(epic.Epic, 16 / 25 * 100) and near(epic.Divine, 0.3 / 25 * 100))
-	local astral = Enchants.odds(Enchants.offerings.Astralite)
-	assert(astral.Mythic == 75 and astral.Divine == 25 and not astral.Legendary)
-	assert(Enchants.odds(Enchants.offerings.Eternium).Divine == 100)
-	local due = Enchants.odds(nil, true)
+	local due = Enchants.odds(true)
 	assert(not due.Epic and near(due.Legendary + due.Mythic + due.Divine, 100))
 	assert(Enchants.roll(always).rarity == "Common" and Enchants.roll(never).rarity == "Divine")
-	assert(Enchants.roll(never, nil, false, "nova").family == "quake", "the other slot's family is left out")
-	assert(Enchants.roll(always, Enchants.offerings.Prismheart).rarity == "Legendary")
+	assert(Enchants.roll(never, false, "nova").family == "quake", "the other slot's family is left out")
+	assert(Enchants.roll(always, true).rarity == "Legendary")
 	-- Sampled, the rarities land near their odds.
 	local rng, counts = Random.new(7), {}
 	for _ = 1, 20000 do
@@ -89,7 +88,7 @@ do
 	assert(Enchants.slotOpen(1, 0) and not Enchants.slotOpen(2, 1) and Enchants.slotOpen(2, 2) and not Enchants.slotOpen(3, 99))
 	assert(Enchants.cutFactor() == 1 and near(Enchants.cutFactor("swift5"), 0.8) and near(Enchants.cutFactor("swift1", "quake1"), 1 / 1.05))
 end
-print("PASS enchant rules: odds, offerings, guarantee, balance bands")
+print("PASS enchant rules: odds, an Eternium is 100 rolls, guarantee, balance bands")
 
 -- The save: Essence from ore, rolls, keeping and letting go, the second slot and old saves.
 do
@@ -97,42 +96,43 @@ do
 	assert(p.essence == 0 and Profile.valid(p))
 	p.bag = { Amethyst = 4, Voidshard = 1, Magmacore = 2, Coal = 5 }
 	local gained, offered = Profile.infuse(p, "All")
-	assert(gained == 4 * 3 + 30 and offered == 5 and p.essence == 42, "All leaves the ores that can pay for a roll")
-	assert(p.bag.Magmacore == 2 and p.bag.Coal == 5 and not p.bag.Amethyst)
-	assert(Profile.infuse(p, "Coal") == 0 and Profile.infuse(p, "Magmacore") == 120 and p.essence == 162 and not p.bag.Magmacore)
+	assert(gained == 4 * 3 + 30 + 2 * 60 and offered == 7 and p.essence == 162, "All takes every ore that gives Essence")
+	assert(p.bag.Coal == 5 and not p.bag.Amethyst and not p.bag.Magmacore)
+	assert(Profile.infuse(p, "Coal") == 0 and Profile.infuse(p, "All") == 0 and p.essence == 162)
+	p.bag.Eternium = 1
+	assert(Profile.infuse(p, "Eternium") == 100 * Enchants.rollCost and not p.bag.Eternium)
+	local cost = Enchants.rollCost
+	p.essence = 5 * cost
 	-- A roll into an empty slot is equipped at once.
-	local power, equipped = Profile.enchantRoll(p, 1, nil, always)
-	assert(power and equipped and p.enchants.s1 == power.id and p.essence == 162 - Enchants.rollCost and p.enchants.rolls == 1)
+	local power, equipped = Profile.enchantRoll(p, 1, always)
+	assert(power and equipped and p.enchants.s1 == power.id and p.essence == 4 * cost and p.enchants.rolls == 1)
 	-- The next one waits to be kept or let go, and nothing else can be rolled meanwhile.
-	local second, now = Profile.enchantRoll(p, 1, nil, never)
+	local second, now = Profile.enchantRoll(p, 1, never)
 	assert(second.rarity == "Divine" and now == false and p.enchants.pending == second.id and p.enchants.s1 == power.id)
-	assert(not Profile.enchantRoll(p, 1, nil, always) and p.essence == 162 - 2 * Enchants.rollCost, "one roll at a time")
+	assert(not Profile.enchantRoll(p, 1, always) and p.essence == 3 * cost, "one roll at a time")
 	assert(Profile.valid(p), "a save with a waiting roll loads")
 	assert(Profile.enchantResolve(p, false) == second and p.enchants.s1 == power.id and not p.enchants.pending)
 	assert(Profile.enchantResolve(p, true) == nil)
-	Profile.enchantRoll(p, 1, nil, never)
+	Profile.enchantRoll(p, 1, never)
 	assert(Profile.enchantResolve(p, true) == second and p.enchants.s1 == second.id)
 	-- The second slot opens at Rebirth 2 and never takes the first slot's family.
-	local refused, why = Profile.enchantRoll(p, 2, nil, always)
-	assert(not refused and string.find(why, "Rebirth 2"))
-	assert(not Profile.enchantRoll(p, 3, nil, always) and not Profile.enchantRoll(p, "1", nil, always))
+	local refused, why = Profile.enchantRoll(p, 2, always)
+	assert(not refused and string.find(why, "Rebirth 2") and p.essence == 2 * cost)
+	assert(not Profile.enchantRoll(p, 3, always) and not Profile.enchantRoll(p, "1", always))
 	p.rebirths = 2
-	local other = Profile.enchantRoll(p, 2, nil, never)
+	local other = Profile.enchantRoll(p, 2, never)
 	assert(other.rarity == "Divine" and other.family ~= second.family and p.enchants.s2 == other.id)
-	-- Out of Essence; a whole ore pays instead, from its floor up.
-	p.essence = Enchants.rollCost - 1
-	local none, short = Profile.enchantRoll(p, 1, nil, always)
-	assert(not none and string.find(short, "1 more Essence") and p.essence == Enchants.rollCost - 1)
-	assert(not Profile.enchantRoll(p, 1, "Prismheart", always) and not Profile.enchantRoll(p, 1, "Coal", always))
+	-- Out of Essence, and no ore pays for a roll by itself.
+	p.essence = cost - 1
 	p.bag.Prismheart = 1
-	local gift = Profile.enchantRoll(p, 1, "Prismheart", always)
-	assert(gift.rarity == "Legendary" and not p.bag.Prismheart and p.essence == Enchants.rollCost - 1)
-	Profile.enchantResolve(p, false)
+	local none, short = Profile.enchantRoll(p, 1, always)
+	assert(not none and string.find(short, "1 more Essence") and p.essence == cost - 1 and p.bag.Prismheart == 1)
+	p.bag.Prismheart = nil
 	-- The guarantee: after pityAt - 1 rolls below Legendary, the next is Legendary or better.
-	p.essence, p.enchants.pity = Enchants.rollCost * 2, Enchants.pityAt - 2
-	assert(Profile.enchantRoll(p, 1, nil, always).rarity == "Common" and p.enchants.pity == Enchants.pityAt - 1)
+	p.essence, p.enchants.pity = cost * 2, Enchants.pityAt - 2
+	assert(Profile.enchantRoll(p, 1, always).rarity == "Common" and p.enchants.pity == Enchants.pityAt - 1)
 	Profile.enchantResolve(p, false)
-	assert(Profile.enchantRoll(p, 1, nil, always).rarity == "Legendary" and p.enchants.pity == 0)
+	assert(Profile.enchantRoll(p, 1, always).rarity == "Legendary" and p.enchants.pity == 0)
 	Profile.enchantResolve(p, false)
 	-- A rebirth keeps Essence and powers.
 	p.essence, p.runStarfalls = 77, 99
@@ -347,48 +347,53 @@ do
 end
 print("PASS powers in the mine: shapes, Starfall, sealed layers, full pack, Nova, Lodestone, Bounty, Attune")
 
--- The altar: every piece anchored and inside its dais, crystals to turn, and a prompt that reaches
--- a miner standing beside it but not one on the spawn pad.
+-- The altar: the island's own, beside Supplies. Every piece is anchored and inside its dais, the
+-- crystals are tagged to turn, and the prompt reaches a miner beside it but not one at the Supplies
+-- counter or on the spawn pad.
 do
-	local plaza = Instance.new("Model")
-	local landing = Instance.new("Part")
-	landing.Size, landing.Position = Vector3.new(19.2, 0.22, 19.2), Vector3.new(0, 24.96, 93)
-	local tag = Instance.new("Part")
-	local sign = Instance.new("BillboardGui")
-	sign.Parent = tag
-	local title = Instance.new("TextLabel")
-	title.Name, title.Parent = "Title", sign
-	local model, prompt = Altar.build(plaza, landing, tag)
-	assert(model.Parent == plaza and prompt:IsA("ProximityPrompt") and prompt.Parent == model.PrimaryPart)
-	local centre = landing.Position + Vector3.new(0, 0, Altar.south)
-	local crystals, parts = 0, 0
+	local island = workspace:FindFirstChild("CitrineCove")
+	assert(island, "the built place holds the island")
+	local plaza = island["Harbor Plaza"]:Clone()
+	local model = plaza["Enchanting Altar"]
+	local prompt = Altar.bind(model, plaza.Jobs["Name tag"])
+	assert(prompt:IsA("ProximityPrompt") and prompt.Parent == model.PrimaryPart and prompt.Parent.Name == "Pedestal")
+	local centre = model.PrimaryPart.Position
+	local crystals, parts, low = 0, 0, math.huge
 	for _, part in model:GetDescendants() do
 		if part:IsA("BasePart") then
 			parts += 1
 			assert(part.Anchored, part.Name .. " is loose")
 			local flat = (part.Position - centre) * Vector3.new(1, 0, 1)
-			assert(flat.Magnitude <= Altar.radius + 0.01, part.Name .. " leaves the dais")
+			assert(flat.Magnitude <= 6.01, part.Name .. " leaves the dais")
 			if part:HasTag("EnchantCrystal") then
 				crystals += 1
 				assert(typeof(part:GetAttribute("Rest")) == "CFrame" and not part.CanCollide)
 			end
+			if part.Name == "Dais step" then low = math.min(low, part.Position.Y + part.Size.Y / 2) end
 		end
 	end
-	assert(parts >= 30 and crystals == 6, parts .. " parts, " .. crystals .. " crystals")
-	assert(model:FindFirstChild("Title", true).Text == "Enchanting")
-	-- The lowest step is low enough to walk onto from the paving.
-	local low = math.huge
-	for _, part in model:GetChildren() do
-		if part.Name == "Dais step" then low = math.min(low, part.Position.Y + 0.375) end
+	assert(parts >= 60 and crystals == 6, parts .. " parts, " .. crystals .. " crystals")
+	assert(model:FindFirstChild("Title", true).Text == "Enchanting" and model["Altar crystal"]:FindFirstChildOfClass("ParticleEmitter"))
+	-- It stands just south of the Supplies stall, where the planter and its bench were.
+	local supplies = plaza.Supplies.Counter.Position
+	local toAltar = (centre - supplies) * Vector3.new(1, 0, 1)
+	assert(toAltar.Magnitude < 22 and toAltar.Z > 10, "beside Supplies, to its south")
+	assert(toAltar.Magnitude > prompt.MaxActivationDistance + 1, "the Supplies counter is out of the altar's reach")
+	local landing = island["Sand path and bridge"].Landing
+	assert(((landing.Position - centre) * Vector3.new(1, 0, 1)).Magnitude > 30, "and so is spawn")
+	-- The lowest step is low enough to walk onto from the paving round it.
+	local paving = landing.Position.Y - 0.11 - 0.6
+	assert(low - paving < 1 and low - paving > 0.2, "the dais is a step, not a wall: " .. low - paving)
+	for _, name in { "Planter wall", "Bench seat" } do
+		for _, part in plaza["Arrival court"]:GetChildren() do
+			if part.Name == name then
+				assert(((part.Position - centre) * Vector3.new(1, 0, 1)).Magnitude > 12, name .. " still stands in the altar's corner")
+			end
+		end
 	end
-	assert(low - 24.64 < 1 and low - 24.48 < 1, "the dais is a step, not a wall")
-	local spawnEdge = landing.Position + Vector3.new(0, 3, landing.Size.Z / 2)
-	assert((spawnEdge - prompt.Parent.Position).Magnitude > prompt.MaxActivationDistance + 1, "spawn is out of the altar's reach")
-	local beside = centre + Vector3.new(Altar.radius + 1.5, 3, 0)
-	assert((beside - prompt.Parent.Position).Magnitude < prompt.MaxActivationDistance, "a miner beside the dais is served")
 	plaza:Destroy()
 end
-print("PASS the altar stands on its dais, clear of spawn, with a prompt all round")
+print("PASS the altar stands beside Supplies, clear of its counter and of spawn, with a prompt all round")
 
 -- The card: builds, and shows the right thing for an empty pick, a waiting roll and a locked slot.
 do
@@ -423,6 +428,10 @@ do
 	panel:refresh()
 	assert(panel.slots[2].name.Text == "Empty" and panel.offerAll.Visible)
 	assert(panel.chips[2].ore.name == "Amethyst" and panel.chips[2].held.Text == "×3" and panel.chips[2].gain.Text == "+9")
+	assert(#panel.chips == 12 and panel.wholes == nil and panel.keepOres.Text == "On", "every Essence ore has a chip, and no ore rolls by itself")
+	attributes.KeepAltarOres = false
+	panel:refresh()
+	assert(panel.keepOres.Text == "Off")
 	-- A roll that comes back while the card is shut is shown when it opens.
 	panel.card.modal.Visible = false
 	panel:rolled("quake2", 2, true)
@@ -468,12 +477,12 @@ do
 	local moved
 	local ctx = { world = world, mineFit = function() end, moveCharacter = function(_, at) moved = at end }
 	Test.run(ctx, player, p, { "all" })
-	assert(p.rebirths == 10 and p.essence == 2000 and p.levels.Power == #Upgrades.items.Power.values and p.bag.Eternium == 2 and p.bag.Amethyst == 5)
+	assert(p.rebirths == 10 and p.essence == 100 * Enchants.rollCost and p.levels.Power == #Upgrades.items.Power.values and p.bag.Eternium == 2 and p.bag.Amethyst == 5)
 	assert(Profile.valid(p), "the test miner's save still loads")
 	Test.run(ctx, player, p, { "rebirths", "3" })
 	Test.run(ctx, player, p, { "essence", "40" })
 	Test.run(ctx, player, p, { "starfall", "4" })
-	assert(p.rebirths == 3 and p.essence == 2040 and p.runStarfalls == 4)
+	assert(p.rebirths == 3 and p.essence == 100 * Enchants.rollCost + 40 and p.runStarfalls == 4)
 	Test.run(ctx, player, p, { "power", "Nova4" })
 	Test.run(ctx, player, p, { "power2", "nova1" })
 	Test.run(ctx, player, p, { "power2", "swift5" })
@@ -484,6 +493,20 @@ do
 	assert(string.find(reply, "Shattered Mantle") and string.find(reply, "Rebirth 2"), reply)
 	assert(moved and not grid:oreAt(Vector3.new(0, -701, -6)), "a pocket 700 blocks down")
 	assert(string.find(Test.run(ctx, player, p, {}), "/test all") and string.find(Test.run(ctx, player, p, { "powers" }), "quake4"))
+	-- The pick it gives is the best the miner's rebirths allow, and gold is for trying the workshop.
+	local fresh = Profile.new()
+	Test.run(ctx, player, fresh, { "pick" })
+	assert(fresh.levels.Power == Upgrades.starcaller and fresh.levels.Speed == #Upgrades.items.Speed.values, "no deep pick without rebirths")
+	Test.run(ctx, player, fresh, { "rebirths", "5" })
+	Test.run(ctx, player, fresh, { "pick" })
+	assert(fresh.levels.Power == Upgrades.starcaller + 2, "Rebirth 5 allows the second deep pick")
+	Test.run(ctx, player, fresh, { "gold", "5000000" })
+	Test.run(ctx, player, fresh, { "gold" })
+	assert(fresh.gold == 5000000 + 1e9 and Profile.valid(fresh))
+	Test.run(ctx, player, fresh, { "supplies" })
+	local Materials = require(Shared.Materials)
+	assert(fresh.supplies.CoreBreaker == Materials.supplies.CoreBreaker.max and fresh.charges.Lens == 20 and Profile.valid(fresh),
+		"every field supply, as many as can be carried")
 	player.Character:Destroy()
 end
 print("PASS Studio /test commands")
