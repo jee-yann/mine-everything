@@ -1401,7 +1401,7 @@ local function test()
 		local held = p:GetAttribute("Held" .. ore.name)
 		if held > 0 then
 			assert(
-				gui.SafeArea.HUD.Haul[ore.name].Visible and gui.SafeArea.HUD.Haul[ore.name].Quantity.Text == "×" .. held,
+				gui.SafeArea.HUD.Haul.Rows[ore.name].Visible and gui.SafeArea.HUD.Haul.Rows[ore.name].Quantity.Text == "×" .. held,
 				"live haul row"
 			)
 		end
@@ -1844,8 +1844,8 @@ local function test()
 		assert(stood and human.Health > 0, "a flung miner stands again: " .. table.concat(seen, " > "))
 	end
 	-- A renewal: warnings, then every miner in the mine comes up through the black screen to the boarded
-	-- doorway. When the boards come off, a miner who was deep is back at their spot and one who was not
-	-- stays outside. (The renewal is the server's, so it waits until both miners are here.)
+	-- doorway. When the boards come off, every miner, deep or not, is still
+	-- outside: everyone starts again from the top. (The renewal is the server's, so it waits until both miners are here.)
 	do
 		local Config = require(rep.Shared.GameConfig)
 		local net = rep.EndlessMiningNet
@@ -1854,7 +1854,6 @@ local function test()
 		local origin, entrance = net:GetAttribute("Origin"), net:GetAttribute("Entrance")
 		if deep then
 			-- Down the deepest shaft this test dug.
-			r:FireServer("renewalDeep")
 			r:FireServer("minedShaft")
 			waitFor(function()
 				return Config.depthInBlocks(origin.Y + Config.FloorY - body.Position.Y) >= 1 and body.AssemblyLinearVelocity.Magnitude < 0.5
@@ -1865,7 +1864,6 @@ local function test()
 			r:FireServer("position")
 			waitFor(function() return body.Anchored and Config.inMine(body.Position - origin) end, 5, "in the mine before the renewal")
 		end
-		local spot = body.Position
 		local passage = p.PlayerGui:WaitForChild("SurfaceReturn", 5)
 		local black, counted = false, false
 		local watching = game:GetService("RunService").Heartbeat:Connect(function()
@@ -1896,12 +1894,8 @@ local function test()
 			return not workspace.CitrineCove:FindFirstChild("Mine boards") and net:GetAttribute("Ready") and not net:GetAttribute("MineClosed")
 		end, Config.ResetClosed + 8, "the mine reopens")
 		watching:Disconnect()
-		if deep then
-			waitFor(function() return (body.Position - spot).Magnitude < Config.Cell end, 3, "a deep miner is back at their spot")
-		else
-			task.wait(0.6)
-			assert((body.Position - entrance).Magnitude < 10, "a miner near the surface stays outside")
-		end
+		task.wait(0.6)
+		assert((body.Position - entrance).Magnitude < 10, "every miner stays outside after a renewal")
 	end
 	return string.format(
 		"40 blocks, %d gold sale, larger pack, physical ore index, settings, join log by %s, Starfall in chat, fling, renewal, entrance return (%.1fs)",

@@ -3,14 +3,13 @@ local Config = {
 	LandscapeSeed = 73129,
 	-- The mine renews once an hour, on the clock: no cut budget, so nobody can bring it on sooner by
 	-- mining fast. Everyone in the mine is brought up to the doorway, which is boarded over for
-	-- ResetClosed seconds while the new rock goes in. Then miners who were at least ReturnDepth blocks
-	-- down go back to their spot in the new mine, so a reset never costs anyone their climb down.
+	-- ResetClosed seconds while the new rock goes in. Everyone starts again from the top: nobody is
+	-- sent back down to where they were.
 	ResetSeconds = 3600,
 	-- Everyone is warned this many seconds before a renewal: a banner for the first three, then a
 	-- count of the last five seconds.
 	ResetWarnings = { 60, 30, 10, 5, 4, 3, 2, 1 },
 	ResetClosed = 8,
-	ReturnDepth = 12,
 	-- The gallery begins one cell behind the entrance and spans ten cells on each axis.
 	Cell = cell,
 	Chunk = 8,

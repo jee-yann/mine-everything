@@ -991,7 +991,7 @@ do
 	reloaded.bag.Fakeite = 1
 	assert(not Profile.valid(reloaded), "unknown ores are still rejected")
 end
-assert(Config.ResetSeconds == 3600 and Config.ResetAfter == nil and Config.ReturnDepth > 0, "the mine renews hourly, on the clock only")
+assert(Config.ResetSeconds == 3600 and Config.ResetAfter == nil and Config.ReturnDepth == nil, "the mine renews hourly, on the clock only, and everyone starts again from the top")
 do
 	-- Warnings count down to a renewal, the first a minute ahead and the last five a second apart; the
 	-- doorway is then boarded for five to ten seconds.

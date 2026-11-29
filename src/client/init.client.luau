@@ -337,6 +337,9 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		)
 		-- Chat hears of a miner's first Starfall only (the server sends later ones to the finder alone).
 		if point == 1 then hud:announceStarfall(a) end
+	elseif kind == "rareFind" then
+		-- a = finder's name, point = an ore rarer than Starfall.
+		hud:announceRare(a, point)
 	elseif kind == "depart" then
 		release()
 		passage:depart(a, point, spread)
@@ -557,6 +560,7 @@ end
 require(script.OreCompass)(hud, origin)
 require(script.StarfallCompass)(hud)
 require(script.TrollFling).start(hud, net)
+require(script.FallGuard).start(player)
 require(script.JoinLogPanel).start(hud, net)
 require(script.FirstPersonPick)(player)
 require(script.BoostChips)(hud)

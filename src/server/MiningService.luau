@@ -339,6 +339,13 @@ function Mining.start(world, net, sessions, sync, hooks)
 				end
 			end
 		end
+		-- Every find of an ore rarer than Starfall is announced to the whole server, in chat.
+		for found in loot do
+			local foundOre = Ores.byName[found]
+			if foundOre and (Ores.rarityRank[foundOre.rarity] or 0) > Ores.rarityRank.Celestial then
+				net.Feedback:FireAllClients("rareFind", player.DisplayName, found)
+			end
+		end
 		for _, other in Players:GetPlayers() do
 			local root = other.Character and other.Character:FindFirstChild("HumanoidRootPart")
 			if other ~= player and root and (root.Position - center).Magnitude < 72 then

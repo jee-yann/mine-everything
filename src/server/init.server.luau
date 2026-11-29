@@ -989,22 +989,6 @@ for _, player in Players:GetPlayers() do
 	task.spawn(join, player)
 end
 
--- Miners who were deep when the mine renewed, and the cell each one stood in.
-local returns = {}
-local function sendBack()
-	for player, spot in returns do
-		local char = player.Character
-		local root = char and char:FindFirstChild("HumanoidRootPart")
-		if player.Parent == Players and char == spot.character and root and not Config.inMine(root.Position - world.origin) then
-			-- A pocket where they stood, and a step of floor if the new rock there is a cave.
-			world.grid:hollow(spot.cell)
-			mineFit(char, true)
-			moveCharacter(char, CFrame.new(world.grid:center(spot.cell)) * spot.facing)
-			net.Feedback:FireClient(player, "hint", string.format("Back at your spot · %d blocks down", spot.depth))
-		end
-	end
-	table.clear(returns)
-end
 -- A renewal: everyone in the mine comes up through the same black screen as a trip to the surface
 -- and stands in rows facing the doorway, which is boarded over until the new rock is in.
 local MineBoards = require(script.MineBoards)
@@ -1021,10 +1005,6 @@ local function bringEveryoneUp()
 		local root = char and char:FindFirstChild("HumanoidRootPart")
 		if root and Config.inMine(root.Position - world.origin) then
 			local depth = math.max(0, Config.depthInBlocks(world.origin.Y + Config.FloorY - root.Position.Y))
-			if depth >= Config.ReturnDepth then
-				returns[player] = { character = char, cell = world.grid:cellAt(root.Position), depth = depth,
-					facing = root.CFrame.Rotation }
-			end
 			index += 1
 			if not s then
 				mineFit(char, false)
@@ -1081,7 +1061,6 @@ task.spawn(function()
 			net:SetAttribute("MineClosed", nil)
 			net.Feedback:FireAllClients("mineOpen")
 		end
-		sendBack()
 		local renewAt = os.clock() + Config.ResetSeconds
 		local warnings = table.clone(Config.ResetWarnings)
 		net:SetAttribute("Ready", true)
