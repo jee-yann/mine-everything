@@ -1,9 +1,10 @@
 --!strict
--- Friends stay findable across the mine: a small round headshot floats over each friend's
--- character at any distance (Roblox name tags fade out past 100 studs), and hovering or tapping
--- it shows their name, title, level and the value of their current haul. Clicking it opens their profile. Headshots stay small
--- so a crowded shaft isn't covered in labels. In an unpublished Studio test every other miner
--- counts as a friend so the markers can be checked.
+-- Every miner stays findable across the mine: a small round headshot floats over each other
+-- player's character at any distance (Roblox name tags fade out past 100 studs), and hovering or
+-- tapping it shows their name, title, level and the value of their current haul. Clicking it opens
+-- their profile. Headshots stay small so a crowded shaft isn't covered in labels. A friend's
+-- headshot has an aqua ring and everyone else's a white one. In an unpublished Studio test every
+-- other miner counts as a friend so the aqua ring can be checked.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Shared = game:GetService("ReplicatedStorage").Shared
@@ -69,6 +70,15 @@ return function(player: Player, hud: any)
 	end
 
 	local waiting: { [any]: RBXScriptConnection } = {}
+	local friends: { [any]: boolean } = {}
+	local function ring(friend: any)
+		local gui = markers[friend]
+		local face = gui and gui:FindFirstChild("Headshot")
+		local stroke = face and face:FindFirstChild("Ring")
+		if stroke then
+			(stroke :: UIStroke).Color = if friends[friend] then W.aqua else W.white
+		end
+	end
 	local function attach(friend: any)
 		local character = friend.Character
 		if not character then
@@ -89,7 +99,7 @@ return function(player: Player, hud: any)
 			return
 		end
 		local gui = markers[friend] or Instance.new("BillboardGui")
-		gui.Name = "Friend marker"
+		gui.Name = "Miner marker"
 		gui.Size = UDim2.fromOffset(MARKER, MARKER)
 		gui.StudsOffsetWorldSpace = Vector3.new(0, 5, 0)
 		gui.AlwaysOnTop, gui.Active, gui.LightInfluence = true, true, 0
@@ -102,7 +112,8 @@ return function(player: Player, hud: any)
 			face.AutoButtonColor = false
 			local corner = Instance.new("UICorner")
 			corner.CornerRadius, corner.Parent = UDim.new(1, 0), face
-			W.stroke(face, W.aqua, 2)
+			local ring = W.stroke(face, W.white, 2)
+			ring.Name = "Ring"
 			face.Parent = gui
 			task.spawn(function()
 				local ok, image = pcall(Players.GetUserThumbnailAsync, Players, math.max(friend.UserId, 1),
@@ -127,26 +138,29 @@ return function(player: Player, hud: any)
 		end
 		gui.Parent = player:WaitForChild("PlayerGui")
 		markers[friend] = gui
+		ring(friend)
 	end
 
 	local function track(friend: Player)
 		if friend == player then
 			return
 		end
+		friend.CharacterAdded:Connect(function()
+			task.wait()
+			attach(friend)
+		end)
+		attach(friend)
+		-- The friend check asks Roblox, so the marker is up first and its ring turns aqua after.
 		task.spawn(function()
 			local isFriend = practice
 			if not isFriend then
 				local ok, result = pcall(player.IsFriendsWith, player, friend.UserId)
 				isFriend = ok and result
 			end
-			if not isFriend then
-				return
+			if isFriend and friend.Parent then
+				friends[friend] = true
+				ring(friend)
 			end
-			friend.CharacterAdded:Connect(function()
-				task.wait()
-				attach(friend)
-			end)
-			attach(friend)
 		end)
 	end
 
@@ -163,6 +177,7 @@ return function(player: Player, hud: any)
 			markers[other]:Destroy()
 			markers[other] = nil
 		end
+		friends[other] = nil
 		if shown == other then
 			show(nil)
 		end
@@ -173,5 +188,5 @@ return function(player: Player, hud: any)
 			show(friend, screenPoint(markers[friend]))
 		end
 	end)
-	return { attach = attach, show = show, screenPoint = screenPoint, markers = markers }
+	return { attach = attach, show = show, screenPoint = screenPoint, markers = markers, friends = friends }
 end
