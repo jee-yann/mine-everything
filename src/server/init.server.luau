@@ -714,7 +714,7 @@ local function action(player, key, option, value)
 		local owner = key == "OwnerClear"
 		if s.travel or (owner and player.UserId ~= PIXELII_USER_ID) or (not owner and p.pulses < 1) then return end
 		times[actionKey] = now + 2
-		local count = Pulse.clear(world, player.Character, Profile.stat(p, "Power"), owner)
+		local count = Pulse.clear(world, player.Character, Profile.stat(p, "Power"), owner, p.rebirths)
 		if count > 0 then
 			if not owner then p.pulses -= 1 end
 			sync(player, p)

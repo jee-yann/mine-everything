@@ -11,7 +11,7 @@ local rgb = Color3.fromRGB
 local blue = { rgb(134, 214, 255), rgb(47, 130, 230) }
 local rarities = {
 	Common = rgb(214, 220, 235), Uncommon = rgb(120, 230, 120), Rare = rgb(90, 190, 255), Epic = rgb(200, 130, 255),
-	Legendary = rgb(255, 196, 60), Mythic = rgb(255, 96, 130), Celestial = rgb(120, 255, 240),
+	Legendary = rgb(255, 196, 60), Mythic = rgb(255, 96, 130), Celestial = rgb(120, 255, 240), Divine = rgb(255, 226, 120),
 }
 local function readable(color)
 	local h, s, v = color:ToHSV()
@@ -150,7 +150,7 @@ function Panel:buildOdds()
 		entries[1].chance = math.floor((100 - total) * 10 + 0.5) / 10
 		local rows = math.ceil(#entries / 5)
 		-- Starfall's listed chance is for the crater's first row; it rises from there.
-		local deeper = layer.oreChances.Starfall
+		local deeper = layer.rebirths
 		local height = 70 + rows * 46 + (if deeper then 30 else 0)
 		local panel = W.frame(list, layer.name, 3, y, 744, height, W.white, 15)
 		local base = layer.color or rgb(120, 120, 160)
@@ -181,8 +181,8 @@ function Panel:buildOdds()
 		end
 		if deeper then
 			local note = W.text(panel, string.format(
-				"★ Starfall odds rise the deeper you go: +%g%% every 100 blocks past %d",
-				Config.StarfallDeeper * 100 * 100, start), 17, 64 + rows * 46, 710, 26, 18, rgb(232, 214, 255), true)
+				"★ Rebirth layer: needs Rebirth %d to mine · rock cuts %gx slower",
+				layer.rebirths, layer.slow or 1), 17, 64 + rows * 46, 710, 26, 18, rgb(232, 214, 255), true)
 			note.Name, note.TextScaled = "Deeper", true
 			local size = Instance.new("UITextSizeConstraint")
 			size.MinTextSize, size.MaxTextSize, size.Parent = 10, 18, note

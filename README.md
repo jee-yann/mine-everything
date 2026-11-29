@@ -50,7 +50,7 @@ The leaderboard court behind spawn has two boards, each a list of up to 100 mine
 
 ![Leaderboard court behind spawn](map/Miners-Court.jpg)
 
-Digging opens a shared route through twelve regions. Each eligible block independently rolls against its region’s percentages, using the full 32-bit cell hash so even the rarest shares are exact. Starfall is found only in the Starfall Crater, and only the top pick (the Starcaller) can cut it: 0.15% of blocks on the crater's first row, rising by a tenth of a percent of that for every row deeper, with no limit (double at 1,000 rows down). Rarer ores take longer to cut (up to 1.6× for Mythic), and Starfall longest of all: about 40 s at the first Speed level and 9 s at the last. Some ores span many regions, some peak in one region and fade below it, and some are found in only one.
+Digging opens a shared route through seventeen regions. Each eligible block independently rolls against its region’s percentages, using the full 32-bit cell hash so even the rarest shares are exact. Starfall is found from the Starfall Crater down, and only the top pick (the Starcaller) can cut it: 0.15% of blocks at every depth. Rarer ores take longer to cut (up to 1.6× for Mythic), and Starfall longest of all: about 40 s at the first Speed level and 9 s at the last. Some ores span many regions, some peak in one region and fade below it, and some are found in only one.
 
 | Region | Depth below the dig floor | Stone | Ores | Mystery |
 | --- | ---: | ---: | --- | ---: |
@@ -65,7 +65,14 @@ Digging opens a shared route through twelve regions. Each eligible block indepen
 | Frostglass Reach | 340–399 | 77.8% | Diamond 5%, Obsidian 4%, Gold 3%, Ruby 3%, Sapphire 2%, Platinum 1.5%, Mithril 1.5%, Aquamarine 1.2% | 1% |
 | Cinderheart Forge | 400–469 | 77% | Brimstone 7%, Obsidian 6%, Diamond 3%, Mithril 3%, Ruby 2%, Sapphire 0.68%, Moonstone 0.4% | 0.92% |
 | Abyssal Hollows | 470–549 | 84.45% | Mithril 5%, Obsidian 3%, Moonstone 3%, Diamond 2%, Ruby 1%, Meteorite 1%, Adamantite 0.35% | 0.2% |
-| Starfall Crater | 550+ | 82.8125% | Meteorite 6%, Obsidian 3%, Mithril 3%, Diamond 2%, Adamantite 1.6%, Moonstone 1.5% | 0.085% and 0.15% (rising with depth) |
+| Starfall Crater | 550–649 | 82.8125% | Meteorite 6%, Obsidian 3%, Mithril 3%, Diamond 2%, Adamantite 1.6%, Moonstone 1.5% | 0.085% and 0.15% |
+| Shattered Mantle (Rebirth 2, 1.6× slower) | 650–749 | 83.7% | Meteorite 6%, Adamantite 2.5%, Obsidian 2%, Mithril 2%, Moonstone 2%, Duskiron 1.5% | Starfall 0.15%, Voidshard 0.1%, Magmacore 0.05% |
+| Crystal Abyss (Rebirth 5, 2.4× slower) | 750–849 | 88.21% | Meteorite 4%, Adamantite 3%, Duskiron 2.5%, Moonstone 2% | Starfall 0.15%, Voidshard 0.12%, Magmacore 0.01%, Prismheart 0.01% |
+| Eclipse Rift (Rebirth 7, 3.5× slower) | 850–949 | 89.693% | Adamantite 3.5%, Duskiron 3.5%, Meteorite 3% | Starfall 0.15%, Voidshard 0.15%, Eclipsite 0.005%, Prismheart 0.002% |
+| Astral Wastes (Rebirth 9, 5× slower) | 950–1049 | 92.168% | Duskiron 4.5%, Adamantite 3% | Voidshard 0.18%, Starfall 0.15%, Eclipsite 0.001%, Astralite 0.001% |
+| Endless Core (Rebirth 10, 7.5× slower) | 1050+ | 92.6494% | Duskiron 5%, Adamantite 2% | Voidshard 0.2%, Starfall 0.15%, Astralite 0.0005%, Eternium 0.0001% |
+
+The five rebirth layers below the crater are sealed until a miner has rebirthed enough: aiming at their rock shows **Needs Rebirth N!**, and the server refuses the cut. They are all Starbound Rock, so the Starcaller is still the top pick; instead each layer cuts more slowly than the one above. Their own ores (Duskiron, Magmacore, Prismheart, and the Divine Eclipsite, Astralite and Eternium) are found nowhere else and are worth more than Starfall. Eternium, one block in a million, is the rarest thing in the mine. Every usable `Enum.Material` now stores an ore, so a further ore needs a new way to store blocks.
 
 Mineral finds also roll a purity from 50% to 100%, shown to one decimal (rounded down, so only a perfect find reads 100%). Grade bonuses range from base value to double value for a perfect find. Sales and recipes use the lowest grades first. Fortune gives each mineral cut a 1-in-10 chance to yield a second piece of the same grade if the bag has room. Fair Trade adds 10% to mineral sale prices, rounded per piece.
 

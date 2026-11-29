@@ -13,7 +13,7 @@ local Rebirth = require(Shared.Rebirth)
 local Collection = require(script.Parent.Collection)
 local Analytics = require(script.Parent.Analytics)
 local Config = require(Shared.GameConfig)
-local craterRow = Config.Layers[#Config.Layers].depthBlocks
+local craterRow = Config.Crater.depthBlocks
 local Profile = {}
 
 function Profile.new()

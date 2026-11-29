@@ -180,7 +180,7 @@ print("PASS boosts add up, cap at four hours and expire")
 
 -- Luck: each ore under 1% turns up exactly `luck` times as often; the odds list still adds to 100.
 do
-	local crater = Config.Layers[#Config.Layers]
+	local crater = Config.Crater
 	local chances = Mining.regionChances(crater)
 	for _, luck in { 1, 2, 4, 12 } do
 		local shown, sum = B.lucky(chances, luck), 0

@@ -615,7 +615,7 @@ local function sampleAim()
 		release()
 	end
 	local power = Upgrades.items.Power.values[player:GetAttribute("Power") or 1]
-	local center, normal, cells, locked, required
+	local center, normal, cells, locked, required, sealed
 	if ready and hit and hit.Instance.Parent and hit.Instance.Parent:HasTag(Config.MineBlockTag) then
 		normal = hit.Normal
 		center = Config.blockCenter(origin, hit.Position, normal)
@@ -623,6 +623,11 @@ local function sampleAim()
 		if anchorPart and anchorPart.Parent:HasTag(Config.MineBlockTag) then
 			local ore = Ores.byName[anchorPart.Name]
 			cells, locked, required = Pattern.select(origin, center, ore, power, space, anchorPart:GetAttribute("Practice") == true)
+			-- A rebirth layer stays sealed until the miner has rebirthed enough (GameConfig.Layers).
+			local need = Config.rebirthsAt(Config.depthInBlocks(Config.FloorY - (center.Y - origin.Y)))
+			if need > (player:GetAttribute("Rebirths") or 0) then
+				cells, locked, required, sealed = nil, ore, nil, need
+			end
 		end
 	end
 	fx:aim(cells)
@@ -649,6 +654,8 @@ local function sampleAim()
 			else "Preparing your pack and the mine", true)
 	elseif packed then
 		hud:guide("Backpack full!", if mobile then "Tap ↑ Surface, then sell your haul" else "Press R to surface, then sell your haul", true, true)
+	elseif sealed then
+		hud:guide("Needs Rebirth " .. sealed .. "!", "The " .. Config.layer(Config.FloorY - (center.Y - origin.Y)).name .. " is sealed. Rebirth to mine here", true, true)
 	elseif tooHard then
 		hud:guide("Needs Power " .. required .. "!", targetName(locked, center) .. " is too hard. Upgrade at the workshop", true, true)
 	elseif objective then

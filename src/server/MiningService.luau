@@ -116,6 +116,15 @@ function Mining.start(world, net, sessions, sync, hooks)
 			return
 		end
 		local p = session.profile
+		-- The rebirth layers below the crater open only after enough rebirths (GameConfig.Layers).
+		if Mining.validPoint(point) then
+			local need = Config.rebirthsAt(Config.depthInBlocks(Config.FloorY + world.origin.Y - point.Y))
+			if (p.rebirths or 0) < need then
+				strokes[player] = nil
+				hint(player, string.format("Needs Rebirth %d • rebirth to mine this deep", need), now)
+				return
+			end
+		end
 		local selected = Mining.selection(
 			world,
 			character,
