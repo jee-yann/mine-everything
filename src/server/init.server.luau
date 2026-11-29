@@ -979,6 +979,10 @@ Mining.start(world, net, sessions, sync, {
 FriendsHere.start()
 require(script.Standings).start(site.court)
 require(script.JoinLog).start(net, { PIXELII_USER_ID })
+-- Studio only: /test commands in chat that skip the grind (server/StudioTest lists them).
+if game:GetService("RunService"):IsStudio() then
+	require(script.StudioTest).start({ sessions = sessions, sync = sync, world = world, net = net, mineFit = mineFit, moveCharacter = moveCharacter })
+end
 Players.PlayerAdded:Connect(join)
 Players.PlayerRemoving:Connect(leave)
 for _, player in Players:GetPlayers() do

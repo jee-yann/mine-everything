@@ -1,0 +1,108 @@
+-- Studio only: chat commands that skip the grind, so the late game can be tried by hand. The server
+-- starts this only when RunService:IsStudio() is true, so a published game never has them.
+--
+--   /test all            the top pick and pack, Rebirth 10, 2,000 Essence and the altar's ores
+--   /test pick           the top pick, speed and pack
+--   /test rebirths 5     sets the rebirth count
+--   /test essence 500    adds Essence (500 if no number)
+--   /test ores           five of each mystery ore and two of each rebirth layer ore, in the pack
+--   /test depth 700      goes to that many blocks down (650+ are the rebirth layers)
+--   /test power nova4    puts a power in slot 1 (/test power2 for slot 2); /test powers lists them
+--   /test starfall 3     counts Starfalls found this run, for the Rebirth card
+local Players = game:GetService("Players")
+local Shared = game:GetService("ReplicatedStorage").Shared
+local Config, Ores, Upgrades = require(Shared.GameConfig), require(Shared.Ores), require(Shared.Upgrades)
+local Enchants = require(Shared.Enchants)
+local Enchanting = require(script.Parent.Enchanting)
+local Pickaxe = require(script.Parent.Pickaxe)
+local Test = {}
+
+local function topGear(p)
+	for _, key in { "Power", "Speed", "Capacity" } do
+		p.levels[key] = #Upgrades.items[key].values
+	end
+end
+local function altarOres(p)
+	for name in Enchants.essence do
+		local count = if Ores.byName[name].deep then 2 else 5
+		p.bag[name] = (p.bag[name] or 0) + count
+		p.discoveries[name] = true
+	end
+end
+
+-- Runs one command for `player` on profile `p`. `ctx` is what the server lends (see Test.start).
+-- Returns what to tell the miner.
+function Test.run(ctx, player, p, words)
+	local what, value = words[1], words[2]
+	local number = tonumber(value)
+	if what == "pick" then
+		topGear(p)
+		return "Top pick, speed and pack"
+	elseif what == "rebirths" and number and number >= 0 then
+		p.rebirths = math.floor(number)
+		return "Rebirth " .. p.rebirths
+	elseif what == "essence" then
+		p.essence += math.max(0, math.floor(number or 500))
+		return p.essence .. " Essence"
+	elseif what == "ores" then
+		topGear(p)
+		altarOres(p)
+		return "Altar ores are in your pack (with the top pack to hold them)"
+	elseif what == "starfall" then
+		p.runStarfalls = math.max(0, math.floor(number or 1))
+		return p.runStarfalls .. " Starfalls this run"
+	elseif what == "all" then
+		topGear(p)
+		altarOres(p)
+		p.rebirths = math.max(p.rebirths or 0, 10)
+		p.essence += 2000
+		return "Top gear, Rebirth " .. p.rebirths .. ", " .. p.essence .. " Essence and the altar's ores"
+	elseif what == "power" or what == "power2" then
+		local power = value and Enchants.byId[string.lower(value)]
+		if not power then return "No such power. /test powers lists them" end
+		local slot = if what == "power2" then "s2" else "s1"
+		local other = p.enchants[if slot == "s1" then "s2" else "s1"]
+		if other and Enchants.byId[other].family == power.family then return "The other slot already holds that kind of power" end
+		p.enchants[slot] = power.id
+		Enchanting.reset(player)
+		return power.name .. " in slot " .. (if slot == "s1" then 1 else 2) .. ": " .. power.detail
+	elseif what == "powers" then
+		local ids = {}
+		for _, power in Enchants.list do table.insert(ids, power.id) end
+		return table.concat(ids, " ")
+	elseif what == "depth" and number and number >= 1 then
+		local character = player.Character
+		if not (character and ctx.world.ready) then return "The mine isn't ready" end
+		-- A pocket under the middle of the dig floor, as a miner gets when the mine renews.
+		local row = math.floor(number)
+		local cell = Vector3.new(0, -row - 1, -6)
+		ctx.world.grid:hollow(cell)
+		ctx.mineFit(character, true)
+		ctx.moveCharacter(character, CFrame.new(ctx.world.grid:center(cell)))
+		local layer = Config.layer(row * Config.Cell + Config.Cell / 2)
+		return string.format("%d blocks down: %s%s", row, layer.name, if layer.rebirths then " (needs Rebirth " .. layer.rebirths .. ")" else "")
+	end
+	return "/test all · pick · rebirths N · essence N · ores · depth N · power ID · power2 ID · powers · starfall N"
+end
+
+-- `ctx`: sessions (player -> session), sync(player, profile), world, net, mineFit and moveCharacter.
+function Test.start(ctx)
+	local command = Instance.new("TextChatCommand")
+	command.Name, command.PrimaryAlias = "Studio test command", "/test"
+	command.Triggered:Connect(function(source, text)
+		local player = source and Players:GetPlayerByUserId(source.UserId)
+		local session = player and ctx.sessions[player]
+		if not session or session.resetting then return end
+		local words = {}
+		for word in string.gmatch(text, "%S+") do table.insert(words, word) end
+		table.remove(words, 1)
+		local reply = Test.run(ctx, player, session.profile, words)
+		ctx.sync(player, session.profile)
+		if player.Character then task.spawn(Pickaxe.equip, player, player.Character) end
+		ctx.net.Feedback:FireClient(player, "hint", reply)
+		print("[/test] " .. player.Name .. ": " .. reply)
+	end)
+	command.Parent = game:GetService("TextChatService")
+end
+
+return Test

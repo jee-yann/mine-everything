@@ -15,9 +15,9 @@ local Mining = {}
 local luckRandom = Random.new()
 local enchantRandom = Random.new()
 
--- Free crates for progress: a Starfall Crate every 5th level (two every 25th), and one for every Starfall
--- mined. Returns the crate items given, in order.
-function Mining.progressGeodes(col, oldLevel, level, ore)
+-- Free crates for progress: a Starfall Crate every 5th level (two every 25th). Mining a Starfall gives
+-- none: it counts toward a rebirth, and the rebirth gives the crates. Returns the crate items given, in order.
+function Mining.progressGeodes(col, oldLevel, level)
 	local given = {}
 	local function give(n)
 		for _ = 1, n do
@@ -32,7 +32,6 @@ function Mining.progressGeodes(col, oldLevel, level, ore)
 			give(1)
 		end
 	end
-	if ore == "Starfall" then give(1) end
 	return given
 end
 
@@ -283,7 +282,7 @@ function Mining.start(world, net, sessions, sync, hooks)
 		for _, award in powers.awards do table.insert(awards, award) end
 		-- Crates for a level are given once: a miner whose level fell with the new curve has had theirs.
 		local reached = math.max(oldLevel, profile.crateLevel or 1)
-		local freeGeodes = Mining.progressGeodes(profile.col, reached, Expeditions.level(profile.xp), name)
+		local freeGeodes = Mining.progressGeodes(profile.col, reached, Expeditions.level(profile.xp))
 		profile.crateLevel = math.max(reached, Expeditions.level(profile.xp))
 		loot[name] = units
 		for found, count in powers.loot do

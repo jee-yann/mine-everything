@@ -407,4 +407,30 @@ do
 	overlay:Destroy()
 end
 print("PASS the Enchanting card: empty, waiting roll, locked slot, offerings")
+-- The Studio /test commands: each does what it says, and bad input changes nothing.
+do
+	local Test = require(Server.StudioTest)
+	local player, p = miner(), Profile.new()
+	local moved
+	local ctx = { world = world, mineFit = function() end, moveCharacter = function(_, at) moved = at end }
+	Test.run(ctx, player, p, { "all" })
+	assert(p.rebirths == 10 and p.essence == 2000 and p.levels.Power == #Upgrades.items.Power.values and p.bag.Eternium == 2 and p.bag.Amethyst == 5)
+	assert(Profile.valid(p), "the test miner's save still loads")
+	Test.run(ctx, player, p, { "rebirths", "3" })
+	Test.run(ctx, player, p, { "essence", "40" })
+	Test.run(ctx, player, p, { "starfall", "4" })
+	assert(p.rebirths == 3 and p.essence == 2040 and p.runStarfalls == 4)
+	Test.run(ctx, player, p, { "power", "Nova4" })
+	Test.run(ctx, player, p, { "power2", "nova1" })
+	Test.run(ctx, player, p, { "power2", "swift5" })
+	Test.run(ctx, player, p, { "power", "nonsense" })
+	assert(p.enchants.s1 == "nova4" and p.enchants.s2 == "swift5", "one kind of power a slot")
+	player.Character = Instance.new("Model")
+	local reply = Test.run(ctx, player, p, { "depth", "700" })
+	assert(string.find(reply, "Shattered Mantle") and string.find(reply, "Rebirth 2"), reply)
+	assert(moved and not grid:oreAt(Vector3.new(0, -701, -6)), "a pocket 700 blocks down")
+	assert(string.find(Test.run(ctx, player, p, {}), "/test all") and string.find(Test.run(ctx, player, p, { "powers" }), "quake4"))
+	player.Character:Destroy()
+end
+print("PASS Studio /test commands")
 print("ENCHANT_TESTS_PASSED")
