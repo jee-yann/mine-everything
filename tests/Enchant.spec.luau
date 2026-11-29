@@ -347,9 +347,9 @@ do
 end
 print("PASS powers in the mine: shapes, Starfall, sealed layers, full pack, Nova, Lodestone, Bounty, Attune")
 
--- The altar: the island's own, beside Supplies. Every piece is anchored and inside its dais, the
--- crystals are tagged to turn, and the prompt reaches a miner beside it but not one at the Supplies
--- counter or on the spawn pad.
+-- The altar: the island's own, between the Jobs and Supplies stalls. Every piece is anchored and on
+-- its plinth, the crystals are tagged to turn, and the prompt reaches a miner beside it but not one at
+-- either stall's counter or on the spawn pad. Across the square a building site mirrors it.
 do
 	local island = workspace:FindFirstChild("CitrineCove")
 	assert(island, "the built place holds the island")
@@ -358,13 +358,13 @@ do
 	local prompt = Altar.bind(model, plaza.Jobs["Name tag"])
 	assert(prompt:IsA("ProximityPrompt") and prompt.Parent == model.PrimaryPart and prompt.Parent.Name == "Pedestal")
 	local centre = model.PrimaryPart.Position
+	local flat = Vector3.new(1, 0, 1)
 	local crystals, parts, low = 0, 0, math.huge
 	for _, part in model:GetDescendants() do
 		if part:IsA("BasePart") then
 			parts += 1
 			assert(part.Anchored, part.Name .. " is loose")
-			local flat = (part.Position - centre) * Vector3.new(1, 0, 1)
-			assert(flat.Magnitude <= 6.01, part.Name .. " leaves the dais")
+			assert(((part.Position - centre) * flat).Magnitude <= 7.2, part.Name .. " leaves the altar's plinth")
 			if part:HasTag("EnchantCrystal") then
 				crystals += 1
 				assert(typeof(part:GetAttribute("Rest")) == "CFrame" and not part.CanCollide)
@@ -374,26 +374,70 @@ do
 	end
 	assert(parts >= 60 and crystals == 6, parts .. " parts, " .. crystals .. " crystals")
 	assert(model:FindFirstChild("Title", true).Text == "Enchanting" and model["Altar crystal"]:FindFirstChildOfClass("ParticleEmitter"))
-	-- It stands just south of the Supplies stall, where the planter and its bench were.
-	local supplies = plaza.Supplies.Counter.Position
-	local toAltar = (centre - supplies) * Vector3.new(1, 0, 1)
-	assert(toAltar.Magnitude < 22 and toAltar.Z > 10, "beside Supplies, to its south")
-	assert(toAltar.Magnitude > prompt.MaxActivationDistance + 1, "the Supplies counter is out of the altar's reach")
+	-- Between the two stalls on the west: north of Supplies, west of Jobs, out of reach of both counters.
+	local supplies, jobs = plaza.Supplies.Counter.Position, plaza.Jobs.Counter.Position
+	local fromSupplies, fromJobs = (centre - supplies) * flat, (centre - jobs) * flat
+	assert(fromSupplies.Z < -10 and fromSupplies.Magnitude < 26, "north of Supplies, and near it")
+	assert(fromJobs.X < -10 and fromJobs.Magnitude < 26, "west of Jobs, and near it")
+	assert(centre.Z > jobs.Z and centre.Z < supplies.Z, "between the two stalls")
+	assert(fromSupplies.Magnitude > prompt.MaxActivationDistance + 1 and fromJobs.Magnitude > prompt.MaxActivationDistance + 1,
+		"both counters are out of the altar's reach")
 	local landing = island["Sand path and bridge"].Landing
-	assert(((landing.Position - centre) * Vector3.new(1, 0, 1)).Magnitude > 30, "and so is spawn")
+	assert(((landing.Position - centre) * flat).Magnitude > 30, "and so is spawn")
 	-- The lowest step is low enough to walk onto from the paving round it.
 	local paving = landing.Position.Y - 0.11 - 0.6
 	assert(low - paving < 1 and low - paving > 0.2, "the dais is a step, not a wall: " .. low - paving)
-	for _, name in { "Planter wall", "Bench seat" } do
-		for _, part in plaza["Arrival court"]:GetChildren() do
-			if part.Name == name then
-				assert(((part.Position - centre) * Vector3.new(1, 0, 1)).Magnitude > 12, name .. " still stands in the altar's corner")
+
+	-- The building site: the same base, mirrored across the square between Outfitters and the Ore Index.
+	local building = plaza["Building site"]
+	for _, name in { "Plinth", "Plinth rim", "Dais step", "Dais band" } do
+		local west, east = model[name], building[name]
+		assert(west.Size == east.Size and math.abs(west.Position.X + east.Position.X) < 0.01
+			and math.abs(west.Position.Y - east.Position.Y) < 0.01 and math.abs(west.Position.Z - east.Position.Z) < 0.01,
+			name .. " is mirrored across the square")
+	end
+	local middle = building.Plinth.Position
+	local book, store = plaza.Book.Counter.Position, plaza.Store.Counter.Position
+	assert(middle.Z > store.Z and middle.Z < book.Z and ((middle - store) * flat).X > 10, "between Outfitters and the Ore Index")
+	assert(math.abs(((middle - book) * flat).Magnitude - fromSupplies.Magnitude) < 0.5, "as far from the Ore Index as the altar is from Supplies")
+	assert(building["Site sign"].Lettering:FindFirstChildOfClass("TextLabel").Text == "COMING SOON")
+	assert(not building:FindFirstChildWhichIsA("ProximityPrompt", true), "nothing to use there yet")
+	-- Its outline answers the altar's: four posts for the obelisks, a capstone hanging where the crystal floats.
+	local posts, obelisks = 0, 0
+	for _, part in building:GetChildren() do
+		if part.Name == "Scaffold post" then posts += 1 end
+	end
+	for _, part in model:GetChildren() do
+		if part.Name == "Obelisk" then obelisks += 1 end
+	end
+	assert(posts == 4 and obelisks == 4)
+	assert(math.abs(building.Capstone.Position.Y - model["Altar crystal"]:GetAttribute("Rest").Position.Y) < 1.5, "the capstone hangs where the crystal floats")
+
+	-- The square round them. The south corners keep their planters, benches and lamps; the north pair of
+	-- planters made way; and nothing stands in front of either base from the middle of the square.
+	local court = plaza["Arrival court"]
+	local planters, benches, lamps = { 0, 0 }, { 0, 0 }, { 0, 0 }
+	for _, part in court:GetChildren() do
+		local side = if part.Position.X < 0 then 1 else 2
+		if part.Name == "Planter turf" then
+			assert(part.Position.Z > 90, "a planter still stands between the corner stalls")
+			planters[side] += 1
+		elseif part.Name == "Bench seat" then
+			benches[side] += 1
+		elseif part.Name == "Lamp foot" and part.Position.Z > 100 then
+			lamps[side] += 1
+		end
+		if part.Name == "Banner pole" or part.Name == "Planter turf" or part.Name == "Bench seat" or part.Name == "Lamp post" then
+			for _, base in { centre, middle } do
+				assert(((part.Position - base) * flat).Magnitude > 12, part.Name .. " stands in the way of a base")
 			end
 		end
 	end
+	assert(planters[1] > 0 and planters[1] == planters[2], "a planter in each south corner")
+	assert(benches[1] == 1 and benches[2] == 1 and lamps[1] == 1 and lamps[2] == 1, "a bench and a lamp in each south corner")
 	plaza:Destroy()
 end
-print("PASS the altar stands beside Supplies, clear of its counter and of spawn, with a prompt all round")
+print("PASS the altar stands between Jobs and Supplies, and the building site mirrors it across the square")
 
 -- The card: builds, and shows the right thing for an empty pick, a waiting roll and a locked slot.
 do

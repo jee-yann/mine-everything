@@ -1,5 +1,5 @@
--- The Enchanting Altar stands beside Field Supplies, in the plaza's south-west corner. It is part of
--- the island (map/places.py draws it); this module makes it work: the prompt on its pedestal, which
+-- The Enchanting Altar stands between the Jobs and Field Supplies stalls, on the west of the plaza. It
+-- is part of the island (map/places.py draws it); this module makes it work: the prompt on its pedestal, which
 -- a miner reaches from any side, the name over it, the sparks, and the tag that tells each client
 -- which crystals to turn (src/client/AltarCrystals.luau).
 local Altar = {}

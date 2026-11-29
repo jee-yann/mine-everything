@@ -675,7 +675,7 @@ local function test()
 				and packText.TextFits, packText.ContentText)
 		end
 		if page == "Enchant" then
-			-- The altar it belongs to stands beside Field Supplies with its crystals and its prompt.
+			-- The altar it belongs to stands between Jobs and Field Supplies with its crystals and its prompt.
 			local place = n:GetAttribute("EnchantPosition")
 			assert(typeof(place) == "Vector3", "the altar's place is not shared")
 			-- The island streams: the altar is only sure to be here for a miner standing near it.

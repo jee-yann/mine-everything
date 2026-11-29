@@ -68,10 +68,8 @@ b.pad(plaza, "Bridge apron", 0, 46, 20, 6.2, 23.4, 24.5, P["stone"], 2.4)
 for s in (-1, 1):
     # The middle of the square is for walking. Lamps and banners stand at its edges.
     lamp(plaza, s * 11.6, 24.3, 47.4, lit=True)
-    # Nothing stands between spawn and the boards: it is where people take pictures. West of spawn the
-    # Enchanting Altar stands in this corner and lights it.
-    if s > 0:
-        lamp(plaza, s * 42.5, 24.3, 107.2, lit=True)
+    # Nothing stands between spawn and the boards: it is where people take pictures.
+    lamp(plaza, s * 42.5, 24.3, 107.2, lit=True)
 
 
 def spare(n):
@@ -85,12 +83,13 @@ def spare(n):
     b.place("spare", draw, 0)
 
 
-# Four planters frame the compass. Benches face it.
+# Two planters frame the south of the compass, and benches face it. There were four: the north pair
+# stood between the corner stalls, where the Enchanting Altar (west, between Jobs and Supplies) and the
+# building site (east, between Outfitters and the Ore Index) stand now.
 for s in (-1, 1):
     for px, z, sz in ((41, 70.5, 1), (47.6, 100.4, -1)):
-        if s < 0 and sz < 0:
-            # The Enchanting Altar stands here, beside Supplies, in place of this planter and its bench.
-            # Its tree and flowers drew 41 random numbers (1, then 20 for each bed of five).
+        if sz > 0:
+            # A planter's tree and flowers drew 41 random numbers (1, then 20 for each bed of five).
             spare(41)
             continue
         f = Frame(s * px, 0, z, 0)
@@ -100,20 +99,33 @@ for s in (-1, 1):
         leafy(plaza, s * px, z, 26.5, 0.8, ("leafgold", "citrine", "honey") if sz > 0 else ("lilac", "violet", "lilac"))
         flowers(plaza, s * px + 2.4, 26.5, z + 1.2, 5, 1.2)
         flowers(plaza, s * px - 2.4, 26.5, z - 1.2, 5, 1.2, ("violet", "lilac", "cream2"))
-    if s > 0:
-        bench(plaza, s * 39.6, 24.5, 100.2, -90 * s)
+    bench(plaza, s * 39.6, 24.5, 100.2, -90 * s)
 
-# ---------------------------------------------------------------- enchanting altar
-# Beside Supplies, in the plaza's south-west corner: a stepped dais, a ring of runes, a pedestal under
-# a floating crystal and four obelisks, each under a shard in the colour of a rebirth layer's ore.
-# The server adds the prompt and the name over it, and each client turns the crystals
-# (src/server/EnchantAltar.luau, src/client/AltarCrystals.luau).
-altar = group("Harbor Plaza", "Enchanting Altar")
-AX, AZ = -42.5, 102.5
+# ---------------------------------------------------------------- between the corner stalls
+# The gap between each side's two stalls holds one thing, and the two mirror each other across the
+# square. Both stand on the same stepped base, set in the middle of the gap. West, between Jobs and
+# Supplies, is the Enchanting Altar. East, between Outfitters and the Ore Index, is a building site on
+# the same base: whatever comes next is under its canvas.
 GLOW = dict(mat=NEON, solid=False, shadow=False, studs=False)
-b.pad(altar, "Dais step", AX, AZ, 12.0, 12.0, 24.2, 24.95, P["slate3"], 3.9)
-b.pad(altar, "Dais band", AX, AZ, 11.4, 11.4, 24.95, 25.05, P["citrine"], 3.7, studs=False, mat=SMOOTH)
-b.pad(altar, "Dais step", AX, AZ, 9.2, 9.2, 25.05, 25.6, P["slate"], 3.0)
+STOOD = matmul(rx(45), rz(35.26))
+GAP_X, GAP_Z = 43.0, 67.5
+
+
+def corner_base(parent, x, z, ink):
+    """A slate plinth set into the paving with a lit rim, and two steps up."""
+    b.pad(parent, "Plinth", x, z, 13.6, 13.6, 23.9, 24.55, P["slate2"], 4.5)
+    b.pad(parent, "Plinth rim", x, z, 12.7, 12.7, 24.55, 24.63, ink, 4.15, **GLOW)
+    b.pad(parent, "Dais step", x, z, 12.0, 12.0, 24.5, 24.95, P["slate3"], 3.9)
+    b.pad(parent, "Dais band", x, z, 11.4, 11.4, 24.95, 25.05, P["citrine"], 3.7, studs=False, mat=SMOOTH)
+    b.pad(parent, "Dais step", x, z, 9.2, 9.2, 25.05, 25.6, P["slate"], 3.0)
+
+
+# The Enchanting Altar: a ring of runes, a pedestal under a floating crystal and four obelisks, each
+# under a shard in the colour of a rebirth layer's ore. The server adds the prompt and the name over
+# it, and each client turns the crystals (src/server/EnchantAltar.luau, src/client/AltarCrystals.luau).
+altar = group("Harbor Plaza", "Enchanting Altar")
+AX, AZ = -GAP_X, GAP_Z
+corner_base(altar, AX, AZ, P["lilac"])
 b.pad(altar, "Rune ring", AX, AZ, 7.2, 7.2, 25.6, 25.66, P["lilac"], 2.3, **GLOW)
 b.pad(altar, "Rune floor", AX, AZ, 6.2, 6.2, 25.6, 25.72, P["ink"], 2.0, studs=False, mat=SMOOTH)
 for i in range(8):
@@ -123,17 +135,67 @@ b.part(altar, "Pedestal foot", [AX, 26.0, AZ], [3.4, 0.6, 3.4], P["slate3"])
 b.part(altar, "Pedestal", [AX, 27.3, AZ], [2.4, 2.0, 2.4], P["ink"])
 b.part(altar, "Pedestal top", [AX, 28.55, AZ], [3.2, 0.5, 3.2], P["citrine"])
 b.part(altar, "Pedestal bowl", [AX, 28.86, AZ], [2.2, 0.12, 2.2], P["lilac"], **GLOW)
-STOOD = matmul(rx(45), rz(35.26))
-heart = b.part(altar, "Altar crystal", [AX, 31.4, AZ], [2.1, 2.1, 2.1], "D6A0FF", rot=STOOD, **GLOW)
-b.part(altar, "Altar crystal core", [AX, 31.4, AZ], [1.2, 1.2, 1.2], "FFF0FF", rot=STOOD, **GLOW)
+heart = b.part(altar, "Altar crystal", [AX, 32.4, AZ], [2.6, 2.6, 2.6], "D6A0FF", rot=STOOD, **GLOW)
+b.part(altar, "Altar crystal core", [AX, 32.4, AZ], [1.5, 1.5, 1.5], "FFF0FF", rot=STOOD, **GLOW)
 b.light(heart, "BE96FF", 22, 1.3)
-b.part(altar, "Altar beam", [AX, 44.0, AZ], [0.5, 22.0, 0.5], P["lilac"], alpha=0.78, **GLOW)
+b.part(altar, "Altar beam", [AX, 45.6, AZ], [0.5, 22.0, 0.5], P["lilac"], alpha=0.78, **GLOW)
 for i, ink in enumerate(("FF6028", "FF80E8", "8CCEFF", "FFF0B0")):
     f = Frame(AX, 0, AZ, i * 90 + 45)
     b.part(altar, "Obelisk foot", [0, 25.2, -4.9], [1.5, 0.5, 1.5], P["slate"], f)
-    b.part(altar, "Obelisk", [0, 27.15, -4.9], [1.0, 3.4, 1.0], P["slate3"], f)
-    b.part(altar, "Obelisk cap", [0, 28.98, -4.9], [1.3, 0.25, 1.3], P["citrine"], f, studs=False, mat=SMOOTH)
-    b.part(altar, "Obelisk shard", [0, 30.1, -4.9], [0.75, 0.75, 0.75], ink, f, STOOD, **GLOW)
+    b.part(altar, "Obelisk", [0, 27.65, -4.9], [1.0, 4.4, 1.0], P["slate3"], f)
+    b.part(altar, "Obelisk cap", [0, 29.98, -4.9], [1.3, 0.25, 1.3], P["citrine"], f, studs=False, mat=SMOOTH)
+    b.part(altar, "Obelisk shard", [0, 31.3, -4.9], [0.85, 0.85, 0.85], ink, f, STOOD, **GLOW)
+
+# The building site: the altar's base again, with scaffolding where its obelisks stand, something
+# under canvas where its pedestal stands and a capstone hanging from a gantry where its crystal
+# floats, so the two have the same outline. A low sign and two barriers face the square.
+site = group("Harbor Plaza", "Building site")
+SX, SZ = GAP_X, GAP_Z
+corner_base(site, SX, SZ, P["citrine2"])
+for i in range(4):
+    f = Frame(SX, 0, SZ, i * 90 + 45)
+    b.part(site, "Scaffold foot", [0, 25.2, -4.9], [1.5, 0.5, 1.5], P["slate"], f)
+    b.part(site, "Scaffold post", [0, 28.25, -4.9], [0.7, 5.6, 0.7], P["wood2"], f, studs=False)
+for i in range(4):
+    # A rail round the top, and a brace across each side but the one that faces the square.
+    f = Frame(SX, 0, SZ, i * 90)
+    b.part(site, "Scaffold rail", [0, 30.7, -3.46], [7.7, 0.5, 0.5], P["wood"], f, studs=False)
+    if i != 1:
+        b.part(site, "Scaffold brace", [0, 28.1, -3.46], [8.3, 0.3, 0.3], P["wood3"], f, rz(33), studs=False, solid=False)
+b.part(site, "Scaffold plank", [SX, 31.15, SZ - 2.6], [7.7, 0.2, 1.3], P["plank"], studs=False)
+# The gantry: two masts and a beam over the middle, with a capstone on a rope.
+for sx in (-4.3, 4.3):
+    b.part(site, "Gantry mast", [SX + sx, 29.9, SZ], [0.6, 8.6, 0.6], P["wood2"], studs=False)
+b.part(site, "Gantry beam", [SX, 34.0, SZ], [9.4, 0.6, 0.6], P["wood"], studs=False)
+b.part(site, "Gantry rope", [SX, 32.9, SZ], [0.16, 1.7, 0.16], P["sand2"], studs=False, solid=False, mat=SMOOTH)
+b.part(site, "Capstone", [SX, 31.5, SZ], [1.7, 1.1, 1.7], P["slate3"], rot=ry(18))
+# What is being built, under its canvas.
+b.part(site, "Canvas cover", [SX, 27.3, SZ], [3.4, 3.4, 3.4], P["cream2"], rot=ry(8), studs=False, mat=SMOOTH)
+b.part(site, "Canvas cover", [SX + 0.1, 29.3, SZ - 0.1], [2.5, 0.9, 2.5], P["stone3"], rot=ry(26), studs=False, mat=SMOOTH)
+for y in (26.5, 28.2):
+    b.part(site, "Canvas rope", [SX, y, SZ], [3.6, 0.22, 3.6], P["wood2"], rot=ry(8), studs=False, mat=SMOOTH, solid=False)
+# Cut stone and planks waiting on the top step, and a work lamp on a post.
+for k, (dx, dy, dz, turn) in enumerate(((-2.9, 26.05, 2.7, 0), (-1.5, 26.05, 3.0, 8), (-2.3, 26.95, 2.8, -6))):
+    b.part(site, "Cut stone", [SX + dx, dy, SZ + dz], [1.3, 0.9, 1.0], P["slate3" if k != 1 else "slate2"], rot=ry(turn))
+for k in range(3):
+    b.part(site, "Plank stack", [SX + 2.6, 25.75 + k * 0.3, SZ + 2.9 - k * 0.1], [3.0, 0.3, 0.9], P["plank" if k % 2 == 0 else "wood3"], rot=ry(4 * k), studs=False)
+f = Frame(SX, 0, SZ, 45)
+glass = b.part(site, "Work lamp", [0.55, 29.2, -4.9], [0.6, 0.8, 0.6], "FFC15E", f, **GLOW)
+b.light(glass, "FFD79A", 14, 0.8)
+# Toward the square: a sign between two barriers.
+TOWARD = -59
+f = Frame(SX, 0, SZ, TOWARD)
+for sx in (-2.3, 2.3):
+    b.part(site, "Sign post", [sx, 25.75, 7.5], [0.45, 2.8, 0.45], P["wood2"], f, studs=False)
+b.part(site, "Sign frame", [0, 26.35, 7.5], [5.8, 1.7, 0.35], P["wood2"], f, studs=False)
+board = b.part(site, "Site sign", [0, 26.35, 7.72], [5.4, 1.3, 0.2], P["navy"], f, studs=False, mat=SMOOTH)
+b.lettering(board, "COMING SOON", 2, "FFF0B4", 40, 27, glow=2.6)
+for turn in (-30, 30):
+    f = Frame(SX, 0, SZ, TOWARD + turn)
+    for sx in (-1.5, 1.5):
+        b.part(site, "Barrier leg", [sx, 25.1, 8.2], [0.3, 1.5, 1.1], P["wood"], f, studs=False)
+    for k in range(6):
+        b.part(site, "Barrier stripe", [-1.5 + k * 0.6, 25.75, 8.2], [0.6, 0.6, 0.25], P["citrine" if k % 2 == 0 else "ink"], f, studs=False, mat=SMOOTH)
 
 # ---------------------------------------------------------------- market
 @thing
@@ -242,12 +304,14 @@ shops = {}
 for key, x, z, yaw, t1, t2, title in SHOPS:
     shops[key] = stall(key, group("Harbor Plaza", key), x, z, yaw, 24.48, t1, t2, title)
 
-# Banners stand at the shoulders of the two front stalls, clear of their counters.
+# A banner stands at the avenue shoulder of each front stall, clear of its counter. Each stall's other
+# shoulder faces the Enchanting Altar or the building site: from spawn those fill the gap between the
+# stalls exactly, so a banner there would stand in front of them.
 for key, s in (("Jobs", -1), ("Store", 1)):
     f, m = shops[key]
-    for t, tone, mark in ((-1, "plum", "citrine2"), (1, "honey", "violet")):
-        g = f.at([t * 10.2, 0, 2.6])
-        banner(plaza, g[0], 24.48, g[2], s * -46 + (0 if t > 0 else 180), tone, mark)
+    t, tone, mark = (1, "honey", "violet") if s < 0 else (-1, "plum", "citrine2")
+    g = f.at([t * 10.2, 0, 2.6])
+    banner(plaza, g[0], 24.48, g[2], s * -46 + (0 if t > 0 else 180), tone, mark)
 
 f, m = shops["Jobs"]
 board = b.part(m, "Notice cork", [0, 5.2, -3.3], [9.4, 4.4, 0.4], P["wood3"], f)
@@ -268,7 +332,8 @@ for i, (x, c) in enumerate(((-3.6, "violet"), (-1.2, "teal"), (1.2, "coral"), (3
 b.part(m, "Hat emblem", [0, 13.35, 0.4], [6.2, 0.9, 6.2], "CF7C98", f, mat=NEON, studs=False, solid=False, shadow=False)
 b.part(m, "Hat emblem", [0, 15.0, 0.4], [3.8, 2.6, 3.8], "CF7C98", f, mat=NEON, studs=False, solid=False, shadow=False)
 b.part(m, "Hat band", [0, 14.2, 0.4], [4.0, 0.8, 4.0], P["citrine"], f, mat=SMOOTH, studs=False, solid=False)
-cluster(m, 9.6, 0.2, -2.0, 1.6, (P["violet"], P["lilac"]), 3, fr=f)
+# On the shoulder toward the avenue, as the Jobs stall's crate is: the other side faces the building site.
+cluster(m, -9.8, 0.2, -1.6, 1.6, (P["violet"], P["lilac"]), 3, fr=f)
 
 f, m = shops["Supplies"]
 for i in range(3):
@@ -279,7 +344,7 @@ for i in range(3):
 b.part(m, "Lantern emblem", [0, 15.05, 0.4], [2.6, 3.0, 2.6], "E0BC78", f, mat=NEON, studs=False, solid=False)
 for y, s in ((13.2, 3.6), (16.9, 3.6), (17.6, 1.8)):
     b.part(m, "Lantern cap", [0, y, 0.4], [s, 0.7, s], P["iron"], f, mat=SMOOTH, studs=False, solid=False)
-for x, z in ((9.4, 1.8), (9.6, -1.4), (-9.4, 0.8)):
+for x, z in ((9.4, -3.6), (9.6, -6.4), (-9.4, 0.8)):  # the north pair stand at the back corner, clear of the altar
     barrel(m, *f.at([x, 0, z]), tone="wood3")
 
 f, m = shops["Book"]

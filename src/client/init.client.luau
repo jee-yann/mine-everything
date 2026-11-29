@@ -368,7 +368,7 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 				elseif a == "Shop" then "Upgrades under the cyan sign"
 				elseif a == "Supplies" then "Visit Field Supplies beside the market"
 				elseif a == "Jobs" then "Deliver materials at the Jobs board"
-				elseif a == "Enchant" then "The Enchanting Altar stands beside Field Supplies"
+				elseif a == "Enchant" then "The Enchanting Altar stands between Jobs and Field Supplies"
 				else "Outfitters at the pink stall",
 			W.gold
 		)

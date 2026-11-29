@@ -208,7 +208,7 @@ function Panel:press()
 	if self:busy() or player:GetAttribute("EnchantPending") then return end
 	self.reply, self.landed = nil, nil
 	if not self:atAltar() then
-		self.reply = "Visit the Enchanting Altar, beside Field Supplies, to roll."
+		self.reply = "Visit the Enchanting Altar, between Jobs and Field Supplies, to roll."
 	elseif (player:GetAttribute("Essence") or 0) < Enchants.rollCost then
 		self.reply = "Not enough Essence. Offer mystery ores to earn it."
 	else
@@ -230,7 +230,7 @@ function Panel:offer(name)
 	if self:busy() then return end
 	self.reply = nil
 	if not self:atAltar() then
-		self.reply = "Visit the Enchanting Altar, beside Field Supplies, to offer ore."
+		self.reply = "Visit the Enchanting Altar, between Jobs and Field Supplies, to offer ore."
 		Audio.denied()
 	else
 		self.menu.net.Action:FireServer("Infuse", name)
@@ -242,7 +242,7 @@ function Panel:undo()
 	if self:busy() then return end
 	self.reply = nil
 	if not self:atAltar() then
-		self.reply = "Visit the Enchanting Altar, beside Field Supplies, to take ore back."
+		self.reply = "Visit the Enchanting Altar, between Jobs and Field Supplies, to take ore back."
 		Audio.denied()
 	else
 		self.menu.net.Action:FireServer("InfuseUndo")
@@ -302,7 +302,7 @@ function Panel:refresh()
 	local pending = pendingId and Enchants.byId[pendingId]
 	local at = self:atAltar()
 	self.essence.Text = W.goldAmount(essence)
-	self.card.sub.Text = if at then "Roll powers for your pick with Essence." else "Powers for your pick. Roll at the altar beside Field Supplies."
+	self.card.sub.Text = if at then "Roll powers for your pick with Essence." else "Powers for your pick. Roll at the altar between Jobs and Supplies."
 
 	-- Offerings.
 	local any = false
@@ -398,7 +398,7 @@ function Panel:refresh()
 	self.rollPaint.Color = if self.live then green else grey
 	self.roll.Interactable = not pending and not self.asked
 	self.note.Text = self.reply or (if pending then "Keep it replaces the power in slot " .. pendingSlot .. "."
-		elseif not at then "Find the altar beside Field Supplies, west of spawn."
+		elseif not at then "Find the altar between Jobs and Field Supplies."
 		elseif not enough then "Mystery ores and the rebirth layers' ores give Essence."
 		elseif due then "Next roll is Legendary or better!"
 		else string.format("Legendary or better within %d rolls.", Enchants.pityAt - pity))
