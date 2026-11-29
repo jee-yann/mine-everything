@@ -76,9 +76,6 @@ report.OnServerEvent:Connect(function(player, stage, detail)
 		end
 	elseif stage == "walk" then
 		player.Character.HumanoidRootPart.Anchored = false
-	elseif stage == "renewalDeep" then
-		-- The test's shafts are only a couple of blocks deep, so that counts as deep for this renewal.
-		config.ReturnDepth = 1
 	elseif stage == "renewalReady" then
 		-- The renewal is for the whole server, so it comes once every miner is waiting for it.
 		renewalReady[player] = true
