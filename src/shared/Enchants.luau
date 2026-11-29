@@ -67,14 +67,19 @@ Enchants.offerings = {
 	Eternium = { min = "Divine" },
 }
 
--- Families: what a power does. `text` describes one power of the family.
+-- Families: what a power does. `text` describes one power of the family, `about` the family as a
+-- whole and `short` one power's numbers alone, for the list of every power on the Enchanting card.
 local families = {
 	cleave = {
 		name = "Cleave",
+		about = "A cut may break a 2×2",
+		short = function(e) return e.chance .. "% chance" end,
 		text = function(e) return string.format("%d%% chance a cut breaks a 2×2", e.chance) end,
 	},
 	bore = {
 		name = "Bore",
+		about = "A cut may also break the blocks behind it",
+		short = function(e) return string.format("%d%% · %d deep", e.chance, e.depth) end,
 		text = function(e)
 			return string.format("%d%% chance a cut also breaks the %s behind it", e.chance,
 				if e.depth == 1 then "block" else e.depth .. " blocks")
@@ -82,32 +87,46 @@ local families = {
 	},
 	quake = {
 		name = "Quake",
+		about = "A cut may break a 3×3",
+		short = function(e) return e.chance .. "% chance" end,
 		text = function(e) return string.format("%d%% chance a cut breaks a 3×3", e.chance) end,
 	},
 	nova = {
 		name = "Nova",
+		about = "Every so many cuts, a blast breaks all the rock around",
+		short = function(e) return string.format("every %d · reach %g", e.every, e.radius) end,
 		text = function(e) return string.format("Every %d cuts, breaks every block within %g blocks", e.every, e.radius) end,
 	},
 	lodestone = {
 		name = "Lodestone",
+		about = "Mining an ore pulls in more of it from nearby",
+		short = function(e) return string.format("%d more · reach %d", e.count, e.radius) end,
 		text = function(e)
 			return string.format("Mining an ore pulls in up to %d more of it from %d blocks around", e.count, e.radius)
 		end,
 	},
 	bounty = {
 		name = "Bounty",
+		about = "An ore you cut may give one more",
+		short = function(e) return e.chance .. "% chance" end,
 		text = function(e) return string.format("%d%% chance an ore you cut gives one more", e.chance) end,
 	},
 	swift = {
 		name = "Swift",
+		about = "The pick cuts faster",
+		short = function(e) return "+" .. e.speed .. "% speed" end,
 		text = function(e) return string.format("The pick cuts %d%% faster", e.speed) end,
 	},
 	attune = {
 		name = "Attune",
+		about = "An ore you cut may also give 1 Essence",
+		short = function(e) return e.chance .. "% chance" end,
 		text = function(e) return string.format("%d%% chance an ore you cut also gives 1 Essence", e.chance) end,
 	},
 }
 Enchants.families = families
+-- Listed in this order on the card.
+Enchants.familyOrder = { "cleave", "bore", "quake", "nova", "lodestone", "bounty", "swift", "attune" }
 
 local numerals = { "I", "II", "III", "IV", "V" }
 Enchants.list, Enchants.byId, Enchants.byRarity = {}, {}, {}
@@ -117,6 +136,7 @@ local function power(family, tier, rarity, fields, name)
 	entry.id = family .. tier
 	entry.name = name or (families[family].name .. " " .. numerals[tier])
 	entry.detail = families[family].text(entry)
+	entry.short = families[family].short(entry)
 	entry.color = Enchants.rarities[Enchants.rank[rarity]].color
 	table.insert(Enchants.list, entry)
 	Enchants.byId[entry.id] = entry

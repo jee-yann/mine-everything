@@ -35,12 +35,19 @@ end
 
 function Panel.new(menu)
 	local self = setmetatable({ menu = menu, slot = 1, random = Random.new() }, Panel)
-	local card = Card.new(menu, "Enchanting", "Enchant", "Enchanting", violet)
+	-- Two tabs: the altar itself, and every power there is to roll, with its numbers.
+	local card = Card.new(menu, "Enchanting", "Enchant", "Enchanting", violet, 574)
 	self.card = card
+	self.tabPaints = card:tabRow({ { "Altar", "Altar", "Enchant" }, { "Powers", "All powers", "Book" } }, function(key)
+		self.tab = key
+		self:refresh()
+	end)
+	self.tab = "Altar"
 	local body = card.body
-	body.Position = UDim2.fromOffset(11, 84)
 	local page = W.frame(body, "Page", 7, 7, 764, 408, W.panel)
 	page.BackgroundTransparency = 1
+	self.page = page
+	self:buildPowers(body)
 	body.CanvasSize = UDim2.fromOffset(0, 422)
 
 	-- Left: Essence, the pick's two slots and the roll button.
@@ -102,10 +109,14 @@ function Panel.new(menu)
 	end
 
 	-- Right, middle: ore for Essence.
-	words(page, "Offer ore for Essence", 268, 146, 340, 24, 19, nil, true)
+	W.largest(words(page, "Offer ore for Essence", 268, 146, 196, 24, 19, nil, true), 19, 13)
 	self.offerAll = W.button(page, "Offer all", 618, 144, 146, 28, rgb(240, 170, 50), "Offer all", "Buy")
 	self.offerAll.TextSize = 15
 	self.offerAll.Activated:Connect(function() self:offer("All") end)
+	-- Ore offered by mistake comes back, until a roll spends Essence.
+	self.takeBack = W.button(page, "Take back", 468, 144, 144, 28, rgb(110, 104, 170), "Take back", "Select")
+	self.takeBack.TextSize = 15
+	self.takeBack.Activated:Connect(function() self:undo() end)
 	self.chips = {}
 	for i, name in Enchants.essenceOrder do
 		local ore = Ores.byName[name]
@@ -156,6 +167,40 @@ function Panel.new(menu)
 		if card.modal.Visible then self:animate(os.clock()) end
 	end)
 	return self
+end
+
+-- Every power, a row for each kind: what it does, then each tier in its rarity's colour with its
+-- numbers. The rows are sized so all eight fit the card: on most screens its body doesn't scroll.
+function Panel:buildPowers(body)
+	local list = W.frame(body, "Powers", 7, 7, 764, 0, W.panel)
+	list.BackgroundTransparency, list.Visible = 1, false
+	self.powersPage, self.powerChips = list, {}
+	local intro = words(list, "", 4, 0, 756, 24, 15, pale, true)
+	intro.RichText = true
+	W.largest(intro, 15, 10)
+	self.powersIntro = intro
+	local y = 26
+	for _, key in Enchants.familyOrder do
+		local family = Enchants.families[key]
+		local row = tile(list, family.name, 0, y, 764, 43, deep, 10)
+		words(row, family.name, 14, 2, 150, 22, 20, nil, true)
+		W.largest(words(row, family.about, 14, 23, 150, 16, 11, pale, true), 11, 7)
+		local x = 170
+		for _, power in Enchants.list do
+			if power.family == key then
+				local chip = W.frame(row, power.id, x, 5, 114, 33, W.navy, 8)
+				chip.BackgroundTransparency = 0.35
+				local edge = W.stroke(chip, power.color, 2)
+				W.largest(words(chip, power.name, 4, 1, 106, 16, 14, power.color), 14, 10)
+				W.largest(words(chip, power.short, 4, 16, 106, 15, 12), 12, 9)
+				self.powerChips[power.id] = { chip = chip, edge = edge, color = power.color }
+				x += 118
+			end
+		end
+		y += 47
+	end
+	list.Size = UDim2.fromOffset(764, y)
+	self.powersHeight = y
 end
 
 function Panel:open()
@@ -211,6 +256,18 @@ function Panel:offer(name)
 		Audio.denied()
 	else
 		self.menu.net.Action:FireServer("Infuse", name)
+	end
+	self:refresh()
+end
+
+function Panel:undo()
+	if self:busy() then return end
+	self.reply = nil
+	if not self:atAltar() then
+		self.reply = "Visit the Enchanting Altar behind spawn to take ore back."
+		Audio.denied()
+	else
+		self.menu.net.Action:FireServer("InfuseUndo")
 	end
 	self:refresh()
 end
@@ -282,6 +339,24 @@ function Panel:refresh()
 		if held > 0 and not Enchants.offerings[chip.ore.name] then any = true end
 	end
 	self.offerAll.Visible = any
+	local back = player:GetAttribute("EssenceOffered") or 0
+	self.takeBack.Visible = back > 0 and essence >= back
+
+	-- The tabs. The list of powers marks the ones on the pick.
+	local listing = self.tab == "Powers"
+	Card.paintTabs(self.tabPaints, self.tab)
+	self.page.Visible, self.powersPage.Visible = not listing, listing
+	local worn = { [player:GetAttribute("Enchant1") or ""] = true, [player:GetAttribute("Enchant2") or ""] = true }
+	for id, chip in self.powerChips do
+		chip.edge.Thickness = if worn[id] then 4 else 2
+		chip.edge.Color = if worn[id] then rgb(255, 244, 170) else chip.color
+		chip.chip.BackgroundTransparency = if worn[id] then 0 else 0.35
+	end
+	local shares = {}
+	for _, rarity in Enchants.rarities do
+		table.insert(shares, W.colored(string.format("%s %g%%", rarity.name, rarity.chance), rarity.color))
+	end
+	self.powersIntro.Text = table.concat(shares, "  ·  ") .. "   ·   bright = on your pick"
 	for _, whole in self.wholes do
 		local held = player:GetAttribute("Held" .. whole.ore.name) or 0
 		whole.title.Text = shownName(player, whole.ore)

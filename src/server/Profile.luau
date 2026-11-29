@@ -623,19 +623,43 @@ end
 
 -- Offers ore from the pack for Essence: every `name`, or with "All" every ore that gives Essence
 -- except the ones that can pay for a roll themselves (Enchants.offerings), which are worth
--- choosing over. Returns the Essence gained and the ores offered.
+-- choosing over. Returns the Essence gained, the ores offered, and a record of exactly what went
+-- (each ore's count and purities) for Profile.takeBack.
 function Profile.infuse(p, name)
-	local gained, offered = 0, 0
+	local gained, offered, record = 0, 0, {}
 	for ore, each in Enchants.essence do
 		local count = p.bag[ore] or 0
 		if count > 0 and (name == ore or (name == "All" and not Enchants.offerings[ore])) then
+			record[ore] = { count = count, grades = if p.grades[ore] then table.clone(p.grades[ore]) else nil }
 			takeStack(p, ore, count)
 			gained += each * count
 			offered += count
 		end
 	end
 	p.essence += gained
-	return gained, offered
+	return gained, offered, record
+end
+
+-- Undoes offerings: `offered` is { essence = what they gave, ores = Profile.infuse's records, added
+-- up }. The ores come back as they were, purities and all, and the Essence goes. It needs that
+-- Essence still unspent and room in the pack. Returns the ores returned, or nil and why not.
+function Profile.takeBack(p, offered)
+	local total = 0
+	for _, entry in offered.ores do total += entry.count end
+	if total == 0 then return nil, "Nothing to take back" end
+	if p.essence < offered.essence then return nil, "That Essence has been spent" end
+	local room = Profile.stat(p, "Capacity") - Profile.used(p)
+	if room < total then return nil, string.format("Make room for %d ores in your pack first", total) end
+	for ore, entry in offered.ores do
+		p.bag[ore] = (p.bag[ore] or 0) + entry.count
+		if entry.grades then
+			local stock = p.grades[ore] or {}
+			for key, count in entry.grades do stock[key] = (stock[key] or 0) + count end
+			p.grades[ore] = stock
+		end
+	end
+	p.essence -= offered.essence
+	return total
 end
 
 -- Rolls a power for slot `slot`, paid with Essence, or with one `offering` ore from the pack.

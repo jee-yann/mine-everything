@@ -151,6 +151,32 @@ do
 	legacy.essence, legacy.enchants = nil, nil
 	local loaded = assert(Data.claim({ profile = legacy }, "new session", 1000)).profile
 	assert(loaded.essence == 0 and loaded.enchants.pity == 0 and loaded.enchants.rolls == 0)
+	-- Ore offered by mistake comes back as it was, purities and all, while the Essence is unspent
+	-- and the pack has room.
+	local giver = Profile.new()
+	Profile.recordCut(giver, "Amethyst", 240, Random.new(3))
+	Profile.recordCut(giver, "Amethyst", 240, Random.new(4))
+	Profile.recordCut(giver, "Voidshard", 560, Random.new(5))
+	local before = { Amethyst = table.clone(giver.grades.Amethyst), Voidshard = table.clone(giver.grades.Voidshard) }
+	local worth = Profile.value(giver.bag, giver.grades)
+	local gave, count, record = Profile.infuse(giver, "All")
+	assert(gave == 36 and count == 3 and record.Amethyst.count == 2 and not giver.bag.Amethyst and not giver.grades.Amethyst)
+	local offered = { essence = gave, ores = record }
+	giver.bag.Stone = Profile.stat(giver, "Capacity") - 2
+	local no, why = Profile.takeBack(giver, offered)
+	assert(not no and string.find(why, "room") and giver.essence == 36, "no room: nothing changes")
+	giver.bag.Stone = nil
+	assert(Profile.takeBack(giver, offered) == 3 and giver.essence == 0 and giver.bag.Amethyst == 2 and giver.bag.Voidshard == 1)
+	for name, grades in before do
+		for key, n in grades do assert(giver.grades[name][key] == n, name .. " keeps its purity") end
+	end
+	assert(Profile.value(giver.bag, giver.grades) == worth and Profile.valid(giver))
+	-- Spent Essence can't be taken back.
+	gave, count, record = Profile.infuse(giver, "All")
+	giver.essence -= 1
+	local spent, reason = Profile.takeBack(giver, { essence = gave, ores = record })
+	assert(not spent and string.find(reason, "spent") and not giver.bag.Amethyst)
+	assert(not Profile.takeBack(giver, { essence = 0, ores = {} }))
 	-- Selling the whole pack can leave the altar's ores; one sold by name always goes.
 	local seller = Profile.new()
 	seller.bag = { Coal = 3, Amethyst = 2 }
@@ -404,6 +430,34 @@ do
 	assert(panel.stageName.Text == "Quake II")
 	panel:message("Need 15 more Essence")
 	assert(panel.note.Text == "Need 15 more Essence")
+	-- Take back shows while what was offered is still unspent.
+	assert(not panel.takeBack.Visible)
+	attributes.Essence, attributes.EssenceOffered = 40, 30
+	panel:refresh()
+	assert(panel.takeBack.Visible)
+	attributes.Essence = 20
+	panel:refresh()
+	assert(not panel.takeBack.Visible, "some of it is spent")
+	-- The other tab lists every power with its numbers and marks the ones on the pick.
+	local listed = 0
+	for id, chip in panel.powerChips do
+		listed += 1
+		assert(Enchants.byId[id] and chip.chip.Parent, id)
+	end
+	assert(listed == #Enchants.list and panel.powersHeight <= 408, "every power, and the list fits the card")
+	assert(panel.page.Visible and not panel.powersPage.Visible)
+	panel.tab = "Powers"
+	attributes.Enchant2 = "swift5"
+	panel:refresh()
+	assert(panel.powersPage.Visible and not panel.page.Visible)
+	assert(panel.powerChips.cleave1.edge.Thickness == 4 and panel.powerChips.swift5.edge.Thickness == 4 and panel.powerChips.nova4.edge.Thickness == 2)
+	local quake = panel.powersPage.Quake.quake4
+	local texts = {}
+	for _, label in quake:GetChildren() do
+		if label:IsA("TextLabel") then texts[label.Text] = true end
+	end
+	assert(texts.Cataclysm and texts["40% chance"], "Cataclysm shows its numbers")
+	for _, power in Enchants.list do assert(#power.short > 0 and Enchants.families[power.family].about, power.id) end
 	overlay:Destroy()
 end
 print("PASS the Enchanting card: empty, waiting roll, locked slot, offerings")

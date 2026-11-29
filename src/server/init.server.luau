@@ -394,7 +394,13 @@ local function atCounter(player, prompt)
 		and (root.Position - prompt.Parent.Position).Magnitude <= prompt.MaxActivationDistance + 1
 end
 
-local counterFor = { Sell = "Sell", Buy = "Shop", Supply = "Supplies", Infuse = "Enchant", EnchantRoll = "Enchant" }
+local counterFor = { Sell = "Sell", Buy = "Shop", Supply = "Supplies", Infuse = "Enchant", InfuseUndo = "Enchant", EnchantRoll = "Enchant" }
+-- Ore offered for Essence can be taken back until a roll spends Essence. What was offered is kept
+-- for the visit only (session.offered), and EssenceOffered tells the client how much it gave.
+local function setOffered(player, s, offered)
+	s.offered = offered
+	player:SetAttribute("EssenceOffered", if offered then offered.essence else nil)
+end
 
 -- Sells the whole pack wherever the miner is (Sell Anywhere, Auto-Sell). Returns the gold.
 local function sellAll(player)
@@ -550,6 +556,8 @@ local function action(player, key, option, value)
 			net.Feedback:FireClient(player, "rebirth", false, "Find this rebirth's Starfalls first. The Rebirth card shows where.")
 			return
 		end
+		-- The old run's pack is gone, and with it the ore that could be taken back from the altar.
+		setOffered(player, s, nil)
 		local char = player.Character
 		if char then
 			char:SetAttribute("MiningSwing", nil)
@@ -639,6 +647,7 @@ local function action(player, key, option, value)
 		and key ~= "Pulse"
 		and key ~= "OwnerClear"
 		and key ~= "Infuse"
+		and key ~= "InfuseUndo"
 		and key ~= "EnchantRoll"
 		and key ~= "EnchantKeep"
 		and key ~= "Title"
@@ -741,12 +750,36 @@ local function action(player, key, option, value)
 		end
 	elseif key == "Infuse" and type(option) == "string" then
 		-- Ore from the pack for Essence: one kind, or "All".
-		local gained, offered = Profile.infuse(p, option)
+		local gained, offered, record = Profile.infuse(p, option)
 		if gained > 0 then
+			-- Added to anything offered earlier this visit, so one Take back returns it all.
+			local sum = s.offered or { essence = 0, ores = {} }
+			sum.essence += gained
+			for ore, entry in record do
+				local before = sum.ores[ore]
+				if before then
+					before.count += entry.count
+					before.grades = before.grades or {}
+					for grade, count in entry.grades or {} do before.grades[grade] = (before.grades[grade] or 0) + count end
+				else
+					sum.ores[ore] = entry
+				end
+			end
+			setOffered(player, s, sum)
 			sync(player, p)
 			net.Feedback:FireClient(player, "infused", gained, offered)
 		else
 			net.Feedback:FireClient(player, "enchantRefused", "Bring mystery ores from the mine to offer")
+		end
+	elseif key == "InfuseUndo" then
+		if not s.offered then return end
+		local returned, why = Profile.takeBack(p, s.offered)
+		if returned then
+			setOffered(player, s, nil)
+			sync(player, p)
+			net.Feedback:FireClient(player, "enchantRefused", string.format("Took back %d ore%s", returned, if returned == 1 then "" else "s"))
+		else
+			net.Feedback:FireClient(player, "enchantRefused", why)
 		end
 	elseif key == "EnchantRoll" then
 		-- `option` is the slot; `value` an ore to offer whole in place of Essence, or nil.
@@ -758,6 +791,8 @@ local function action(player, key, option, value)
 			return
 		end
 		if equipped then Enchanting.reset(player) end
+		-- Essence spent on a roll ends the chance to take ore back.
+		if value == nil then setOffered(player, s, nil) end
 		sync(player, p)
 		net.Feedback:FireClient(player, "enchantRoll", power.id, option, equipped)
 		-- A Mythic or Divine roll is told to the server.
