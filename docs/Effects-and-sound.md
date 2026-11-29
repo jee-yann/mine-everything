@@ -1,32 +1,35 @@
 # Effects and sound: where everything lives
 
-A map of every visual effect and sound cue, and the numbers to tune. Everything here was checked in a
-muted Studio build, so **all sound levels still need a listen**.
+A map of every visual effect and sound cue, and the numbers to tune. The sounds were written in a
+muted Studio build and have had one listen (30 Nov). The ore voices reworked after that listen
+(Copper, Iron, Silver, Sapphire, Platinum, Meteorite, Eclipsite, Dirt), the footsteps and the
+pick's-limit sound **still need a listen**.
 
 **The FX lab** (`lab/README.md`) is a small separate place for that: click any ore to break it, move a
-slider for each part of the break and each group of sounds, and play every cue and big moment. The
-two tables it drives are the game's own: `Effects.tune` (break effects) and `Audio.levels` (the
-sound mix), both 1 by default.
+slider for each part of the break and each group of sounds, reshape the sound of the ore you broke
+last, and play the pick's-limit sound, footsteps and big moments on their own. The tables it drives
+are the game's own: `Effects.tune` (break effects), `Audio.levels` (the sound mix), `Audio.voices`
+(each ore's break) and `Audio.limit`.
 
 ## Sound (`src/client/HarborAudio.luau`)
 
 | Moment | What plays | Tune |
 | --- | --- | --- |
 | Pick swing contact | `digSounds`: a short tap per ore, shaped by its family's EQ | `digSounds` levels (4th number), `familyMix` |
-| Block break | the ore's break voice; dirt crumble; rock grit; gem tinkle | `familyMix` (level and EQ per family: earth, rock, metal, crystal, celestial), `dirt`/`crumble`/`grit`/`tinkle` volumes |
+| Block break | the ore's break voice: a recorded body, then for some ores one or two soft glass notes chosen for what the ore is (a warm low pair for Copper, one low knock for Iron, a bright shimmer for Silver, a rising pair for Sapphire, a calm octave for Platinum, a deep note that rings on for Meteorite, a low and a high note together for Eclipsite); rock grit; gem tinkle | `Audio.voices[ore]` (`level`, `pitch`, `pings` as `{ semitones from C5, delay, level, ring }`), built from `signatures`, `pings` and `trim`; `familyMix` (level and EQ per family: earth, rock, metal, crystal, celestial) |
+| Dirt break | a soft thump, a gritty crunch, a crumble and a loose grain a moment later | the `dirt`, `crunch`, `crumble` and `grain` volumes in `Audio.ore` |
 | Rare find (Rare and up) | a glass-bell run: 2 notes for Rare up to 6 for Starfall, plus sparkle and tinkle from Legendary | `runs` (notes, level, ring per rarity), `scale` |
-| Rewards and unlocks | the cue palette (`cuesByName`): reward, upgrade, sale, unlock, title, purchase, lucky, starfall | each cue's notes `{ semitones, delay, level, ring }` and its layers (boom, clink, sparkle, tinkle) |
-| Mine renewal | `warn` for the 60, 30 and 10 second warnings, rising `Audio.tick`s for the last five seconds, `boards` when the doorway is boarded up, `open` when it reopens | the same cue fields |
-| A region reached for the first time this visit | `region`: a low open fifth | the same cue fields |
-| The bag fills | `full`: two soft falling notes, once, the moment it fills | the same cue fields |
+| Rewards, unlocks, sales, notices, mine renewal | the game's own sounds, unchanged: the reward pop at a pitch per event (`Audio.reward`) and the unlock notes (`Audio.unlock`) | the pitch passed to `fx:chime` in `src/client/init.client.luau` |
+| Starfall, for the miner who found it | the `starfall` cue: a low boom, a falling cascade of glass notes, sparkle and tinkle. Other miners hear the usual chime | `cuesByName.starfall` (notes `{ semitones, delay, level, ring }`, boom, sparkle, tinkle) |
+| The pick's limit | `Audio.peak`: three quiet glass notes (a low one, a fifth, a high octave) under the break of the hardest ore the miner's pick can cut (the ore's `hardness` equals the pick's Power). Not with the first pick, not for Starfall | `Audio.limit` (`notes`, `level`); `every = true` plays it under every ore, for testing |
+| Footsteps | `Audio.step`: a small crunch on dirt, sand and grass, a dry knock on rock, a light glassy tick on ore. One a stride; Roblox's own footstep loop is turned down to a quarter on those surfaces and untouched elsewhere | `steps` (region, pitch, level per kind); `STRIDE` and `UNDER` in `src/client/Footsteps.luau` |
 | A mining streak | the streak ladder (`Audio.pluck`): each block broken within 1.4 seconds of the last plays a soft pluck one step higher up a pentatonic scale; rock an octave lower and quieter than ore; it shimmers at the top instead of climbing into the harsh range | `Audio.ladder` (`style` rise, low or off; `window`; `level`) |
-| The whole mix | five groups inside the effects channel: taps, breaks, ladder, finds, cues | `Audio.levels` (1 is the designed level) |
+| The whole mix | six groups inside the effects channel: taps, breaks, ladder, finds, cues (the Starfall cascade and the purity gleam), steps | `Audio.levels` (1 is the designed level) |
 | Purity gleam (90% and up) | `Audio.gleam`: high glass notes a beat after the break; Flawless adds sparkle, Perfect a five-note rise with sparkle and tinkle | `gleams` (notes per level); silent under 90% so fast mining stays clean |
-| Crate spin ticks | `Audio.tick` | its level (0.22) and ring (0.14) |
 | Coins, XP orbs, UI buttons | unchanged pops and coin sample | `coins`, `orbs`, `voices` |
 
-Every celebration used to play the same UI pop; `Audio.reward` and `Audio.unlock` now map to cues, and
-the client's feedback handler (`src/client/init.client.luau`) picks a cue per event.
+An earlier pass gave every reward and notice a new glass-bell cue. They did not sound better than the
+originals, so only the ore sounds are new: everything else plays what it always played.
 
 ## Visual effects
 
@@ -61,8 +64,14 @@ sound that plays every second from grating. And a good hit is several small resp
 together (pop, flash, dust, pieces, glitter, a pluck), each one modest, with the big ones kept for
 rare finds. Reduce Motion drops the pop, flash, beam and rays.
 
+An ore should also sound like what it is. Where a recording alone was harsh (Iron and Silver's metal
+clank), hollow (Copper) or plain (Sapphire, Eclipsite, Meteorite), the body is now a softer
+recording that the first listen liked (coal's crunch, stone's knock, diamond's crack) and the ore's
+character comes from one or two quiet glass notes after it: low and warm for common metals, high and
+clean for precious ones, low and high together for the ores from the deepest layers.
+
 ## Still to do
 
-- Listen to every cue and ore family in the FX lab and set `Audio.levels` and `Effects.tune` by ear.
+- Listen to the reworked ores, the footsteps and the pick's-limit sound, and set them by ear: the FX
+  lab has sliders for each ore's body and glass notes and prints the line to keep.
 - The enchanting sounds and effects are Gian's and were left as they are.
-- Rebirth keeps its own cutscene sounds (`src/client/RebirthCutscene.luau`), which now use the cue palette.

@@ -4,9 +4,10 @@
 --
 --   Click (or tap) any ore block on the wall to break it. It grows back at once.
 --   The panel on the left sets the purity of the piece, how strong each part of the break is and
---   how loud each group of sounds is, and plays every reward cue and big moment.
---   "Numbers to keep" at the bottom is the text to send back (or paste into Effects.tune and
---   Audio.levels) once a setting feels right.
+--   how loud each group of sounds is. It has a play button for the pick's-limit sound, sliders for
+--   the sound of the ore you broke last, footsteps to preview, and the big moments.
+--   "Numbers to keep" at the bottom is the text to send back (or paste into Effects.tune,
+--   Audio.levels and Audio.voices) once a setting feels right.
 --
 -- See lab/README.md for how to build and open it.
 local Players = game:GetService("Players")
@@ -24,7 +25,9 @@ Audio.volume("EffectsVolume", 100)
 
 local rgb, V = Color3.fromRGB, Vector3.new
 local CELL = Config.Cell
-local state = { purity = 80, randomPurity = false, auto = false, quiet = false, music = 0 }
+local state = { purity = 80, randomPurity = false, auto = false, quiet = false, music = 0, limitEvery = false }
+-- The ore whose sound the "This ore's sound" sliders change: the one broken last.
+local chosen, choose = "Copper", nil
 local rolls = Random.new()
 
 -- ---------- the wall of ore blocks ----------
@@ -102,6 +105,8 @@ local function breakBlock(entry)
 		entry.part.Transparency = 1
 		if entry.relief then entry.relief.Parent = nil end
 		Audio.ore({ [ore.name] = 1 })
+		if Audio.limit.every and not ore.host then Audio.peak() end
+		if choose then choose(ore.name) end
 		fx:burst(at, 3, ore, state.quiet)
 		fx:labels({ [ore.name] = at }, { [ore.name] = 1 }, Vector3.zAxis, false)
 		if not ore.host then
@@ -270,14 +275,37 @@ end)
 local fxKeys = { "pop", "flash", "dust", "sparks", "chips", "ring", "light", "rays", "beam", "gleam" }
 local fxNames = { pop = "Block pop", flash = "Hit flash", dust = "Dust puff", sparks = "Sparks, shards and glitter", chips = "Flying pieces",
 	ring = "Shockwave ring", light = "Flash of light", rays = "Light rays and swirl", beam = "Beam over Epic finds", gleam = "Purity gleam" }
-local mixKeys = { "taps", "breaks", "ladder", "finds", "cues" }
-local mixNames = { taps = "Pick taps", breaks = "Block breaks", ladder = "Streak ladder", finds = "Rare-find chimes", cues = "Reward cues" }
+local mixKeys = { "taps", "breaks", "ladder", "finds", "cues", "steps" }
+local mixNames = { taps = "Pick taps", breaks = "Block breaks", ladder = "Streak ladder", finds = "Rare-find chimes", cues = "Starfall cascade",
+	steps = "Footsteps" }
 local keep
+-- Ores whose own sound was changed here, in the order they were touched.
+local touched = {}
+local function voiceLine(name)
+	local voice = Audio.voices[name]
+	local notes = {}
+	for _, n in voice.pings do
+		if n[3] > 0 then table.insert(notes, string.format("{ %d, %.2f, %.2f, %.2f }", n[1], n[2], n[3], n[4])) end
+	end
+	local body = "?"
+	for key, asset in Audio.bodies do
+		if asset == voice.body then body = key end
+	end
+	return string.format("%s: body = %s, length = %.2f, level = %.3f, pitch = %.2f, pings = { %s }", name, body, voice.length, voice.level, voice.pitch,
+		table.concat(notes, ", "))
+end
 local function numbers()
 	local a, b = {}, {}
 	for _, key in fxKeys do table.insert(a, string.format("%s = %.2f", key, Effects.tune[key])) end
 	for _, key in mixKeys do table.insert(b, string.format("%s = %.2f", key, Audio.mix[key].Volume)) end
-	return "Effects.tune = { " .. table.concat(a, ", ") .. " }\nAudio.levels = { " .. table.concat(b, ", ") .. " }\nAudio.ladder.style = \"" .. Audio.ladder.style .. "\""
+	local lines = {
+		"Effects.tune = { " .. table.concat(a, ", ") .. " }",
+		"Audio.levels = { " .. table.concat(b, ", ") .. " }",
+		"Audio.ladder.style = \"" .. Audio.ladder.style .. "\"",
+		string.format("Audio.limit.level = %.2f", Audio.limit.level),
+	}
+	for _, name in touched do table.insert(lines, voiceLine(name)) end
+	return table.concat(lines, "\n")
 end
 local function refreshAll()
 	for _, refresh in refreshers do refresh() end
@@ -286,16 +314,16 @@ end
 -- Starting points to compare. "As designed" is what the game ships with now.
 local presets = {
 	{ "As designed", { pop = 1, flash = 1, dust = 1, sparks = 1, chips = 1, ring = 1, light = 1, rays = 1, beam = 1, gleam = 1 },
-		{ taps = 1, breaks = 1, ladder = 1, finds = 1, cues = 1 }, "rise" },
+		{ taps = 1, breaks = 1, ladder = 1, finds = 1, cues = 1, steps = 1 }, "rise" },
 	-- Quiet taps and breaks under a clear ladder: the most like a tapping video.
 	{ "Soft", { pop = 0.8, flash = 0.6, dust = 1.2, sparks = 0.8, chips = 0.8, ring = 0.7, light = 0.6, rays = 0.6, beam = 0.8, gleam = 0.9 },
-		{ taps = 0.8, breaks = 0.7, ladder = 1.2, finds = 0.7, cues = 0.8 }, "rise" },
+		{ taps = 0.8, breaks = 0.7, ladder = 1.2, finds = 0.7, cues = 0.8, steps = 1 }, "rise" },
 	-- Everything turned up: the most eye candy.
 	{ "Punchy", { pop = 1.5, flash = 1.3, dust = 1, sparks = 1.5, chips = 1.4, ring = 1.3, light = 1.3, rays = 1.2, beam = 1.4, gleam = 1.2 },
-		{ taps = 1.15, breaks = 1.25, ladder = 1, finds = 1.1, cues = 1 }, "rise" },
+		{ taps = 1.15, breaks = 1.25, ladder = 1, finds = 1.1, cues = 1, steps = 1 }, "rise" },
 	-- Closest to a real pick on rock: no ladder, no pop, no beam, little dust.
 	{ "Plain", { pop = 0, flash = 0.5, dust = 0.6, sparks = 0.6, chips = 0.7, ring = 1, light = 0.8, rays = 0.5, beam = 0, gleam = 1 },
-		{ taps = 1, breaks = 1, ladder = 0, finds = 1, cues = 1 }, "off" },
+		{ taps = 1, breaks = 1, ladder = 0, finds = 1, cues = 1, steps = 1 }, "off" },
 }
 local ladderButtons = {}
 local function showLadder()
@@ -322,6 +350,66 @@ toggle("Random purity each time", "randomPurity")
 toggle("Hold to keep mining", "auto")
 toggle("Seen as another miner's break", "quiet")
 toggle("Reduce motion", "calm", function(on) player:SetAttribute("MenuMotion", not on) end)
+heading("Pick's limit")
+text("A small extra under the break of the hardest ore your pick can cut. Play it alone, or switch it on to hear it with every ore you break here.", 13, nil, false, 52)
+buttons({ { "▶  Play the pick's-limit sound", function() Audio.peak() end } }, 300)
+toggle("Play it with every ore I break", "limitEvery", function(on) Audio.limit.every = on end)
+slider("Its level", 0, 2.5, 0.05, function() return Audio.limit.level end, function(v) Audio.limit.level = v; if keep then keep.Text = numbers() end end)
+
+heading("This ore's sound")
+local chosenLabel = text("", 14, Color3.new(1, 1, 1), true, 24)
+text("Break an ore, then shape its sound: the recording it is cut from (its body), and up to two soft glass notes after it.", 13, nil, false, 38)
+local function changed()
+	if not table.find(touched, chosen) then table.insert(touched, chosen) end
+	if keep then keep.Text = numbers() end
+end
+local function voice() return Audio.voices[chosen] end
+-- The recording the body is cut from. The pick's taps follow once the choice is put in the game.
+local bodyButtons = {}
+local function showBody()
+	for key, b in bodyButtons do
+		b.BackgroundColor3 = if Audio.bodies[key] == voice().body then rgb(64, 140, 92) else rgb(62, 54, 86)
+	end
+end
+do
+	local row = Instance.new("Frame")
+	row.BackgroundTransparency, row.Size, row.AutomaticSize = 1, UDim2.new(1, 0, 0, 0), Enum.AutomaticSize.Y
+	local flow = Instance.new("UIGridLayout")
+	flow.CellSize, flow.CellPadding, flow.Parent = UDim2.fromOffset(96, 30), UDim2.fromOffset(6, 6), row
+	for _, pair in { { "knock", "Stone knock" }, { "crunch", "Coal crunch" }, { "clink", "Gold clink" }, { "clank", "Metal clank" },
+		{ "crack", "Crystal crack" }, { "ring", "Gem ring" } } do
+		bodyButtons[pair[1]] = button(row, pair[2], UDim2.fromOffset(96, 30), function()
+			voice().body = Audio.bodies[pair[1]]
+			showBody()
+			changed()
+			if byName[chosen] then breakBlock(byName[chosen]) end
+		end)
+	end
+	place(row)
+end
+slider("Body length", 0.08, 0.9, 0.01, function() return voice().length end, function(v) voice().length = v; changed() end,
+	function(v) return string.format("%.2f s", v) end)
+slider("Body level", 0, 0.4, 0.005, function() return voice().level end, function(v) voice().level = v; changed() end,
+	function(v) return string.format("%.3f", v) end)
+slider("Body pitch", 0.4, 2.2, 0.01, function() return voice().pitch end, function(v) voice().pitch = v; changed() end)
+for i = 1, 2 do
+	-- The ore's glass note `i`, made (silent) the first time a slider needs it.
+	local function ping(make)
+		local pings = voice().pings
+		if make then
+			for k = #pings + 1, i do pings[k] = { 0, if k == 1 then 0.02 else 0.09, 0, 0.5 } end
+		end
+		return pings[i]
+	end
+	slider("Glass note " .. i .. " level", 0, 0.4, 0.01, function() local n = ping() return if n then n[3] else 0 end,
+		function(v) ping(true)[3] = v; changed() end, function(v) return if v == 0 then "none" else string.format("%.2f", v) end)
+	slider("Glass note " .. i .. " pitch", -24, 28, 1, function() local n = ping() return if n then n[1] else 0 end,
+		function(v) ping(true)[1] = v; changed() end, function(v) return string.format("%+d semitones from C5", v) end)
+	slider("Glass note " .. i .. " ring", 0.05, 1.5, 0.05, function() local n = ping() return if n then n[4] else 0.5 end,
+		function(v) ping(true)[4] = v; changed() end, function(v) return string.format("%.2f s", v) end)
+end
+buttons({ { "▶  Break it again", function() if byName[chosen] then breakBlock(byName[chosen]) end end } }, 300)
+
 heading("Starting points")
 local presetRow = {}
 for _, preset in presets do
@@ -336,6 +424,13 @@ heading("Sound levels")
 for _, key in mixKeys do
 	slider(mixNames[key], 0, 2, 0.05, function() return Audio.mix[key].Volume end, function(v) Audio.mix[key].Volume = v; if keep then keep.Text = numbers() end end)
 end
+text("Footsteps: a few steps on each kind of ground.", 13)
+local function walk(kind)
+	return function()
+		for i = 0, 4 do task.delay(i * 0.31, Audio.step, kind) end
+	end
+end
+buttons({ { "On dirt", walk("earth") }, { "On rock", walk("rock") }, { "On ore", walk("gem") } }, 96)
 text("Streak ladder: each block you break soon after the last plays a pluck one step higher.", 13, nil, false, 38)
 do
 	local row = Instance.new("Frame")
@@ -363,38 +458,46 @@ local function face(entryName)
 	local entry = byName[entryName]
 	return if entry then entry.at else V(shift, floor + 6, depth)
 end
+-- The sounds are the game's own (the reward pop and the unlock notes), as the game plays them.
 buttons({
-	{ "Level up", function() Audio.cue("title"); Celebrate.levelUp() end },
-	{ "Upgrade", function() Audio.cue("upgrade"); Celebrate.upgrade(rgb(120, 220, 255)) end },
+	{ "Level up", function() Audio.unlock(true); Celebrate.levelUp() end },
+	{ "Upgrade", function() Audio.reward(1.55); Celebrate.upgrade(rgb(120, 220, 255)) end },
 	{ "Starfall", function() Audio.cue("starfall"); Celebrate.starfall(face("Starfall")) end },
-	{ "Small sale", function() Audio.cue("sale"); Celebrate.sale(counter.Position, 120) end },
-	{ "Huge sale", function() Audio.cue("sale"); Celebrate.sale(counter.Position, 4000000) end },
-	{ "New region", function() Audio.cue("region"); Celebrate.region(rgb(140, 220, 255)) end },
-	{ "Boards go up", function() Audio.cue("boards"); Celebrate.boardsUp(doorway) end },
-	{ "Mine opens", function() Audio.cue("open"); Celebrate.mineOpen(doorway) end },
+	{ "Small sale", function() Audio.reward(1.45); Celebrate.sale(counter.Position, 120) end },
+	{ "Huge sale", function() Audio.reward(1.45); Celebrate.sale(counter.Position, 4000000) end },
+	{ "New region", function() Celebrate.region(rgb(140, 220, 255)) end },
+	{ "Boards go up", function() Audio.reward(1.9); Celebrate.boardsUp(doorway) end },
+	{ "Mine opens", function() Audio.reward(1.65); Celebrate.mineOpen(doorway) end },
 }, 146)
-heading("Every cue")
-local cueRow = {}
-for _, name in { "reward", "upgrade", "sale", "unlock", "title", "purchase", "lucky", "starfall", "warn", "boards", "open", "region", "full" } do
-	table.insert(cueRow, { name, function() Audio.cue(name) end })
-end
-table.insert(cueRow, { "tick", function() Audio.tick(1) end })
+heading("Purity gleam")
+local gleamRow = {}
 for level = 3, 5 do
-	table.insert(cueRow, { "gleam " .. level, function() Audio.gleam(level) end })
+	table.insert(gleamRow, { "gleam " .. level, function() Audio.gleam(level) end })
 end
-buttons(cueRow, 96)
+buttons(gleamRow, 96)
 heading("Numbers to keep")
-text("Send these two lines back once a setting feels right.", 13)
+text("Send these lines back once a setting feels right. Each ore you reshaped gets a line of its own.", 13, nil, false, 38)
 keep = Instance.new("TextBox")
-keep.Size, keep.BackgroundColor3 = UDim2.new(1, 0, 0, 132), rgb(16, 13, 24)
+keep.Size, keep.AutomaticSize, keep.BackgroundColor3 = UDim2.new(1, 0, 0, 150), Enum.AutomaticSize.Y, rgb(16, 13, 24)
 keep.TextSize, keep.TextColor3, keep.Font = 12, rgb(190, 245, 255), Enum.Font.Code
 keep.TextWrapped, keep.TextXAlignment, keep.TextYAlignment = true, Enum.TextXAlignment.Left, Enum.TextYAlignment.Top
 keep.ClearTextOnFocus, keep.TextEditable, keep.MultiLine = false, false, true
 Instance.new("UICorner", keep).CornerRadius = UDim.new(0, 8)
 place(keep)
+choose = function(name)
+	if not Audio.voices[name] then
+		chosenLabel.Text = chosen .. "   (" .. name .. " has no sliders)"
+		return
+	end
+	chosen = name
+	chosenLabel.Text = name
+	showBody()
+	for _, refresh in refreshers do refresh() end
+end
+choose(chosen)
 refreshAll()
 
--- For automated checks: script.Command:Fire("break", "Gold"), ("preset", 2), ("moment", "Mine opens").
+-- For automated checks: script.Command:Fire("break", "Gold"), ("preset", 2), ("purity", 97), ("peak"), ("walk", "earth").
 local command = Instance.new("BindableEvent")
 command.Name, command.Parent = "Command", script
 command.Event:Connect(function(what, value)
@@ -405,6 +508,10 @@ command.Event:Connect(function(what, value)
 	elseif what == "purity" and type(value) == "number" then
 		state.purity = value
 		refreshAll()
+	elseif what == "peak" then
+		Audio.peak()
+	elseif what == "walk" then
+		walk(value)()
 	end
 end)
 script:SetAttribute("Ready", true)

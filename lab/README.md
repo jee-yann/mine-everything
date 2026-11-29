@@ -22,6 +22,14 @@ rojo build lab/ore-range.project.json -o build/OreRange.rbxl
 Open `build/OreRange.rbxl` in Studio, press **Play** and walk through the arch. In any other
 Studio session of the game, `/test range` in chat turns it on (and off again).
 
+While the range is on, a small **Ore range sound test** box sits at the left of the screen:
+
+- **Play pick's limit** plays the pick's-limit sound on its own. In the game it plays under the break
+  of the hardest ore your pick can cut, which the range's top pick only meets on the deepest ores.
+- **Limit on every ore** plays it under every ore you break in the range, to hear it against each one.
+- **Footsteps** steps through Normal, Loud, Off and Quiet. Walk along the dirt rows and over the ore
+  blocks to hear the difference.
+
 `lab/ore-range.project.json` is `default.project.json` with one attribute added (`OreRange` on
 ReplicatedStorage). If the main project file changes, copy the change across.
 
@@ -52,15 +60,22 @@ Open `build/FxLab.rbxlx` in Roblox Studio and press **Play**. Turn your sound on
   *Glass rise*, *Low, woody* and *Off* while holding the button down on a row of blocks.
 - **Break effects** and **Sound levels**: a slider for each part of the break and each group of
   sounds. 1.00 is the designed amount, 0 turns it off.
-- **Big moments** and **Every cue**: level up, upgrade, Starfall, a sale, a new region, the renewal
-  boards going up and the mine reopening, and each reward sound on its own.
+- **Pick's limit**: a play button for the pick's-limit sound on its own, a switch to hear it with
+  every ore you break, and its level.
+- **This ore's sound**: sliders for the ore you broke last. *Body* is the recording (level and
+  pitch); the two *glass notes* are the soft notes after it (level, pitch in semitones, how long it
+  rings). Set a note's level to 0 to remove it. *Break it again* replays the ore.
+- **Footsteps**: a few steps on dirt, on rock and on ore, and a level for them under *Sound levels*.
+- **Big moments** and **Purity gleam**: level up, upgrade, Starfall, a sale, a new region, the renewal
+  boards going up and the mine reopening, with the game's own sounds, and the three gleam levels.
 
 ## Keep a setting
 
-**Numbers to keep** at the bottom of the panel shows two lines. Send them back, or paste them into
-the game:
+**Numbers to keep** at the bottom of the panel shows the settings as text, with one more line for
+each ore whose sound you reshaped. Send them back, or paste them into the game:
 
 - `Effects.tune` near the top of `src/client/Effects.luau`
-- `Audio.levels` near the top of `src/client/HarborAudio.luau`
+- `Audio.levels`, `Audio.limit` and the `signatures`, `pings` and `trim` tables behind `Audio.voices`
+  in `src/client/HarborAudio.luau`
 
-Those two tables are the only place the settings live, so the game and the lab always agree.
+Those tables are the only place the settings live, so the game and the lab always agree.

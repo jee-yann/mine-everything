@@ -18,7 +18,8 @@ local filmEffects = channel("Starfall effects")
 --   taps    the pick striking a block        breaks  a block breaking
 --   finds   the chime run of a rare find     cues    rewards, unlocks and other moments
 --   ladder  the rising pluck of a mining streak (Audio.ladder)
-Audio.levels = { taps = 1, breaks = 1, finds = 1, cues = 1, ladder = 1 }
+--   steps   footsteps on dirt, rock and ore (Audio.step)
+Audio.levels = { taps = 1, breaks = 1, finds = 1, cues = 1, ladder = 1, steps = 1 }
 local mix = {}
 for key, level in Audio.levels do
 	local group = Instance.new("SoundGroup")
@@ -131,11 +132,11 @@ local signatures = {
 	{ "Stone", 9118628948, 0.15, 0.98, 0.18 },
 	{ "Coal", 9125869505, 0.13, 0.94, 0.22 },
 	{ "Pyrite", 9113849492, 0.15, 1.35, 0.30 },
-	{ "Copper", 9118608006, 0.19, 1.45, 0.33 },
+	{ "Copper", 9113849492, 0.19, 1.10, 0.40 },
 	{ "Quartz", 9116394545, 0.16, 1.60, 0.50 },
-	{ "Iron", 9116673915, 0.14, 0.95, 0.40 },
+	{ "Iron", 9118628948, 0.14, 0.80, 0.20 },
 	{ "Garnet", 9116395089, 0.18, 1.30, 0.60 },
-	{ "Silver", 9116673915, 0.16, 1.25, 0.40 },
+	{ "Silver", 9116394545, 0.16, 1.00, 0.30 },
 	{ "Gold", 9113849492, 0.19, 1.18, 0.48 },
 	{ "Sunstone", 9113849492, 0.20, 1.00, 0.60 },
 	{ "Opal", 9116394545, 0.19, 1.20, 0.70 },
@@ -143,16 +144,16 @@ local signatures = {
 	{ "Diamond", 9116394545, 0.20, 1.34, 0.70 },
 	{ "Jade", 9116395089, 0.20, 0.95, 0.75 },
 	{ "Emerald", 9116395089, 0.22, 1.08, 0.85 },
-	{ "Platinum", 9116673915, 0.17, 1.10, 0.45 },
+	{ "Platinum", 9113849492, 0.17, 1.50, 0.40 },
 	{ "Lumenite", 9116395089, 0.22, 1.36, 0.85 },
 	{ "Obsidian", 9116394545, 0.20, 0.80, 0.70 },
 	{ "Amethyst", 9116394545, 0.20, 1.18, 0.74 },
 	{ "Ruby", 9116395089, 0.21, 1.25, 0.80 },
 	{ "Mithril", 9116673915, 0.18, 1.40, 0.50 },
-	{ "Sapphire", 9116395089, 0.20, 1.42, 0.77 },
+	{ "Sapphire", 9116394545, 0.20, 1.05, 0.60 },
 	{ "Brimstone", 9125869505, 0.17, 1.10, 0.40 },
 	{ "Aquamarine", 9116394545, 0.21, 1.50, 0.80 },
-	{ "Meteorite", 9116673915, 0.20, 0.70, 0.55 },
+	{ "Meteorite", 9125869505, 0.20, 0.78, 0.30 },
 	{ "Moonstone", 9116395089, 0.22, 1.15, 0.85 },
 	{ "Emberglass", 9116394545, 0.23, 0.90, 0.75 },
 	{ "Adamantite", 9116673915, 0.22, 0.85, 0.60 },
@@ -162,7 +163,7 @@ local signatures = {
 	{ "Duskiron", 9116673915, 0.22, 0.62, 0.60 },
 	{ "Magmacore", 9116394545, 0.24, 0.62, 0.85 },
 	{ "Prismheart", 9116395089, 0.24, 1.72, 0.90 },
-	{ "Eclipsite", 9113849492, 0.25, 0.82, 0.80 },
+	{ "Eclipsite", 9116395089, 0.25, 0.70, 0.90 },
 	{ "Astralite", 9116394545, 0.25, 1.75, 0.90 },
 	{ "Eternium", 9116395089, 0.26, 1.90, 0.90 },
 	{ "Starfall", 9116395089, 0.24, 1.6, 0.90 },
@@ -213,7 +214,14 @@ dirt.PlaybackRegion = NumberRange.new(0.026, 0.20)
 equalize(dirt, { 2, -2, -9 })
 local crumble = sound("Dirt crumble", "rbxassetid://9114657970", 0.07, 0.72)
 crumble.PlaybackRegionsEnabled, crumble.PlaybackRegion = true, NumberRange.new(0.04, 0.24)
-equalize(crumble, { 0, -2, -10 })
+equalize(crumble, { 0, -1, -4 })
+-- Dirt's crunch: coal's gritty recording, pitched down, and a second loose grain.
+local crunch = sound("Dirt crunch", "rbxassetid://9125869505", 0.1, 0.7)
+crunch.PlaybackRegionsEnabled, crunch.PlaybackRegion = true, NumberRange.new(0, 0.2)
+equalize(crunch, { 1, 0, -3 })
+local grain = sound("Dirt grain", "rbxassetid://9114657970", 0.07, 1.15)
+grain.PlaybackRegionsEnabled, grain.PlaybackRegion = true, NumberRange.new(0.04, 0.16)
+equalize(grain, { -4, 0, -2 })
 local grit = sound("Rock grit", "rbxassetid://9114657970", 0.09, 1.02)
 grit.PlaybackRegionsEnabled, grit.PlaybackRegion = true, NumberRange.new(0.04, 0.19)
 -- Crystal fragments (Pro Sound Effects, also in the film) give gems their tinkle.
@@ -222,15 +230,55 @@ tinkle.PlaybackRegionsEnabled, tinkle.PlaybackRegion = true, NumberRange.new(1.0
 equalize(tinkle, { -20, -2, 2 })
 local variation = Random.new()
 
+-- A few ores keep more of the low end than their family does, so they sound full instead of thin.
+local bodyEq = { Copper = { -4, 0, -1 }, Iron = { -3, 0, -5 }, Meteorite = { 0, 0, -2 } }
 local oreVoices = {}
 for _, cue in signatures do
 	local mix = familyMix[familyOf(cue[1])]
 	local s = sound(cue[1] .. " break", "rbxassetid://" .. cue[2], mix.level, cue[4])
 	s.PlaybackRegionsEnabled = true
 	s.PlaybackRegion = NumberRange.new(0, cue[5])
-	equalize(s, mix.eq)
+	equalize(s, bodyEq[cue[1]] or mix.eq)
 	oreVoices[cue[1]] = s
 end
+
+-- Each ore's break in one place, so it can be tuned by ear (the FX lab has controls for all of it):
+--   body    the recording it is cut from (one of Audio.bodies)      length  seconds of it that play
+--   level, pitch   of that recording
+--   pings   soft glass notes that follow it, each { semitones above C5, delay, level, ring }
+-- The pings give an ore its character where a recording alone was too harsh, too hollow or too
+-- plain, and each is chosen for what the ore is:
+--   Copper     the clink Pyrite and Gold use, a little lower, and a warm low pair like a coin set down
+--   Iron       stone's knock and one short low note: heavy and plain, and quiet
+--   Silver     a short crystal crack and a bright, clean two-note shimmer
+--   Sapphire   the crack Diamond uses and a rising pair, clear as a drop of water
+--   Platinum   a bright clink and a calm octave, finer than gold
+--   Meteorite  coal's crunch, lower, and a deep note that rings on: a fallen star still humming
+--   Eclipsite  a long gem ring with a low note and a high one together: the dark and the ring of light
+Audio.bodies = { knock = 9118628948, crunch = 9125869505, clink = 9113849492, clank = 9116673915, crack = 9116394545, ring = 9116395089 }
+local pings = {
+	Copper = { { -5, 0.02, 0.16, 0.45 }, { 2, 0.07, 0.1, 0.5 } },
+	Iron = { { -12, 0.01, 0.12, 0.2 } },
+	Silver = { { 16, 0.02, 0.14, 0.6 }, { 23, 0.09, 0.1, 0.7 } },
+	Sapphire = { { 4, 0.03, 0.14, 0.4 }, { 9, 0.1, 0.16, 0.6 } },
+	Platinum = { { 12, 0.03, 0.12, 0.7 }, { 19, 0.1, 0.08, 0.8 } },
+	Meteorite = { { -17, 0.01, 0.2, 1.0 }, { 7, 0.12, 0.07, 0.7 } },
+	Eclipsite = { { -12, 0.02, 0.18, 1.1 }, { 19, 0.06, 0.14, 1.2 } },
+}
+-- A break's level against its family's (Coal and Iron sit a little lower).
+local trim = { Coal = 0.8, Iron = 0.9, Meteorite = 1.2 }
+Audio.voices = {}
+for _, cue in signatures do
+	Audio.voices[cue[1]] = {
+		body = cue[2],
+		length = cue[5],
+		level = familyMix[familyOf(cue[1])].level * (trim[cue[1]] or 1),
+		pitch = cue[4],
+		pings = pings[cue[1]] or {},
+	}
+end
+-- Diamond and Amethyst keep the contact they always had (copper's old recording).
+local glassTap = { SoundId = "rbxassetid://9118608006" }
 
 -- Short contact transients leave room for the longer break and discovery sounds. `eq` (optional)
 -- shapes the tap the same way as its family's break.
@@ -238,16 +286,13 @@ local function tap(source, from, to, pitch, volume, eq)
 	return { asset = source.SoundId, region = NumberRange.new(from, to), pitch = pitch, volume = volume, eq = eq }
 end
 local digSounds = {
-	Dirt = { tap(dirt, 0.033, 0.16, 1.0, 0.12, { 2, -2, -9 }), tap(crumble, 0.05, 0.16, 0.8, 0.05, { 0, -2, -10 }) },
+	Dirt = { tap(dirt, 0.033, 0.16, 1.0, 0.1, { 2, -2, -9 }), tap(crumble, 0.05, 0.16, 0.85, 0.09, { 0, -1, -4 }) },
 	Stone = { tap(oreVoices.Stone, 0.025, 0.15, 0.90, 0.16) },
-	Coal = { tap(oreVoices.Coal, 0, 0.13, 0.86, 0.15) },
-	Copper = { tap(oreVoices.Copper, 0, 0.12, 1.16, 0.14, familyMix.metal.eq), tap(oreVoices.Iron, 0.02, 0.10, 1.42, 0.05, familyMix.metal.eq) },
-	Iron = { tap(oreVoices.Iron, 0.012, 0.13, 0.96, 0.11, familyMix.metal.eq) },
+	Coal = { tap(oreVoices.Coal, 0, 0.13, 0.86, 0.12) },
 	Gold = { tap(oreVoices.Stone, 0.03, 0.11, 1.08, 0.13), tap(oreVoices.Gold, 0.09, 0.17, 1.18, 0.13) },
-	Diamond = { tap(oreVoices.Copper, 0, 0.09, 1.52, 0.14), tap(oreVoices.Diamond, 0.12, 0.31, 1.55, 0.12) },
+	Diamond = { tap(glassTap, 0, 0.09, 1.52, 0.14), tap(oreVoices.Diamond, 0.12, 0.31, 1.55, 0.12) },
 	Emerald = { tap(oreVoices.Stone, 0.025, 0.14, 1.18, 0.15), tap(oreVoices.Emerald, 0.15, 0.34, 1.03, 0.12) },
-	Amethyst = { tap(oreVoices.Copper, 0, 0.10, 0.92, 0.14), tap(oreVoices.Amethyst, 0.67, 0.83, 0.94, 0.14) },
-	Sapphire = { tap(oreVoices.Iron, 0.012, 0.11, 1.22, 0.13), tap(oreVoices.Sapphire, 0.36, 0.55, 1.42, 0.13) },
+	Amethyst = { tap(glassTap, 0, 0.10, 0.92, 0.14), tap(oreVoices.Amethyst, 0.67, 0.83, 0.94, 0.14) },
 	Emberglass = { tap(oreVoices.Coal, 0.38, 0.51, 1.22, 0.17), tap(oreVoices.Emberglass, 0.66, 0.82, 0.76, 0.13) },
 	Starfall = { tap(oreVoices.Gold, 0.09, 0.17, 1.58, 0.13), tap(oreVoices.Starfall, 1.32, 1.53, 1.86, 0.17) },
 }
@@ -380,11 +425,18 @@ function Audio.ore(loot)
 			rock = rock or kind == "rock"
 			local ore = Ores.byName[cue[1]]
 			best = math.max(best, if ore then Ores.rarityRank[ore.rarity] else 0)
-			local voice = oreVoices[cue[1]]
+			local voice, tuned = oreVoices[cue[1]], Audio.voices[cue[1]]
 			task.delay(delay, function()
-				voice.PlaybackSpeed = cue[4] * variation:NextNumber(0.98, 1.02)
+				local asset = "rbxassetid://" .. tuned.body
+				if voice.SoundId ~= asset then voice.SoundId = asset end
+				voice.PlaybackRegion = NumberRange.new(0, tuned.length)
+				voice.Volume = tuned.level
+				voice.PlaybackSpeed = tuned.pitch * variation:NextNumber(0.98, 1.02)
 				voice.TimePosition = 0
 				voice:Play()
+				for _, n in tuned.pings do
+					Audio.ping(n[1], n[2], n[3], n[4])
+				end
 			end)
 			delay += 0.025
 		end
@@ -392,11 +444,18 @@ function Audio.ore(loot)
 	-- Earth crumbles softly, and steps back further when the block also held ore.
 	if loot.Dirt then
 		local under = if hasOre then 0.5 else 1
-		dirt.Volume, dirt.PlaybackSpeed = 0.16 * under, variation:NextNumber(0.83, 0.91)
+		dirt.Volume, dirt.PlaybackSpeed = 0.1 * under, variation:NextNumber(0.83, 0.91)
 		dirt.TimePosition = dirt.PlaybackRegion.Min
 		dirt:Play()
-		crumble.Volume, crumble.PlaybackSpeed, crumble.TimePosition = 0.07 * under, variation:NextNumber(0.66, 0.78), 0.04
+		-- The crunch: a gritty bite, then two loose grains settling just after it.
+		crunch.Volume, crunch.PlaybackSpeed, crunch.TimePosition = 0.1 * under, variation:NextNumber(0.66, 0.76), 0
+		crunch:Play()
+		crumble.Volume, crumble.PlaybackSpeed, crumble.TimePosition = 0.12 * under, variation:NextNumber(0.8, 0.95), 0.04
 		crumble:Play()
+		task.delay(0.055, function()
+			grain.Volume, grain.PlaybackSpeed, grain.TimePosition = 0.07 * under, variation:NextNumber(1.05, 1.3), 0.04
+			grain:Play()
+		end)
 	end
 	if rock then
 		grit.PlaybackSpeed, grit.TimePosition = variation:NextNumber(1.0, 1.18), 0.04
@@ -473,11 +532,10 @@ function Audio.bind(button, cue)
 	end
 end
 
--- The game's celebration palette. Every reward, unlock and big moment used to play the same UI pop at
--- a different pitch, so an upgrade, a level-up and a Starfall all sounded alike. Now they share one
--- soft glass-bell synth (the film's "Star harmonics", like the ore finds) in their own shapes, plus a
--- few recorded layers for the big ones. A separate pool of voices keeps cues from cutting off an ore
--- find's run.
+-- A soft glass-bell synth (the film's "Star harmonics", like the ore finds) for the two moments that
+-- belong to an ore: the Starfall cascade and the purity gleam. Rewards, unlocks, sales and notices
+-- keep the game's own sounds (Audio.reward, Audio.unlock). A separate pool of voices keeps these
+-- from cutting off an ore find's run.
 local cueBells, nextCue = {}, 0
 for i = 1, 10 do
 	local s = sound("Cue bell " .. i, "rbxasset://sounds/volume_slider.ogg", 0, 1)
@@ -550,13 +608,76 @@ function Audio.pluck(mineral)
 	end)
 	fade:Play()
 end
+-- The soft glass notes after an ore's break (Audio.voices). Their own voices, in the breaks group.
+local pingBells, nextPing = {}, 0
+for i = 1, 8 do
+	local s = sound("Ore ping " .. i, "rbxasset://sounds/volume_slider.ogg", 0, 1)
+	s.PlaybackRegionsEnabled, s.Looped = true, true
+	s.PlaybackRegion = NumberRange.new(BELL_FIRST, BELL_LAST)
+	s.LoopRegion = s.PlaybackRegion
+	local room = Instance.new("ReverbSoundEffect")
+	room.DecayTime, room.WetLevel, room.Parent = 1.2, -10, s
+	pingBells[i] = s
+end
+function Audio.ping(semis, delay, level, length)
+	task.delay(delay or 0, function()
+		nextPing = nextPing % #pingBells + 1
+		local s = pingBells[nextPing]
+		s:Stop()
+		s.PlaybackSpeed = note(semis) * variation:NextNumber(0.996, 1.004) / BELL_HZ
+		s.Volume, s.TimePosition = level, BELL_FIRST
+		s:Play()
+		local fade = TweenService:Create(s, TweenInfo.new(length, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), { Volume = 0 })
+		fade.Completed:Once(function(state)
+			if state == Enum.PlaybackState.Completed then s:Stop() end
+		end)
+		fade:Play()
+	end)
+end
+-- The pick's limit: a small extra when a miner cuts the hardest ore their pick can cut. A low note
+-- that swells under the break and a quiet fifth above it, so it feels like the pick gave everything.
+-- `level` scales the whole sound. `every` plays it under every ore, for listening in Studio (the ore
+-- range and the FX lab have a switch for it).
+Audio.limit = { notes = { { -12, 0.05, 0.14, 0.7 }, { -5, 0.11, 0.1, 0.8 }, { 12, 0.2, 0.06, 0.9 } }, level = 1, every = false }
+function Audio.peak()
+	for _, n in Audio.limit.notes do
+		Audio.ping(n[1], n[2], n[3] * Audio.limit.level, n[4])
+	end
+end
+-- Footsteps on the mine's blocks and on soft ground (Client.Footsteps): "earth" a small crunch,
+-- "rock" a dry knock, "gem" (ore of any kind) a light glassy tick. Quiet, and never quite the same
+-- twice. Each is { voice, region start, region end, pitch, level }.
+local steps = {
+	earth = { sound("Step earth", "rbxassetid://9114657970", 0.07, 0.85), 0.04, 0.15, 0.85, 0.07 },
+	rock = { sound("Step rock", "rbxassetid://9118628948", 0.05, 1.1), 0.025, 0.1, 1.1, 0.05 },
+	gem = { sound("Step gem", "rbxassetid://9116394545", 0.035, 1.5), 0, 0.07, 1.5, 0.035 },
+}
+for _, step in steps do
+	step[1].PlaybackRegionsEnabled, step[1].PlaybackRegion = true, NumberRange.new(step[2], step[3])
+end
+equalize(steps.earth[1], { 0, -1, -4 })
+-- Dirt's gritty bite under the earth step, so walking on dirt crunches the way breaking it does.
+local stepCrunch = sound("Step crunch", "rbxassetid://9125869505", 0.035, 0.72)
+stepCrunch.PlaybackRegionsEnabled, stepCrunch.PlaybackRegion = true, NumberRange.new(0, 0.11)
+equalize(stepCrunch, { 1, 0, -3 })
+function Audio.step(kind)
+	local step = steps[kind]
+	if not step then return end
+	local s = step[1]
+	s.Volume = step[5] * variation:NextNumber(0.8, 1.1)
+	s.PlaybackSpeed = step[4] * variation:NextNumber(0.92, 1.08)
+	s.TimePosition = step[2]
+	s:Play()
+	if kind == "earth" then
+		stepCrunch.Volume, stepCrunch.PlaybackSpeed = 0.035 * variation:NextNumber(0.7, 1.1), variation:NextNumber(0.66, 0.8)
+		stepCrunch.TimePosition = 0
+		stepCrunch:Play()
+	end
+end
 -- A recorded body for the biggest moments: the film's "Body of the break", kept short and low.
 local boom = sound("Cue boom", "rbxassetid://9043340902", 0.22, 0.9)
 boom.PlaybackRegionsEnabled, boom.PlaybackRegion = true, NumberRange.new(0, 1.6)
 equalize(boom, { 3, -6, -18 })
-local clink = sound("Cue clink", "rbxassetid://9116673915", 0.07, 1.9)
-clink.PlaybackRegionsEnabled, clink.PlaybackRegion = true, NumberRange.new(0, 0.18)
-equalize(clink, { -12, 0, 0 })
 local function layer(s, at, pitch)
 	task.delay(at, function()
 		s:Stop()
@@ -567,33 +688,9 @@ local function layer(s, at, pitch)
 end
 -- Each cue: notes as { semitones, delay, level, ring }, plus optional recorded layers.
 local cuesByName = {
-	-- A small win (a job, a pack, a tonic): a rising fifth.
-	reward = { notes = { { 0, 0, 0.42, 0.4 }, { 7, 0.08, 0.38, 0.6 } } },
-	-- Upgrading gear: a metal clink and a rising fourth, fifth and octave.
-	upgrade = { notes = { { 0, 0.03, 0.4, 0.35 }, { 5, 0.1, 0.38, 0.35 }, { 7, 0.17, 0.4, 0.4 }, { 12, 0.24, 0.42, 0.8 } }, clink = true },
-	-- Selling: two bright notes over the coin run.
-	sale = { notes = { { 7, 0, 0.36, 0.3 }, { 12, 0.07, 0.4, 0.7 } } },
-	-- An unlock (skill, achievement): a major arpeggio.
-	unlock = { notes = { { 0, 0, 0.38, 0.4 }, { 4, 0.1, 0.38, 0.4 }, { 7, 0.2, 0.42, 0.9 } } },
-	-- A title, a level-up or a rebirth step: the arpeggio up to the octave, with sparkle.
-	title = { notes = { { 0, 0, 0.4, 0.4 }, { 4, 0.1, 0.4, 0.4 }, { 7, 0.2, 0.42, 0.45 }, { 12, 0.3, 0.46, 1.3 } }, sparkle = 0.32 },
-	-- A purchase: a full chord that blooms, sparkle and tinkle.
-	purchase = { notes = { { 0, 0, 0.36, 1.2 }, { 4, 0.02, 0.32, 1.2 }, { 7, 0.04, 0.32, 1.2 }, { 12, 0.16, 0.4, 1.6 } }, sparkle = 0.12, tinkle = 0.25 },
-	-- Lucky find and Server Luck: a quick shimmer up two octaves.
-	lucky = { notes = { { 0, 0, 0.32, 0.3 }, { 4, 0.05, 0.32, 0.3 }, { 7, 0.1, 0.34, 0.3 }, { 12, 0.15, 0.36, 0.3 }, { 16, 0.2, 0.36, 0.3 }, { 19, 0.25, 0.4, 0.8 } }, sparkle = 0.2 },
 	-- Starfall: a low boom, a long falling-star cascade, then it rings out.
 	starfall = { notes = { { 24, 0.15, 0.36, 0.5 }, { 19, 0.27, 0.36, 0.5 }, { 16, 0.39, 0.38, 0.5 }, { 12, 0.51, 0.4, 0.6 }, { 7, 0.63, 0.42, 0.7 }, { 4, 0.75, 0.42, 0.8 }, { 0, 0.87, 0.46, 1.8 }, { 12, 0.87, 0.3, 2.2 } },
 		boom = 0, sparkle = 0.5, tinkle = 0.9 },
-	-- A heads-up (the mine renews soon): two falling notes.
-	warn = { notes = { { 7, 0, 0.34, 0.35 }, { 2, 0.16, 0.36, 0.7 } } },
-	-- The mine is boarded up: a low thump and three hammer knocks.
-	boards = { notes = { { -12, 0.06, 0.4, 0.2 }, { -12, 0.24, 0.4, 0.2 }, { -7, 0.42, 0.38, 0.45 } }, boom = 0 },
-	-- The mine reopens: the boards burst, then a bright run climbs and rings out.
-	open = { notes = { { 0, 0.05, 0.36, 0.3 }, { 7, 0.13, 0.38, 0.3 }, { 12, 0.21, 0.4, 0.35 }, { 19, 0.29, 0.42, 1.0 } }, boom = 0, sparkle = 0.32 },
-	-- A region never reached before this visit: a low open fifth that hangs in the air.
-	region = { notes = { { -12, 0, 0.36, 1.2 }, { -5, 0.1, 0.34, 1.4 }, { 0, 0.22, 0.3, 1.0 } } },
-	-- The bag just filled: two soft falling notes.
-	full = { notes = { { 5, 0, 0.3, 0.3 }, { 0, 0.13, 0.32, 0.6 } } },
 }
 function Audio.cue(name)
 	local cue = cuesByName[name]
@@ -601,18 +698,9 @@ function Audio.cue(name)
 	for _, n in cue.notes do
 		task.delay(n[2], function() ring(note(n[1]), n[3], n[4]) end)
 	end
-	if cue.clink then layer(clink, 0, 1.9 * variation:NextNumber(0.97, 1.03)) end
 	if cue.boom then layer(boom, cue.boom, 0.9) end
 	if cue.sparkle then layer(sparkle, cue.sparkle) end
 	if cue.tinkle then layer(tinkle, cue.tinkle, 1.3) end
-end
--- The old entry points now play cues. `pitch` (about 0.8 to 1.9) used to pick the pop's pitch: low
--- ones become a small reward, high ones (1.75 and up, the big moments) a purchase bloom.
-function Audio.reward(pitch)
-	Audio.cue(if (pitch or 1) >= 1.75 then "purchase" else "reward")
-end
-function Audio.unlock(isTitle)
-	Audio.cue(if isTitle then "title" else "unlock")
 end
 -- The purity gleam (Purity.gleam level 3 to 5), a beat after the break as the assay lands. High,
 -- quiet glass notes that sit above the ore's own run: a "ting-ting" for Pure, a three-note shimmer
@@ -634,17 +722,15 @@ function Audio.gleam(level)
 	if cue.tinkle then layer(tinkle, cue.tinkle, 1.45) end
 end
 
--- One light bell tick (a crate's spin, a counter): `pitch` 1 is C5.
-function Audio.tick(pitch)
-	ring(523.25 * (pitch or 1), 0.22, 0.14)
-end
-
 -- Put every voice in its mix group (see Audio.levels). UI pops, coins and XP orbs stay on the channel.
 for _, voice in oreVoices do voice.SoundGroup = mix.breaks end
-for _, voice in { dirt, crumble, grit, tinkle } do voice.SoundGroup = mix.breaks end
+for _, voice in { dirt, crumble, grit, tinkle, crunch, grain } do voice.SoundGroup = mix.breaks end
+for _, voice in pingBells do voice.SoundGroup = mix.breaks end
+for _, step in steps do step[1].SoundGroup = mix.steps end
+stepCrunch.SoundGroup = mix.steps
 for _, voice in bells do voice.SoundGroup = mix.finds end
 sparkle.SoundGroup = mix.finds
 for _, voice in cueBells do voice.SoundGroup = mix.cues end
-boom.SoundGroup, clink.SoundGroup = mix.cues, mix.cues
+boom.SoundGroup = mix.cues
 
 return Audio

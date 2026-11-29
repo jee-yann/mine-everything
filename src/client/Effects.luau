@@ -142,9 +142,8 @@ function Effects.breakRig()
 	rig.flare.Name, rig.flare.Brightness, rig.flare.Shadows, rig.flare.Parent = "Purity flare", 0, false, pure
 	return rig
 end
--- A celebration sound (HarborAudio cues). `pitch` under 1.52 is a crate-spin tick; higher, a reward.
 function Effects:chime(pitch)
-	if pitch < 1.52 then Audio.tick(pitch) else Audio.reward(pitch) end
+	Audio.reward(pitch)
 end
 function Effects:cue(name)
 	Audio.cue(name)
