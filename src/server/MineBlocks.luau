@@ -89,6 +89,11 @@ function Blocks:slot(p, create)
 	local i = p - key * edge
 	return chunk, 1 + i.X + edge * (i.Z + edge * i.Y)
 end
+-- Whether cell `p` is open air (mined, or a cave that has been opened).
+function Blocks:isOpen(p)
+	local chunk, i = self:slot(p, false)
+	return chunk ~= nil and chunk[i] == false
+end
 function Blocks:oreAt(p)
 	local chunk, index = self:slot(p, false)
 	local value = chunk and chunk[index]
