@@ -807,6 +807,9 @@ require(script.RebirthGuide).start(player, hud, busy)
 require(script.InviteHint).start(player, hud, function()
 	return swinging
 end)
+require(script.FavoriteAsk).start(player, hud, function()
+	return swinging
+end, busy)
 game:GetService("TeleportService").TeleportInitFailed:Connect(function(who)
 	if who ~= player then return end
 	if hud.overlay.Visible and hud.menu.page == "Friends" then

@@ -521,8 +521,9 @@ function Profile.markViewed(p, page, id)
 			return false
 		end
 	elseif page == "Guide" then
-		-- One-time guides the miner has followed (the Rebirth button), so they never show again.
-		if id ~= "Rebirth" then return false end
+		-- One-time guides the miner has followed (the Rebirth button) or seen (the ask to favorite the
+		-- game), so they never show again.
+		if id ~= "Rebirth" and id ~= "Favorite" then return false end
 	else
 		return false
 	end
