@@ -95,8 +95,16 @@ function Roster:refresh()
 		local player = row.player
 		row.frame.Position = UDim2.fromOffset(0, (i - 1) * rowHeight)
 		-- Rebirth milestone 1: the rebirth badge follows the name.
+		-- A long name keeps its first letters and ends in "...", with the rank and badge still showing:
+		-- Roblox's own truncation of rich text can leave only the dots.
 		row.name.RichText = true
-		row.name.Text = i .. ". " .. player.DisplayName .. Rebirth.richBadge(player:GetAttribute("Rebirths") or 0)
+		local rebirths = player:GetAttribute("Rebirths") or 0
+		local prefix, badge = i .. ". ", if rebirths > 0 then " " .. Rebirth.badge(rebirths) else ""
+		local font, size = row.name.Font, row.name.TextSize
+		local taken = game:GetService("TextService"):GetTextSize(prefix .. badge, size, font, Vector2.new(10000, 1000)).X
+		local shown = W.clip(player.DisplayName, size, font, row.name.Size.X.Offset - 2 - taken)
+		shown = string.gsub(string.gsub(string.gsub(shown, "&", "&amp;"), "<", "&lt;"), ">", "&gt;")
+		row.name.Text = prefix .. shown .. Rebirth.richBadge(rebirths)
 		row.title.Text = (E.ranks[player:GetAttribute("EquippedTitle") or 1] or E.ranks[1]).name
 		row.level.Text = tostring(player:GetAttribute("Level") or 1)
 		row.gold.Text = W.goldAmount(player:GetAttribute("Gold") or 0)
