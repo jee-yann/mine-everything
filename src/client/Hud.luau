@@ -195,7 +195,10 @@ function Hud.new(player, net, mobile)
 	local surfaceName = W.title(self.surfaceFace, "↑ Surface", 2, 0, 128, 44, 22, W.white)
 	surfaceName.Name = "Caption"
 	W.navyText(surfaceName, 2.6)
-	self.surfaceKey = SideButtons.letter(self.surfaceFace, "R", 126, 46)
+	-- On the button, not its face, and above the gold ring a guide draws around the button (ZIndex 4),
+	-- so the ring's outline never runs over the shortcut.
+	self.surfaceKey = SideButtons.letter(self.surface, "R", 126, 46)
+	self.surfaceKey.ZIndex = 8
 	W.anchor(self.surface, 0.5, 0, UDim2.new(0.5, 0, 1, 3))
 	self.surface.Activated:Connect(function()
 		net.Action:FireServer("Surface")
