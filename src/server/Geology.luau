@@ -74,12 +74,12 @@ local function hash(seed, x, y, z)
 	n = bit32.band(n * 1597333, 0xffffffff)
 	return bit32.bxor(n, bit32.rshift(n, 16))
 end
--- Starfall's chance (percent) on block row `row`: none above the bottom region; there, its listed
--- chance on the first row, a little more on every row below (GameConfig.StarfallDeeper), no limit.
-local bottom = Config.Layers[#Config.Layers]
+-- Starfall's chance (percent) on block row `row`: none above the Starfall Crater; from its first row
+-- down, the crater's listed chance, the same at every depth.
+local bottom = Config.Crater
 function Geology.starfallChance(row)
 	if row < bottom.depthBlocks then return 0 end
-	return bottom.oreChances.Starfall * (1 + Config.StarfallDeeper * (row - bottom.depthBlocks))
+	return bottom.oreChances.Starfall
 end
 -- `theme` (optional, a MineThemes entry) boosts its ores' odds and Starfall's.
 function Geology.new(seed, theme)

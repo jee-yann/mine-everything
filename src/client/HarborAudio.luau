@@ -145,6 +145,13 @@ local signatures = {
 	{ "Adamantite", 9116673915, 0.22, 0.85, 0.60 },
 	{ "Resonite", 9116395089, 0.23, 0.80, 0.90 },
 	{ "Voidshard", 9116394545, 0.24, 0.70, 0.90 },
+	-- The rebirth layers' ores.
+	{ "Duskiron", 9116673915, 0.22, 0.62, 0.60 },
+	{ "Magmacore", 9116394545, 0.24, 0.62, 0.85 },
+	{ "Prismheart", 9116395089, 0.24, 1.72, 0.90 },
+	{ "Eclipsite", 9113849492, 0.25, 0.82, 0.80 },
+	{ "Astralite", 9116394545, 0.25, 1.75, 0.90 },
+	{ "Eternium", 9116395089, 0.26, 1.90, 0.90 },
 	{ "Starfall", 9116395089, 0.24, 1.6, 0.90 },
 }
 -- Every ore belongs to a material family, and the family sets how its break feels and how loud it

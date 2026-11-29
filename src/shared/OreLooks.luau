@@ -192,6 +192,43 @@ Looks.ores = {
 		glow = "B07CFF",
 		shine = 0.88,
 	},
+	-- The rebirth layers' ores.
+	Duskiron = { relief = "chunks", palette = { "1C2030", "3E4660", "7A88B0", "D6DEFA" } },
+	Magmacore = {
+		relief = "shards",
+		palette = { "3A0A04", "A0280C", "FF6A28", "FFE0A0" },
+		glow = "FF7A3A",
+		shine = 0.82,
+	},
+	Prismheart = {
+		relief = "hexes",
+		palette = { "6A1A6A", "C048C0", "FF9AEE", "FFF0FF" },
+		glow = "FF9AEE",
+		shine = 0.86,
+		sparkle = true,
+	},
+	Eclipsite = {
+		relief = "geode",
+		palette = { "1A1208", "7A4A10", "FFB848", "FFF2C8" },
+		glow = "FFC25A",
+		shine = 0.9,
+		sparkle = true,
+	},
+	Astralite = {
+		relief = "shards",
+		palette = { "1A3A8A", "4A8AE8", "A8E0FF", "FFFFFF" },
+		glow = "9AD8FF",
+		shine = 0.94,
+		sparkle = true,
+	},
+	Eternium = {
+		relief = "geode",
+		crown = "cluster",
+		palette = { "8A6A20", "E0B040", "FFF0A0", "FFFFFF" },
+		glow = "FFF4C0",
+		shine = 0.98,
+		sparkle = true,
+	},
 	-- The last ore. Future ores go above this entry.
 	Starfall = {
 		relief = "star",

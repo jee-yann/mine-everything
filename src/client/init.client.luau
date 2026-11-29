@@ -31,6 +31,7 @@ do
 end
 local Config, Ores, Upgrades = require(shared.GameConfig), require(shared.Ores), require(shared.Upgrades)
 local Skills = require(shared.Skills)
+local Enchants = require(shared.Enchants)
 local Rebirth = require(game:GetService("ReplicatedStorage").Shared.Rebirth)
 local owned = Skills.read(player)
 player.AttributeChanged:Connect(function(key)
@@ -282,6 +283,7 @@ end)
 local reveal = require(script.GeodeReveal).new(hud, net)
 hud.checkout = require(script.Checkout).new(hud, net, reveal)
 require(script.ShopSign)(hud)
+require(script.AltarCrystals)(player)
 hud.reveal = reveal
 local Collectibles = require(shared.Collectibles)
 local function chime(pitch) fx:chime(pitch) end
@@ -348,10 +350,14 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		fx:cue(if spread then "starfall" else "lucky")
 		hud:notice(
 			if spread then "★ You unearthed Starfall!" else "★ " .. a .. " unearthed Starfall!",
-			if point > 1 then "Their Starfall number " .. point .. ". The rarest ore in the mine." else "The rarest ore in the mine. Every one counts toward a rebirth.",
+			if point > 1 then "Your Starfall number " .. point .. ". Every one counts toward a rebirth." else "The rarest ore in the mine. Every one counts toward a rebirth.",
 			Ores.byName.Starfall.color
 		)
-		hud:announceStarfall(a)
+		-- Chat hears of a miner's first Starfall only (the server sends later ones to the finder alone).
+		if point == 1 then hud:announceStarfall(a) end
+	elseif kind == "rareFind" then
+		-- a = finder's name, point = an ore rarer than Starfall.
+		hud:announceRare(a, point)
 	elseif kind == "depart" then
 		release()
 		passage:depart(a, point, spread)
@@ -382,6 +388,7 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 				elseif a == "Shop" then "Upgrades under the cyan sign"
 				elseif a == "Supplies" then "Visit Field Supplies beside the market"
 				elseif a == "Jobs" then "Deliver materials at the Jobs board"
+				elseif a == "Enchant" then "The Enchanting Altar stands behind spawn"
 				else "Outfitters at the pink stall",
 			W.gold
 		)
@@ -471,7 +478,40 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 			hud:notice(a, "", W.gold)
 		end
 	elseif kind == "rebirthAnnounce" then
-		hud:milestone("REBIRTH " .. point, a .. " was reborn!", W.rebirth)
+		-- a = who, point = their rebirth count, spread = it was this player
+		if not spread then hud:milestone("REBIRTH " .. point, a .. " was reborn!", W.rebirth) end
+		hud:chatLine("★ " .. a .. " was reborn!", "Rebirth " .. point .. ".", W.rebirth)
+	elseif kind == "enchant" then
+		-- A power went off: a = the power, point = the cut block, spread = blocks it broke.
+		local power = Enchants.byId[a]
+		if power then
+			local reach = if power.family == "nova" or power.family == "lodestone" then power.radius + 0.5
+				elseif power.family == "quake" then 1.8
+				elseif power.family == "cleave" or power.family == "bore" then 1.2
+				else 0.7
+			if player:GetAttribute("MenuMotion") ~= false then fx:pulse(point, reach * Config.Cell, power.color) end
+			fx:chime(if power.family == "nova" then 0.7 else 1.1 + 0.08 * Enchants.rank[power.rarity])
+			if power.family == "nova" then
+				hud:notice(power.name .. "!", spread .. (if spread == 1 then " block" else " blocks") .. " broken", power.color, 1.2)
+			end
+		end
+	elseif kind == "enchantRoll" then
+		-- a = the power rolled, point = its slot, spread = it went straight into an empty slot
+		if hud.menu.enchant then hud.menu.enchant:rolled(a, point, spread) end
+	elseif kind == "enchantRefused" then
+		local panel = hud.menu.enchant
+		if panel and panel.card.modal.Visible then panel:message(a) else hud:notice(a, "", W.violet) end
+	elseif kind == "infused" then
+		-- a = Essence gained, point = ores offered
+		fx:chime(1.5)
+		if hud.menu.enchant then hud.menu.enchant:infused(a, point) end
+	elseif kind == "enchantAnnounce" then
+		-- a = who, point = the power, spread = it was this player
+		local power = Enchants.byId[point]
+		if power then
+			hud:chatLine("✦ " .. a .. " rolled " .. power.name .. "!", "A " .. power.rarity .. " power for their pick.", power.color)
+			if not spread then hud:notice("✦ " .. a .. " rolled " .. power.name .. "!", power.rarity .. " enchantment", power.color) end
+		end
 	elseif kind == "geode" then
 		-- a = geode, point = reward kind, spread = reward id, finds = count, normal = what happened
 		reveal:play(a, point, spread, finds, normal, chime)
@@ -559,6 +599,7 @@ end
 require(script.OreCompass)(hud, origin)
 require(script.StarfallCompass)(hud)
 require(script.TrollFling).start(hud, net)
+require(script.FallGuard).start(player)
 require(script.JoinLogPanel).start(hud, net)
 require(script.FirstPersonPick)(player)
 require(script.BoostChips)(hud)
@@ -670,7 +711,7 @@ local function sampleAim()
 		release()
 	end
 	local power = Upgrades.items.Power.values[player:GetAttribute("Power") or 1]
-	local center, normal, cells, locked, required
+	local center, normal, cells, locked, required, sealed
 	if ready and hit and hit.Instance.Parent and hit.Instance.Parent:HasTag(Config.MineBlockTag) then
 		normal = hit.Normal
 		center = Config.blockCenter(origin, hit.Position, normal)
@@ -678,6 +719,11 @@ local function sampleAim()
 		if anchorPart and anchorPart.Parent:HasTag(Config.MineBlockTag) then
 			local ore = Ores.byName[anchorPart.Name]
 			cells, locked, required = Pattern.select(origin, center, ore, power, space, anchorPart:GetAttribute("Practice") == true)
+			-- A rebirth layer stays sealed until the miner has rebirthed enough (GameConfig.Layers).
+			local need = Config.rebirthsAt(Config.depthInBlocks(Config.FloorY - (center.Y - origin.Y)))
+			if need > (player:GetAttribute("Rebirths") or 0) then
+				cells, locked, required, sealed = nil, ore, nil, need
+			end
 		end
 	end
 	fx:aim(cells)
@@ -704,6 +750,8 @@ local function sampleAim()
 			else "Preparing your pack and the mine", true)
 	elseif packed then
 		hud:guide("Backpack full!", if mobile then "Tap ↑ Surface, then sell your haul" else "Press R to surface, then sell your haul", true, true)
+	elseif sealed then
+		hud:guide("Needs Rebirth " .. sealed .. "!", "The " .. Config.layer(Config.FloorY - (center.Y - origin.Y)).name .. " is sealed. Rebirth to mine here", true, true)
 	elseif tooHard then
 		hud:guide("Needs Power " .. required .. "!", targetName(locked, center) .. " is too hard. Upgrade at the workshop", true, true)
 	elseif objective then
@@ -827,6 +875,8 @@ RunService.RenderStepped:Connect(function(dt)
 	)
 	-- Fast Pick and Haste Tonic: the same speed the server uses.
 	duration = require(shared.Bonuses).cut(require(shared.Bonuses).state(player), duration)
+	-- The Swift power, as the server counts it.
+	duration *= Enchants.cutFactor(player:GetAttribute("Enchant1"), player:GetAttribute("Enchant2"))
 	if rig and not rig.shoulder:IsDescendantOf(workspace) then
 		rig:destroy()
 		rig = nil

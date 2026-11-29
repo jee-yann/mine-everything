@@ -443,10 +443,11 @@ function Effects:assay(name, grade, quantity, newBest)
 	end
 end
 
-function Effects:pulse(point, radius)
+-- A ring of force that swells from `point`: the cave pulse, and an enchant power going off (`color`).
+function Effects:pulse(point, radius, color)
 	local shell = Instance.new("Part")
 	shell.Name, shell.Shape, shell.Material = "Cave pulse", Enum.PartType.Ball, Enum.Material.ForceField
-	shell.Color, shell.Transparency = Color3.fromRGB(98, 217, 230), 0.65
+	shell.Color, shell.Transparency = color or Color3.fromRGB(98, 217, 230), 0.65
 	shell.Size, shell.Position = Vector3.one * 1.5, point
 	shell.Anchored, shell.CanCollide, shell.CanTouch, shell.CanQuery, shell.CastShadow = true, false, false, false, false
 	shell.Parent = workspace

@@ -29,7 +29,7 @@ DRAW = 512
 SIZE = 256
 COLORS = 32
 KEY = (255, 0, 255)  # background of a glow image while drawing; becomes transparent
-RANK = {"Common": 1, "Uncommon": 2, "Rare": 3, "Epic": 4, "Legendary": 5, "Mythic": 6, "Celestial": 7}
+RANK = {"Common": 1, "Uncommon": 2, "Rare": 3, "Epic": 4, "Legendary": 5, "Mythic": 6, "Celestial": 7, "Divine": 8}
 
 
 class Style:
@@ -212,6 +212,13 @@ FACES = [
     dict(name="Adamantite", rarity="Legendary", host="3A3E48", shape="prism", pal=["3A0A12", "7A1424", "D23A52", "FFC6D0"]),
     dict(name="Resonite", rarity="Mythic", host="4E5E7E", shape="rings", pal=["2A4A8A", "5A8ACE", "A6CCFF", "EAF4FF"], glow="9CCBFF"),
     dict(name="Voidshard", rarity="Mythic", host="3E3654", shape="void", pal=["0A0614", "2A1650", "6A3CC4", "D6C2FF"], glow="B07CFF"),
+    # Ores of the rebirth layers below the Starfall Crater.
+    dict(name="Duskiron", rarity="Epic", host="4A4E60", shape="chunks", pal=["1C2030", "3E4660", "7A88B0", "D6DEFA"]),
+    dict(name="Magmacore", rarity="Mythic", host="6A3A34", shape="shards", pal=["3A0A04", "A0280C", "FF6A28", "FFE0A0"], glow="FF7A3A"),
+    dict(name="Prismheart", rarity="Mythic", host="6A5A7E", shape="columns", pal=["6A1A6A", "C048C0", "FF9AEE", "FFF0FF"], glow="FF9AEE"),
+    dict(name="Eclipsite", rarity="Divine", host="2E2A3A", shape="rings", pal=["1A1208", "7A4A10", "FFB848", "FFF2C8"], glow="FFC25A"),
+    dict(name="Astralite", rarity="Divine", host="2A3660", shape="points", pal=["1A3A8A", "4A8AE8", "A8E0FF", "FFFFFF"], glow="9AD8FF"),
+    dict(name="Eternium", rarity="Divine", host="5A5266", shape="geode", pal=["8A6A20", "E0B040", "FFF0A0", "FFFFFF"], glow="FFF4C0", matrix="3A3248"),
 ]
 
 

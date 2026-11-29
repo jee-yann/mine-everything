@@ -246,4 +246,24 @@ function Blocks:hollow(p)
 	if self.planted then self.planted[p] = nil end
 	self:openNeighbours({ p })
 end
+-- Opens many cells at once (an enchant power's blast), buried ones too, without giving their ore:
+-- the caller has already read what each held. The cells all go before any neighbour is shown, so
+-- rock inside the blast is never built just to be destroyed.
+function Blocks:hollowMany(cells)
+	local open = {}
+	for _, p in cells do
+		if p.Y < 0 then
+			local chunk, i = self:slot(p, true)
+			local part = chunk[i]
+			if part ~= false then
+				if part then part:Destroy() end
+				chunk[i] = false
+				if self.planted then self.planted[p] = nil end
+				table.insert(open, p)
+			end
+		end
+	end
+	self:openNeighbours(open)
+	return #open
+end
 return Blocks

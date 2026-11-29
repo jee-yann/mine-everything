@@ -12,9 +12,15 @@ Fling.downSeconds = 5
 local down
 
 -- Sends this player's own character flying `away` (a flat direction), spinning, and leaves them lying
--- where they land for Fling.downSeconds. The Physics state is a humanoid that neither balances nor
--- steers, and nothing but a script takes it out of that state (jumping doesn't).
+-- where they land for Fling.downSeconds.
 function Fling.throw(away)
+	Fling.knockDown(away * 70 + Vector3.yAxis * 85, 12)
+end
+
+-- Knocks this player's own character over with velocity `push` and a tumble of up to `spin`, and
+-- leaves them unable to stand for Fling.downSeconds. The Physics state is a humanoid that neither
+-- balances nor steers, and nothing but a script takes it out of that state (jumping doesn't).
+function Fling.knockDown(push, spin)
 	local char = Players.LocalPlayer.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
 	local human = char and char:FindFirstChildOfClass("Humanoid")
@@ -29,8 +35,8 @@ function Fling.throw(away)
 	this.watch = human.StateChanged:Connect(function(_, new)
 		if new ~= state.Physics and new ~= state.Dead then human:ChangeState(state.Physics) end
 	end)
-	root.AssemblyLinearVelocity = away * 70 + Vector3.yAxis * 85
-	root.AssemblyAngularVelocity = Vector3.new(math.random(-12, 12), math.random(-12, 12), math.random(-12, 12))
+	root.AssemblyLinearVelocity = push
+	root.AssemblyAngularVelocity = Vector3.new(math.random(-spin, spin), math.random(-spin, spin), math.random(-spin, spin))
 	task.delay(Fling.downSeconds, function()
 		if down ~= this then return end
 		down = nil

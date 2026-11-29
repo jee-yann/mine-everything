@@ -117,8 +117,25 @@ function Hud.new(player, net, mobile)
 	self.fill = W.frame(track, "Ore", 0, 0, 0, 8, W.green, 4)
 	self.haulPulse = W.scale(self.haulTitle)
 	self.haulValue = W.title(haul, "", 14, 58, 222, 20, 16, W.gold, true)
+	-- The ore rows scroll once the card reaches the room the layout leaves it (self.haulRoom), so the
+	-- Shop / Daily / Gift rail under it always fits.
+	local rowList = Instance.new("ScrollingFrame")
+	rowList.Name, rowList.BackgroundTransparency, rowList.BorderSizePixel = "Rows", 1, 0
+	rowList.Position, rowList.Size = UDim2.fromOffset(12, 46), UDim2.fromOffset(234, 0)
+	rowList.ScrollBarThickness, rowList.ScrollBarImageColor3 = 4, W.white
+	rowList.ScrollingDirection, rowList.ElasticBehavior = Enum.ScrollingDirection.Y, Enum.ElasticBehavior.Never
+	rowList.ZIndex, rowList.Parent = 3, haul
+	self.rowList = rowList
+	-- Tapping the rows still opens the Pack page; the wheel and a drag still scroll them.
+	local rowsTap = Instance.new("TextButton")
+	rowsTap.Name, rowsTap.Text, rowsTap.BackgroundTransparency = "Haul details", "", 1
+	rowsTap.Size, rowsTap.ZIndex, rowsTap.Parent = UDim2.fromScale(1, 1), 2, rowList
+	Audio.bind(rowsTap, "Select")
+	rowsTap.Activated:Connect(function()
+		self:openPage("Pack")
+	end)
 	for _, ore in Ores.list do
-		local row = W.frame(haul, ore.name, 12, 46, 226, 20, W.panel)
+		local row = W.frame(rowList, ore.name, 0, 0, 226, 20, W.panel)
 		row.BackgroundTransparency = 1
 		local sample = W.frame(row, "Ore sample", 1, 3, 14, 14, ore.color, 2)
 		sample.Rotation = 15
@@ -709,6 +726,11 @@ function Hud.new(player, net, mobile)
 			local rightY = margin + rosterHeight + 9
 			W.anchor(taskCard, 1, 0, UDim2.new(1, -margin - 2, 0, rightY))
 			W.anchor(haul, 1, 0, UDim2.new(1, -margin - 2, 0, rightY + 66 * s))
+			-- The haul card stops (and its rows scroll) where the reward rail under it would no longer
+			-- fit, so Shop, Daily and Gift always stay on screen beside the right edge.
+			local railFloor = math.min(math.clamp(math.min(width / 1400, height / 780), 0.78, 1.15), 0.85)
+			self.haulRoom = (height - margin - 12 - rewardRail.Size.Y.Offset * railFloor - (rightY + 66 * s)) / s
+			self:fitHaul()
 			-- The menu rail fills the left side between the chat window and the wallet, shrinking to fit.
 			local keyboard = not rosterOnDemand
 			for _, cap in self.sideKeys do
@@ -1028,18 +1050,13 @@ function Hud:refresh()
 		local total = Purity.quote(ore, entry.amount, grades, entry.amount, broker) * double
 		local base = Purity.unitPrice(ore, nil, broker) * entry.amount * double
 		row.Worth.Text = W.number(base) .. " G" .. (if total > base then W.colored(" +" .. W.number(total - base), W.aqua) else "")
-		row.Position, row.Visible = UDim2.fromOffset(12, 46 + (i - 1) * 20), true
+		row.Position, row.Visible = UDim2.fromOffset(0, (i - 1) * 20), true
 	end
-	local visible = #held
-	self.haulValue.Visible = visible > 0
-	local footerY = 47 + visible * 20
-	self.haulValue.Position = UDim2.fromOffset(14, footerY)
+	self.haulRows = #held
 	self.haulValue.Text = "Sell value   "
 		.. W.number((p:GetAttribute("BagValue") or 0) * Rebirth.saleMultiplier(p))
 		.. " G"
-	local haulHeight = footerY + (if visible > 0 then 27 else 4)
-	if self.haul.Size.Y.Offset ~= haulHeight then
-		self.haul.Size = UDim2.fromOffset(250, haulHeight)
+	if self:fitHaul() then
 		self.layout()
 	end
 	local status = p:GetAttribute("SaveStatus")
@@ -1090,6 +1107,28 @@ function Hud:refresh()
 	end
 	self.packGear()
 	self.menu:refresh()
+end
+-- Sizes the haul card for its rows, scrolling them past self.haulRoom (the card height the layout
+-- leaves free, in card units). Returns true when the card's height changed.
+function Hud:fitHaul()
+	local visible = self.haulRows or 0
+	local listHeight = visible * 20
+	-- Phones show four rows at most already (see update), so only the side layout caps the card.
+	local room = if self.railsOnEdge then math.huge else self.haulRoom or math.huge
+	local most = math.floor((room - 73) / 20)
+	if visible > 0 then
+		listHeight = math.min(listHeight, math.max(3, most) * 20)
+	end
+	self.rowList.Size = UDim2.fromOffset(234, listHeight)
+	self.rowList.CanvasSize = UDim2.fromOffset(0, visible * 20)
+	self.rowList.ScrollBarImageTransparency = if listHeight < visible * 20 then 0.35 else 1
+	self.haulValue.Visible = visible > 0
+	local footerY = 47 + listHeight
+	self.haulValue.Position = UDim2.fromOffset(14, footerY)
+	local haulHeight = footerY + (if visible > 0 then 27 else 4)
+	if self.haul.Size.Y.Offset == haulHeight then return false end
+	self.haul.Size = UDim2.fromOffset(250, haulHeight)
+	return true
 end
 function Hud:pickup(ore, amount, point)
 	if self.overlay.Visible or (not self.haul.Visible and not self.edgeMode) then
@@ -1248,6 +1287,13 @@ end
 function Hud:announceStarfall(who)
 	local tint = Ores.byName.Starfall.color:Lerp(Color3.new(1, 1, 1), 0.3)
 	self:chatLine("★ " .. who .. " unearthed Starfall!", "The rarest ore in the mine.", tint)
+end
+-- In chat for everyone: a miner found an ore rarer than Starfall.
+function Hud:announceRare(who, oreName)
+	local ore = Ores.byName[oreName]
+	if not ore then return end
+	local tint = ore.color:Lerp(Color3.new(1, 1, 1), 0.3)
+	self:chatLine("✦ " .. who .. " found " .. ore.name .. "!", "A " .. ore.rarity .. " ore, rarer than Starfall.", tint)
 end
 -- One system line in chat, the same for everyone: a bold coloured lead and plain words after it.
 function Hud:chatLine(lead, rest, tint)

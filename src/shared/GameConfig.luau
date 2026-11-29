@@ -10,9 +10,6 @@ local Config = {
 	-- count of the last five seconds.
 	ResetWarnings = { 60, 30, 10, 5, 4, 3, 2, 1 },
 	ResetClosed = 8,
-	-- Starfall's chance grows by this share of its crater chance for every row below the crater's top
-	-- (0.001: +10% at 100 rows down, double at 1,000).
-	StarfallDeeper = 0.001,
 	-- The gallery begins one cell behind the entrance and spans ten cells on each axis.
 	Cell = cell,
 	Chunk = 8,
@@ -52,9 +49,8 @@ local Config = {
 }
 -- Regions: each has its own ore table (percent of solid blocks; the rest is plain stone).
 -- Some ores span many regions, some peak in one and fade below it, and some are found in only
--- one region. Starfall is found only in the bottom region, the Starfall Crater, and only with the top
--- pick: 0.15% of blocks on its first row (the listed chance), rising very slowly with every row deeper
--- (StarfallDeeper) with no limit, as the mine goes down for ever. Tuned with the pick prices so a
+-- one region. Starfall is found from the Starfall Crater down, and only with the top pick: 0.15% of
+-- blocks at every depth (the crater's listed chance; deeper layers list the same). Tuned with the pick prices so a
 -- focused free player finds their first in about two hours and a casual one in about three (each rebirth
 -- needs more of them than the last: Rebirth.need).
 Config.Layers = {
@@ -251,7 +247,116 @@ Config.Layers = {
 		material = Enum.Material.Basalt,
 		color = Color3.fromRGB(66, 54, 98),
 	},
+	-- The rebirth layers. Each opens only to miners with `rebirths` rebirths and cuts `slow` times
+	-- slower than the crater (all of them are Starbound Rock, the top grade, so the top pick is still
+	-- enough). The slowdown climbs layer by layer, so the Endless Core is very slow even with
+	-- +200% rebirth speed. Each layer has one signature ore, rarer the deeper it lies. Starfall
+	-- keeps its own roll here, at the crater's odds.
+	{
+		depthBlocks = 650,
+		name = "Shattered Mantle",
+		theme = "Cracked red mantle rock, still warm from below",
+		rebirths = 2,
+		slow = 1.6,
+		oreChances = {
+			Obsidian = 2,
+			Mithril = 2,
+			Moonstone = 2,
+			Meteorite = 6,
+			Adamantite = 2.5,
+			Duskiron = 1.5,
+			Voidshard = 0.1,
+			Magmacore = 0.05,
+			Starfall = 0.15,
+		},
+		material = Enum.Material.Basalt,
+		color = Color3.fromRGB(104, 50, 44),
+	},
+	{
+		depthBlocks = 750,
+		name = "Crystal Abyss",
+		theme = "A pink-lit abyss of giant crystal pillars",
+		rebirths = 5,
+		slow = 2.4,
+		oreChances = {
+			Moonstone = 2,
+			Meteorite = 4,
+			Adamantite = 3,
+			Duskiron = 2.5,
+			Voidshard = 0.12,
+			Magmacore = 0.01,
+			Prismheart = 0.01,
+			Starfall = 0.15,
+		},
+		material = Enum.Material.Ice,
+		color = Color3.fromRGB(112, 84, 140),
+	},
+	{
+		depthBlocks = 850,
+		name = "Eclipse Rift",
+		theme = "A black rift where the light comes in rings",
+		rebirths = 7,
+		slow = 3.5,
+		oreChances = {
+			Meteorite = 3,
+			Adamantite = 3.5,
+			Duskiron = 3.5,
+			Voidshard = 0.15,
+			Prismheart = 0.002,
+			Eclipsite = 0.005,
+			Starfall = 0.15,
+		},
+		material = Enum.Material.Slate,
+		color = Color3.fromRGB(44, 38, 58),
+	},
+	{
+		depthBlocks = 950,
+		name = "Astral Wastes",
+		theme = "Silent blue wastes scattered with fallen sky",
+		rebirths = 9,
+		slow = 5,
+		oreChances = {
+			Adamantite = 3,
+			Duskiron = 4.5,
+			Voidshard = 0.18,
+			Eclipsite = 0.001,
+			Astralite = 0.001,
+			Starfall = 0.15,
+		},
+		material = Enum.Material.Basalt,
+		color = Color3.fromRGB(36, 46, 86),
+	},
+	{
+		depthBlocks = 1050,
+		name = "Endless Core",
+		theme = "The bottom of everything, white-hot and still",
+		rebirths = 10,
+		slow = 7.5,
+		oreChances = {
+			Adamantite = 2,
+			Duskiron = 5,
+			Voidshard = 0.2,
+			Astralite = 0.0005,
+			Eternium = 0.0001,
+			Starfall = 0.15,
+		},
+		material = Enum.Material.Basalt,
+		color = Color3.fromRGB(96, 40, 36),
+	},
 }
+-- The Starfall Crater: where Starfall begins (Geology.starfallChance) and the last layer open to
+-- every miner. The rebirth layers lie below it.
+for _, layer in Config.Layers do
+	if layer.name == "Starfall Crater" then Config.Crater = layer end
+end
+-- Rebirths a miner needs to mine on block row `row` (0 above the rebirth layers).
+function Config.rebirthsAt(row)
+	return Config.layer(row * Config.Cell + Config.Cell / 2).rebirths or 0
+end
+-- How many times slower the rock cuts on block row `row` (1 above the rebirth layers).
+function Config.slowAt(row)
+	return Config.layer(row * Config.Cell + Config.Cell / 2).slow or 1
+end
 function Config.depthInBlocks(depthStuds)
 	return math.floor(depthStuds / Config.Cell)
 end

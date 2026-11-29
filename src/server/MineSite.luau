@@ -1,3 +1,4 @@
+local Altar = require(script.Parent.EnchantAltar)
 local MineSite = {}
 local counterStyles = {
 	Sell = { "SELL ORE", Color3.fromRGB(255, 199, 83) },
@@ -57,9 +58,13 @@ function MineSite.bind(map, world)
 	for key, prompt in stations do
 		markCounter(prompt.Parent, counterStyles[key])
 	end
+	-- The Enchanting Altar is built here, not authored: it has no counter plate, just its prompt.
+	local landing = map["Sand path and bridge"].Landing
+	local _, altar = Altar.build(harbor, landing, harbor.Jobs:FindFirstChild("Name tag"))
 	return {
-		spawn = map["Sand path and bridge"].Landing,
+		spawn = landing,
 		stations = stations,
+		altar = altar,
 		court = harbor["Miners Court"],
 	}
 end
