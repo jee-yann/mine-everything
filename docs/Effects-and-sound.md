@@ -50,7 +50,7 @@ originals, so only the ore sounds are new: everything else plays what it always 
 | Glitter in the ore's colour on every mineral, and a few more stars for each block of a streak | `rig.specks` in `Effects.breakRig`; `Audio.streakStep` | `Effects.tune.sparks` |
 | A column of the ore's light over an Epic or rarer find (Starfall keeps its pillar) | `Effects:burst` | `Effects.tune.beam` |
 | The strength of every part of a block break | `Effects.tune` in `src/client/Effects.luau` | pop, flash, dust, sparks, chips, ring, light, rays, beam, gleam (1 is the designed amount) |
-| Mine themes (rock tint, cave decor, hall dressing, particles) | `src/shared/MineThemes.luau`, `src/server/MineDecor.luau`, `src/client/MineDressing.luau` | each theme's `hue`, `mix`, `noise`, `rock`, `particle`, `decor` |
+| Mine themes (rock tint, cave decor, hall dressing, particles) | `src/shared/MineThemes.luau`, `src/server/MineDecor.luau`, `src/client/MineDressing.luau` | each theme's `hue`, `mix`, `noise`, `rock`, `particle`, `decor`; `GAP` in `MineDressing` is the clear air kept between the hall dressing and its timbers and lamps |
 | Bag skins | `src/shared/BagLooks.luau` | each recipe's parts |
 
 Reduce Motion (and the menu-motion setting) drop the flashes, lights, rays, rings and the pillar, and
