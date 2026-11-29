@@ -52,7 +52,7 @@ also clears it. **Renew the mine** brings that renewal on, for a fresh floor bet
 | Avenue: push in to the doorway | Low along the avenue to the mine's mouth. |
 | Miner: orbit | Round you from behind one shoulder to the front. Moves in if a wall is in the way. |
 | Miner: bird's-eye | Straight down on you. In a shaft, the view down the hole, following as you dig. |
-| Friends: high and wide | From under the roof, steeply down on everyone at work. Needs a scene. |
+| Friends: high and wide | From under the roof, steeply down on everyone at work. Needs a gallery or depth scene. |
 | Miner: alongside | Beside you at shoulder height. Walk or mine while it runs. |
 | Leaderboards: crane up | From the paving up over the two boards. |
 | Sell stall: push in on the keeper | Slow push in on the friend behind the Sell counter. |

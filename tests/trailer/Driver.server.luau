@@ -157,7 +157,8 @@ local ok, problem = pcall(function()
 		error(string.format("%s: mined %d, in cell %s at %s, last reason: %s, pack %s", slow, hero.mined - before, tostring(cell),
 			tostring(root and root.Position - origin), tostring(hero.why), tostring(player:GetAttribute("Used"))), 0)
 	end
-	table.insert(summary, shots(player, "shaft", { "above", "wide" }))
+	-- The group shot has no room in a shaft and says so.
+	table.insert(summary, shots(player, "shaft", { "above", "wide" }, { "wide" }))
 
 	Stage.clear()
 	assert(Stage.scene == nil and #Stage.folder:GetChildren() == 0, "the stage did not clear")

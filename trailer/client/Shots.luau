@@ -118,16 +118,16 @@ Shots.list = {
 		-- Straight down on the player, sinking toward them. In a shaft this is the view down the
 		-- hole, and it follows them as they dig.
 		prepare = function(S)
-			local at = S.hero()
-			local room = S.reach(at + V(0, 2, 0), up, 600)
-			if room < 6 then return nil, "No headroom here" end
-			return { room = room + 0.5, y = at.Y, facing = S.heroFacing() }
+			if S.reach(S.hero() + V(0, 2, 0), up, 40) < 6 then return nil, "No headroom here" end
+			return { facing = S.heroFacing() }
 		end,
 		frame = function(u, S, P)
 			local k = glide(u)
 			local at = follow(P, S, "at", S.hero())
-			local height = math.min(mix(34, 15, k), P.room + (P.y - at.Y))
-			return CFrame.lookAt(at + V(0, height, 0), at, turned(P.facing, mix(-18, 22, k))), 58
+			-- As high as the rock overhead allows: a miner who drops into a cave may come out
+			-- under a different column from the one they went down.
+			local eye = clearOf(P, S, at + V(0, 1, 0), V(0, mix(34, 15, k), 0))
+			return CFrame.lookAt(eye, at, turned(P.facing, mix(-18, 22, k))), 58
 		end,
 	},
 	{
@@ -137,6 +137,8 @@ Shots.list = {
 		prepare = function(S)
 			local center, size = S.stage()
 			if not center then return nil, "Start a scene first" end
+			-- A shaft is one block across: there is nowhere to stand back. Its shot is the bird's-eye.
+			if math.min(size.X, size.Z) < 12 then return nil, "No room for this in a shaft: use Miner: bird's-eye" end
 			local half = size / 2
 			local roof = center.Y + half.Y - 1.3
 			for _, across in { -0.7, 0, 0.7 } do
@@ -149,7 +151,6 @@ Shots.list = {
 			local k = glide(u)
 			local c, half = P.center, P.half
 			local group = follow(P, S, "aim", S.group(), 2.5)
-			-- Inside the scene's space, however small it is (a shaft is one block across).
 			local sideways = math.max(half.X - 1.5, 0.5)
 			local eye = V(
 				math.clamp(group.X + mix(-9, 9, k), c.X - sideways, c.X + sideways),
