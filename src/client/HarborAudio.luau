@@ -510,6 +510,16 @@ local cuesByName = {
 	-- Starfall: a low boom, a long falling-star cascade, then it rings out.
 	starfall = { notes = { { 24, 0.15, 0.36, 0.5 }, { 19, 0.27, 0.36, 0.5 }, { 16, 0.39, 0.38, 0.5 }, { 12, 0.51, 0.4, 0.6 }, { 7, 0.63, 0.42, 0.7 }, { 4, 0.75, 0.42, 0.8 }, { 0, 0.87, 0.46, 1.8 }, { 12, 0.87, 0.3, 2.2 } },
 		boom = 0, sparkle = 0.5, tinkle = 0.9 },
+	-- A heads-up (the mine renews soon): two falling notes.
+	warn = { notes = { { 7, 0, 0.34, 0.35 }, { 2, 0.16, 0.36, 0.7 } } },
+	-- The mine is boarded up: a low thump and three hammer knocks.
+	boards = { notes = { { -12, 0.06, 0.4, 0.2 }, { -12, 0.24, 0.4, 0.2 }, { -7, 0.42, 0.38, 0.45 } }, boom = 0 },
+	-- The mine reopens: the boards burst, then a bright run climbs and rings out.
+	open = { notes = { { 0, 0.05, 0.36, 0.3 }, { 7, 0.13, 0.38, 0.3 }, { 12, 0.21, 0.4, 0.35 }, { 19, 0.29, 0.42, 1.0 } }, boom = 0, sparkle = 0.32 },
+	-- A region never reached before this visit: a low open fifth that hangs in the air.
+	region = { notes = { { -12, 0, 0.36, 1.2 }, { -5, 0.1, 0.34, 1.4 }, { 0, 0.22, 0.3, 1.0 } } },
+	-- The bag just filled: two soft falling notes.
+	full = { notes = { { 5, 0, 0.3, 0.3 }, { 0, 0.13, 0.32, 0.6 } } },
 }
 function Audio.cue(name)
 	local cue = cuesByName[name]
