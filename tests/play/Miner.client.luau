@@ -1696,6 +1696,28 @@ local function test()
 		assert(named and string.find(log.Card.Total.Text, "2 players have joined", 1, true), "the log names both miners: " .. log.Card.Total.Text)
 		log.Enabled = false
 	end
+	-- Every other miner has a headshot over their head, friend or not.
+	do
+		local other
+		for _, someone in game:GetService("Players"):GetPlayers() do
+			if someone ~= p then other = someone end
+		end
+		assert(other, "the play test has two miners")
+		local marker = waitFor(function()
+			for _, gui in p.PlayerGui:GetChildren() do
+				if gui.Name == "Miner marker" and gui.Adornee and other.Character and gui.Adornee:IsDescendantOf(other.Character) then
+					return gui
+				end
+			end
+			return nil
+		end, 8, "a headshot over the other miner")
+		assert(marker.Enabled and marker.AlwaysOnTop and marker.Headshot:FindFirstChild("Ring"), "the headshot shows with its ring")
+		local count = 0
+		for _, gui in p.PlayerGui:GetChildren() do
+			if gui.Name == "Miner marker" then count += 1 end
+		end
+		assert(count == 1, "one headshot per other miner, none for yourself: " .. count)
+	end
 	-- The podium statues are copies of miners: none may carry a miner's Fling prompt.
 	for _, item in workspace:GetDescendants() do
 		if item.Name == "Podium miner" then
