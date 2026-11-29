@@ -82,6 +82,26 @@ function W.fitText(label, options, prefix)
 	label.Text = prefix .. options[#options]
 	return label.Text
 end
+-- `text` cut to fit `width` pixels on one line, as many of its first letters as fit then "...".
+-- For labels whose own truncation can't be trusted (rich text), and to keep a badge after a name.
+function W.clip(text, size, font, width)
+	local Text = game:GetService("TextService")
+	local function wide(s)
+		return Text:GetTextSize(s, size, font, Vector2.new(10000, 1000)).X
+	end
+	if wide(text) <= width then return text end
+	local ok, chars = pcall(function()
+		local list = {}
+		for _, code in utf8.codes(text) do table.insert(list, utf8.char(code)) end
+		return list
+	end)
+	if not ok then return text end
+	for n = #chars - 1, 1, -1 do
+		local cut = string.gsub(table.concat(chars, "", 1, n), "%s+$", "") .. "..."
+		if wide(cut) <= width then return cut end
+	end
+	return (chars[1] or "") .. "..."
+end
 function W.title(parent, value, x, y, w, h, size, color, left)
 	local l = W.text(parent, value, x, y, w, h, size, color, left)
 	l.Font = Enum.Font.FredokaOne
