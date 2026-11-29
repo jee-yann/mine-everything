@@ -9,6 +9,7 @@
 --   /test ores           five of each mystery ore and two of each rebirth layer ore, in the pack
 --   /test supplies       every field supply, as many as can be carried (explosives, brews, the lot)
 --   /test depth 700      goes to that many blocks down (650+ are the rebirth layers)
+--   /test hole 40 5      mines out a shaft 40 blocks deep and 5 wide just in front of you, to fall into
 --   /test power nova4    puts a power in slot 1 (/test power2 for slot 2); /test powers lists them
 --   /test starfall 3     counts Starfalls found this run, for the Rebirth card
 --   /test range          every block in labelled rows on the dig floor (Server.OreRange); again to clear
@@ -104,8 +105,31 @@ function Test.run(ctx, player, p, words)
 		ctx.moveCharacter(character, CFrame.new(ctx.world.grid:center(cell)))
 		local layer = Config.layer(row * Config.Cell + Config.Cell / 2)
 		return string.format("%d blocks down: %s%s", row, layer.name, if layer.rebirths then " (needs Rebirth " .. layer.rebirths .. ")" else "")
+	elseif what == "hole" then
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if not (root and ctx.world.ready) then return "The mine isn't ready" end
+		-- A square shaft from the dig floor down, its near edge a few cells in front of the miner,
+		-- mined out without giving its ore. /test hole 40 5 is 40 blocks deep and 5 wide.
+		local depth = math.clamp(math.floor(number or 40), 1, 640)
+		local width = math.clamp(math.floor(tonumber(words[3]) or 5), 1, 15)
+		local look = root.CFrame.LookVector
+		local ahead = if math.abs(look.X) > math.abs(look.Z)
+			then Vector3.new(math.sign(look.X), 0, 0) else Vector3.new(0, 0, math.sign(look.Z))
+		local here = ctx.world.grid:cellAt(root.Position)
+		local middle = Vector3.new(here.X, 0, here.Z) + ahead * (2 + math.floor(width / 2))
+		local half = math.floor(width / 2)
+		local cells = {}
+		for y = -1, -depth, -1 do
+			for x = -half, width - half - 1 do
+				for z = -half, width - half - 1 do
+					table.insert(cells, middle + Vector3.new(x, y, z))
+				end
+			end
+		end
+		ctx.world.removed += ctx.world.grid:hollowMany(cells)
+		return string.format("A %d-wide hole, %d blocks deep, just ahead of you", width, depth)
 	end
-	return "/test all · pick · supplies · gold N · rebirths N · essence N · ores · depth N · power ID · power2 ID · powers · starfall N · range"
+	return "/test all · pick · supplies · gold N · rebirths N · essence N · ores · depth N · hole N W · power ID · power2 ID · powers · starfall N · range"
 end
 
 -- `ctx`: sessions (player -> session), sync(player, profile), world, net, mineFit and moveCharacter.
