@@ -192,7 +192,7 @@ function Panel:open(key)
 	for name, page in self.pages do page.Visible = name == tab end
 	Card.paintTabs(self.paints, tab)
 	local card = self.card
-	card:setIcon(({ Items = "Inventory", MiningTrails = "Power", PlayerFX = "Trail", Titles = "Achievements" })[tab])
+	card:setIcon(({ Items = "Inventory", MiningTrails = "Power", PlayerFX = "Trail", Bags = "Inventory", Titles = "Achievements" })[tab])
 	card.headerPaint.Color = ColorSequence.new(orange[1], orange[2])
 	card.heading.Text = headings[tab]
 	self:refresh()

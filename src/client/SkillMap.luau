@@ -18,6 +18,7 @@ local colors = {
 	Scholar = Color3.fromRGB(120, 200, 255),
 	Assaying = Color3.fromRGB(120, 240, 190),
 	Trade = Color3.fromRGB(255, 210, 90),
+	Reborn = W.rebirth,
 }
 local states = {
 	owned = { label = "Owned", symbol = "✓", tint = W.green },
