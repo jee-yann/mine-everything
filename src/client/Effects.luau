@@ -9,6 +9,20 @@ local Effects = {}
 Effects.__index = Effects
 local rng = Random.new()
 local idleRim, workingRim = 1.25, 0.85
+-- How strong each part of a block break is, as a multiplier (1 is the designed amount, 0 turns it
+-- off). These rebalance the break for every ore at once; the FX lab (lab/README.md) has a slider
+-- for each.
+--   flash  the hit flash        dust   the dust puff          sparks  metal sparks, gem shards, glints
+--   chips  the flying chips     ring   the shockwave ring     light   the flash of light down the tunnel
+--   rays   light rays, swirl    gleam  the purity gleam       pop     the block's own bright pop
+--   beam   the column of light over an Epic or rarer find
+Effects.tune = { flash = 1, dust = 1, sparks = 1, chips = 1, ring = 1, light = 1, rays = 1, gleam = 1, pop = 1, beam = 1 }
+local tune = Effects.tune
+-- Whether this miner wants the flashier parts (menu motion on, Reduce Motion off).
+local function lively()
+	local player = game:GetService("Players").LocalPlayer
+	return player:GetAttribute("MenuMotion") ~= false and not game:GetService("GuiService").ReducedMotionEnabled
+end
 function Effects.new()
 	local self = setmetatable({ activeChips = 0, lastBurst = 0, markers = {}, oreLabels = {} }, Effects)
 	local preview = Instance.new("Folder")
@@ -70,6 +84,11 @@ function Effects.breakRig()
 	rig.shards.Acceleration, rig.shards.Drag, rig.shards.SpreadAngle = Vector3.new(0, -30, 0), 1.5, Vector2.new(75, 75)
 	rig.shards.Rotation, rig.shards.RotSpeed = NumberRange.new(0, 360), NumberRange.new(-300, 300)
 	rig.shards.Size = nums({ 0, 0.9 }, { 1, 0.15 })
+	-- Glitter in the ore's colour: every mineral twinkles a little as it breaks.
+	rig.specks = emitter("Ore glitter", textures.glint, 1)
+	rig.specks.Lifetime, rig.specks.Speed = NumberRange.new(0.35, 0.7), NumberRange.new(5, 12)
+	rig.specks.Acceleration, rig.specks.Drag, rig.specks.SpreadAngle = Vector3.new(0, -14, 0), 2, Vector2.new(80, 80)
+	rig.specks.RotSpeed, rig.specks.Size = NumberRange.new(-200, 200), nums({ 0, 0.34 }, { 1, 0 })
 	-- Rare and up: a shockwave ring, then light rays and a swirl for the rarest.
 	rig.ring = emitter("Shockwave", textures.ring, 1)
 	rig.ring.Lifetime, rig.ring.Speed = NumberRange.new(0.35), NumberRange.new(0)
@@ -471,18 +490,67 @@ function Effects:burst(point, spread, ore, quiet)
 	if rare then
 		self.sparkOrigin.WorldPosition = point + outward * (Config.Cell / 2 + 0.5)
 		self.glints.Color = ColorSequence.new(ore.color, Color3.new(1, 1, 1))
-		self.glints:Emit(if quiet then 5 else 9 + 3 * (rank - Ores.rarityRank.Rare))
+		self.glints:Emit(math.round((if quiet then 5 else 9 + 3 * (rank - Ores.rarityRank.Rare)) * tune.sparks))
 	end
 	self:breakFx(point + outward * (Config.Cell / 2 + 0.3), outward, ore, rank, quiet)
-	for i = 1, math.min(if rare then 10 else 6, 28 - self.activeChips) do
-		local chip = Instance.new("Part")
+	local kind = Audio.familyOf(ore.name)
+	local gem = kind == "crystal" or kind == "celestial"
+	local motion = not quiet and lively()
+	-- A mining streak (Audio.pluck) adds a few more stars to each block of the chain.
+	local chain = if quiet or ore.host then 0 else Audio.streakStep()
+	if chain >= 3 and not rare then
+		self.sparkOrigin.WorldPosition = point + outward * (Config.Cell / 2 + 0.5)
+		self.glints.Color = ColorSequence.new(ore.color:Lerp(Color3.new(1, 1, 1), 0.5), Color3.new(1, 1, 1))
+		self.glints:Emit(math.round(math.min(chain - 2, 6) * tune.sparks))
+	end
+	-- The block's own pop: for a blink the whole block glows in its colour and swells, like a bubble
+	-- bursting. Barely there for dirt and stone, clear for ore.
+	if motion and tune.pop > 0 then
+		local pop = Instance.new("Part")
+		pop.Name, pop.Anchored, pop.CanCollide, pop.CanTouch, pop.CanQuery, pop.CastShadow = "Block pop", true, false, false, false, false
+		pop.Material, pop.Color = Enum.Material.Neon, ore.color:Lerp(Color3.new(1, 1, 1), 0.55)
+		pop.Size, pop.CFrame, pop.Transparency = Vector3.one * Config.Cell * 0.98, CFrame.new(point), if ore.host then 0.86 else 0.62
+		pop.Parent = workspace
+		Tween:Create(pop, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Size = Vector3.one * Config.Cell * (1 + 0.16 * tune.pop), Transparency = 1 }):Play()
+		Debris:AddItem(pop, 0.2)
+	end
+	-- Epic and up: a column of the ore's light stands over the find for half a second. Starfall has
+	-- its own pillar (Celebrate.starfall).
+	if motion and tune.beam > 0 and rank >= Ores.rarityRank.Epic and ore.name ~= "Starfall" then
+		local height = (6 + 2 * (rank - Ores.rarityRank.Epic)) * tune.beam
+		local beam = Instance.new("Part")
+		beam.Name, beam.Anchored, beam.CanCollide, beam.CanTouch, beam.CanQuery, beam.CastShadow = "Find beam", true, false, false, false, false
+		beam.Shape, beam.Material, beam.Color = Enum.PartType.Cylinder, Enum.Material.Neon, ore.color:Lerp(Color3.new(1, 1, 1), 0.45)
+		beam.Size, beam.Transparency = Vector3.new(0.4, 1.1, 1.1), 0.4
+		beam.CFrame = CFrame.new(point) * CFrame.Angles(0, 0, math.rad(90))
+		beam.Parent = workspace
+		Tween:Create(beam, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+			{ Size = Vector3.new(height, 0.9, 0.9), CFrame = CFrame.new(point + Vector3.yAxis * height / 2) * CFrame.Angles(0, 0, math.rad(90)) }):Play()
+		task.delay(0.24, function()
+			Tween:Create(beam, TweenInfo.new(0.36, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 1, Size = Vector3.new(height, 0.12, 0.12) }):Play()
+		end)
+		Debris:AddItem(beam, 0.66)
+	end
+	for i = 1, math.min(math.round((if rare then 10 else 6) * tune.chips), 28 - self.activeChips) do
+		-- What flies out matches what broke: glassy shards off gems, round nuggets off metal, and
+		-- studded chunks off rock and earth.
+		local chip = Instance.new(if gem then "WedgePart" else "Part")
 		chip.Name, chip.Anchored, chip.CanCollide, chip.CanTouch, chip.CanQuery, chip.CastShadow =
 			"Ore chip", true, false, false, false, false
 		local size = rng:NextNumber(0.55, 1.05) * (if rare then 1.25 else 1)
-		chip.Size, chip.Color, chip.Material =
-			Vector3.new(size * 1.65, size * 0.72, size),
-			ore.color,
-			if rare and i % 2 == 0 then Enum.Material.Neon else Enum.Material.Plastic
+		if gem then
+			chip.Size, chip.Material = Vector3.new(size * 0.55, size * 1.7, size * 0.7), if i % 2 == 0 then Enum.Material.Neon else Enum.Material.Glass
+			chip.Color = ore.color:Lerp(Color3.new(1, 1, 1), if i % 2 == 0 then 0.25 else 0)
+		elseif kind == "metal" then
+			chip.Shape, chip.Size = Enum.PartType.Ball, Vector3.one * size * 0.95
+			chip.Material, chip.Color = (if rare and i % 2 == 0 then Enum.Material.Neon else Enum.Material.Metal), ore.color
+		else
+			chip.Size, chip.Color, chip.Material =
+				Vector3.new(size * 1.65, size * 0.72, size),
+				ore.color,
+				if rare and i % 2 == 0 then Enum.Material.Neon else Enum.Material.Plastic
+		end
 		chip.TopSurface, chip.BottomSurface = Enum.SurfaceType.Studs, Enum.SurfaceType.Smooth
 		local drift = Vector3.new(rng:NextNumber(-1, 1), rng:NextNumber(-0.3, 1), rng:NextNumber(-1, 1))
 		local start = point + outward * (Config.Cell / 2) + drift * math.min(spread * 0.5, 4)
@@ -529,54 +597,62 @@ function Effects:breakFx(origin, outward, ore, rank, quiet)
 	local color, glow = ore.color, ore.color:Lerp(Color3.new(1, 1, 1), 0.45)
 	local amount = if quiet then 0.5 else 1
 
-	if motion then
-		local size = 2.2 + 0.55 * rank
+	if motion and tune.flash > 0 then
+		local size = (2.2 + 0.55 * rank) * tune.flash
 		rig.flash.Size = nums({ 0, size * 0.6 }, { 1, size })
 		rig.flash.Color = ColorSequence.new(glow)
 		rig.flash:Emit(1)
 	end
-	local dust = math.ceil((dustFor[kind] or 4) * amount)
+	local dust = math.ceil((dustFor[kind] or 4) * amount * tune.dust)
 	rig.dust.Color = ColorSequence.new(color:Lerp(stone, if kind == "earth" then 0.15 else 0.45))
 	rig.dust.Size = nums({ 0, if kind == "earth" then 1.4 else 1 }, { 1, if kind == "earth" then 3.4 else 2.6 })
 	rig.dust:Emit(dust)
 	if kind == "metal" then
-		rig.sparks:Emit(math.ceil((10 + 2 * rank) * amount))
+		rig.sparks:Emit(math.ceil((10 + 2 * rank) * amount * tune.sparks))
 	elseif kind == "crystal" or kind == "celestial" then
 		rig.shards.Color = ColorSequence.new(glow, color)
-		rig.shards:Emit(math.ceil((6 + 2 * rank) * amount))
+		rig.shards:Emit(math.ceil((6 + 2 * rank) * amount * tune.sparks))
+	end
+	if not ore.host then
+		rig.specks.Color = ColorSequence.new(Color3.new(1, 1, 1), glow)
+		rig.specks:Emit(math.ceil((3 + rank) * amount * tune.sparks))
 	end
 	if rank < Ores.rarityRank.Rare then return end
 
-	if motion then
-		local reach = 3 + rank
+	if motion and tune.ring > 0 then
+		local reach = (3 + rank) * tune.ring
 		rig.ring.Color = ColorSequence.new(glow, color)
 		rig.ring.Size = nums({ 0, 0.6 }, { 1, reach })
 		rig.ring:Emit(1)
 	end
 	if rank >= Ores.rarityRank.Epic and motion then
 		rig.light.Color, rig.light.Range = glow, 10 + 2 * rank
-		rig.light.Brightness = 2.5 + 0.6 * rank
+		rig.light.Brightness = (2.5 + 0.6 * rank) * tune.light
 		Tween:Create(rig.light, TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Brightness = 0 }):Play()
 	end
-	if rank >= Ores.rarityRank.Legendary and motion then
+	if rank >= Ores.rarityRank.Legendary and motion and tune.rays > 0 then
 		rig.rays.Color = ColorSequence.new(glow, color)
-		rig.rays.Size = nums({ 0, 1 }, { 1, 4 + rank })
+		rig.rays.Size = nums({ 0, 1 }, { 1, (4 + rank) * tune.rays })
 		rig.rays:Emit(if rank >= 7 then 2 else 1)
 	end
 	if rank >= Ores.rarityRank.Mythic and motion then
-		rig.swirl.Color = ColorSequence.new(glow, color)
-		rig.swirl.Size = nums({ 0, 1 }, { 1, 2 + rank * 0.6 })
-		rig.swirl:Emit(1)
-		task.delay(0.09, function()
-			rig.ring.Size = nums({ 0, 0.6 }, { 1, 5 + rank })
-			rig.ring:Emit(1)
-		end)
+		if tune.rays > 0 then
+			rig.swirl.Color = ColorSequence.new(glow, color)
+			rig.swirl.Size = nums({ 0, 1 }, { 1, (2 + rank * 0.6) * tune.rays })
+			rig.swirl:Emit(1)
+		end
+		if tune.ring > 0 then
+			task.delay(0.09, function()
+				rig.ring.Size = nums({ 0, 0.6 }, { 1, (5 + rank) * tune.ring })
+				rig.ring:Emit(1)
+			end)
+		end
 	end
 	if rank >= 7 and motion then
 		-- Starfall: a second, larger wave of shards and glints after the first.
 		task.delay(0.14, function()
-			rig.shards:Emit(18)
-			self.glints:Emit(16)
+			rig.shards:Emit(math.round(18 * tune.sparks))
+			self.glints:Emit(math.round(16 * tune.sparks))
 		end)
 	end
 end
@@ -590,7 +666,7 @@ local ice, gold = Color3.fromRGB(190, 245, 255), Color3.fromRGB(255, 200, 80)
 function Effects:gleam(grade, point)
 	local rig = self.breakRig
 	local level = Purity.gleam(grade)
-	if not rig or level == 0 or typeof(point) ~= "Vector3" then return end
+	if not rig or level == 0 or typeof(point) ~= "Vector3" or tune.gleam <= 0 then return end
 	local motion = Players.LocalPlayer:GetAttribute("MenuMotion") ~= false and not GuiService.ReducedMotionEnabled
 	-- 0 at 65%, 1 at 100%, eased so the top of the range climbs fastest.
 	local t = math.clamp((grade - Purity.gleams[1]) / (Purity.ceiling - Purity.gleams[1]), 0, 1) ^ 1.5
@@ -608,7 +684,7 @@ function Effects:gleam(grade, point)
 		rig.glints.Color = ColorSequence.new(Color3.new(1, 1, 1), tint)
 		rig.glints.Size = nums({ 0, 0.25 + 0.2 * t }, { 0.2, 0.35 + 0.3 * t }, { 1, 0 })
 		rig.glints.Speed = NumberRange.new(7 + 4 * t, 12 + 10 * t)
-		local count = math.round(3 + 13 * t)
+		local count = math.round((3 + 13 * t) * tune.gleam)
 		rig.glints:Emit(if motion then count else math.ceil(count / 2))
 		if not motion then return end
 		if level >= 3 then
@@ -621,7 +697,7 @@ function Effects:gleam(grade, point)
 			rig.halo.Size = nums({ 0, 0.8 }, { 1, if perfect then 9 else 6 })
 			rig.halo:Emit(1)
 			rig.flare.Color, rig.flare.Range = tint, if perfect then 20 else 14
-			rig.flare.Brightness = if perfect then 5 else 3
+			rig.flare.Brightness = (if perfect then 5 else 3) * tune.gleam
 			Tween:Create(rig.flare, TweenInfo.new(if perfect then 0.9 else 0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Brightness = 0 }):Play()
 		end
 		if perfect then

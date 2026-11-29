@@ -13,6 +13,19 @@ local function channel(name)
 end
 local musicChannel, sfxChannel = channel("Harbor music"), channel("Harbor effects")
 local filmEffects = channel("Starfall effects")
+-- The mix: four groups inside the effects channel, so each kind of sound has one level to set.
+-- These four numbers rebalance the whole game; the FX lab (lab/README.md) has a slider for each.
+--   taps    the pick striking a block        breaks  a block breaking
+--   finds   the chime run of a rare find     cues    rewards, unlocks and other moments
+--   ladder  the rising pluck of a mining streak (Audio.ladder)
+Audio.levels = { taps = 1, breaks = 1, finds = 1, cues = 1, ladder = 1 }
+local mix = {}
+for key, level in Audio.levels do
+	local group = Instance.new("SoundGroup")
+	group.Name, group.Volume, group.Parent = "Mix " .. key, level, sfxChannel
+	mix[key] = group
+end
+Audio.mix = mix
 local filmOwner, harborFade, harborRequested
 function Audio.volume(key, percent)
 	if key == "MusicVolume" then
@@ -163,8 +176,9 @@ local family = {
 	Dirt = "earth",
 	Stone = "rock", Coal = "rock", Pyrite = "rock", Brimstone = "rock", Obsidian = "rock",
 	Copper = "metal", Iron = "metal", Silver = "metal", Gold = "metal", Platinum = "metal",
-	Mithril = "metal", Adamantite = "metal", Meteorite = "metal",
-	Starfall = "celestial",
+	Mithril = "metal", Adamantite = "metal", Meteorite = "metal", Duskiron = "metal",
+	-- Starfall, and the Divine ores of the rebirth layers below it.
+	Starfall = "celestial", Eclipsite = "celestial", Astralite = "celestial", Eternium = "celestial",
 }
 local function familyOf(ore)
 	return family[ore] or "crystal"
@@ -259,7 +273,7 @@ function Audio.dig(ore, emitter)
 		local voice = emitter:FindFirstChild(name)
 		if not voice then
 			voice = Instance.new("Sound")
-			voice.Name, voice.SoundGroup, voice.PlaybackRegionsEnabled = name, sfxChannel, true
+			voice.Name, voice.SoundGroup, voice.PlaybackRegionsEnabled = name, mix.taps, true
 			voice.RollOffMode, voice.RollOffMinDistance, voice.RollOffMaxDistance = Enum.RollOffMode.Linear, 12, 48
 			voice.Parent = emitter
 		end
@@ -349,6 +363,13 @@ end
 
 local flourishEnd, flourishRank, flourishSerial = 0, 0, 0
 function Audio.ore(loot)
+	-- The streak ladder climbs a step for this block, just behind the break itself.
+	local mineral = false
+	for name in loot do
+		local found = Ores.byName[name]
+		mineral = mineral or (found ~= nil and not found.host)
+	end
+	task.delay(0.04, Audio.pluck, mineral)
 	-- Which families are in this block, and the rarest ore.
 	local delay, best, hasOre, crystal, rock = 0, 0, false, false, false
 	for _, cue in signatures do
@@ -483,6 +504,52 @@ end
 local function note(semis)
 	return 523.25 * 2 ^ (semis / 12)
 end
+-- The streak ladder. Every block broken soon after the last plays one soft pluck a step higher up
+-- a pentatonic scale, so quick mining becomes a small rising melody: a chain that sounds like one.
+-- A rising pitch is the oldest trick for making a repeated action feel good, and a pentatonic scale
+-- cannot land on a sour note. It tops out below the harsh upper range and shimmers between its top
+-- notes instead of climbing on, and starts again after a pause. Rock plucks an octave lower, shorter
+-- and quieter than ore, so a seam of ore stands out of the stone around it by ear.
+--   style   "rise" (glass, the full climb), "low" (an octave down, closer to wood), "off"
+--   window  seconds a chain survives between blocks      level  the pluck's loudness
+Audio.ladder = { style = "rise", window = 1.4, level = 0.13 }
+local ladderSteps = { 0, 2, 4, 7, 9, 12, 14, 16 }
+local ladderBells, nextLadder = {}, 0
+for i = 1, 6 do
+	local s = sound("Ladder pluck " .. i, "rbxasset://sounds/volume_slider.ogg", 0, 1)
+	s.PlaybackRegionsEnabled, s.Looped = true, true
+	s.PlaybackRegion = NumberRange.new(BELL_FIRST, BELL_LAST)
+	s.LoopRegion = s.PlaybackRegion
+	s.SoundGroup = mix.ladder
+	ladderBells[i] = s
+end
+local ladderStep, ladderAt = 0, 0
+-- How far up the ladder the current chain is (0 with none), for effects that grow with it.
+function Audio.streakStep()
+	return if os.clock() - ladderAt > Audio.ladder.window then 0 else ladderStep
+end
+-- One step of the ladder. `mineral` is false for dirt and stone.
+function Audio.pluck(mineral)
+	local l = Audio.ladder
+	local now = os.clock()
+	ladderStep = if now - ladderAt > l.window then 1 else ladderStep + 1
+	ladderAt = now
+	if l.style == "off" then return end
+	local top = #ladderSteps
+	local index = if ladderStep <= top then ladderStep else top - (ladderStep - top) % 3
+	local semis = ladderSteps[index] - (if mineral then 0 else 12) - (if l.style == "low" then 12 else 0)
+	nextLadder = nextLadder % #ladderBells + 1
+	local s = ladderBells[nextLadder]
+	s:Stop()
+	s.PlaybackSpeed = note(semis) * variation:NextNumber(0.995, 1.005) / BELL_HZ
+	s.Volume, s.TimePosition = l.level * (if mineral then 1 else 0.6), BELL_FIRST
+	s:Play()
+	local fade = TweenService:Create(s, TweenInfo.new(if mineral then 0.32 else 0.16, Enum.EasingStyle.Exponential, Enum.EasingDirection.Out), { Volume = 0 })
+	fade.Completed:Once(function(state)
+		if state == Enum.PlaybackState.Completed then s:Stop() end
+	end)
+	fade:Play()
+end
 -- A recorded body for the biggest moments: the film's "Body of the break", kept short and low.
 local boom = sound("Cue boom", "rbxassetid://9043340902", 0.22, 0.9)
 boom.PlaybackRegionsEnabled, boom.PlaybackRegion = true, NumberRange.new(0, 1.6)
@@ -571,5 +638,13 @@ end
 function Audio.tick(pitch)
 	ring(523.25 * (pitch or 1), 0.22, 0.14)
 end
+
+-- Put every voice in its mix group (see Audio.levels). UI pops, coins and XP orbs stay on the channel.
+for _, voice in oreVoices do voice.SoundGroup = mix.breaks end
+for _, voice in { dirt, crumble, grit, tinkle } do voice.SoundGroup = mix.breaks end
+for _, voice in bells do voice.SoundGroup = mix.finds end
+sparkle.SoundGroup = mix.finds
+for _, voice in cueBells do voice.SoundGroup = mix.cues end
+boom.SoundGroup, clink.SoundGroup = mix.cues, mix.cues
 
 return Audio
