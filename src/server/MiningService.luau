@@ -240,6 +240,9 @@ function Mining.start(world, net, sessions, sync, hooks)
 		if #selected ~= 1 then
 			return
 		end
+		-- A practice block (the ore range's) is cut on its own: no talent or enchant power reaches past
+		-- it, so what a miner hears and sees there is that one block.
+		local alone = world.grid:practice(world.grid:cellAt(selected[1]))
 		local loot, finds = world:excavate(selected)
 		local name = next(loot)
 		if not name then
@@ -280,7 +283,8 @@ function Mining.start(world, net, sessions, sync, hooks)
 		local xpBoost = FriendBonus.multiplier(player:GetAttribute("FriendsHere")) * Bonuses.xp(bonus)
 		local awards, purity, units, record = Profile.recordCut(profile, name, depthBlocks, nil, xpBoost)
 		-- The pick's enchant powers: more blocks broken, more ore, Essence (server/Enchanting).
-		local powers = Enchanting.strike(world, player, profile, center, request.normal, name, purity, xpBoost, enchantRandom)
+		local powers = if alone then Enchanting.idle()
+			else Enchanting.strike(world, player, profile, center, request.normal, name, purity, xpBoost, enchantRandom)
 		for _, award in powers.awards do table.insert(awards, award) end
 		-- Crates for a level are given once: a miner whose level fell with the new curve has had theirs.
 		local reached = math.max(oldLevel, profile.crateLevel or 1)
@@ -292,7 +296,7 @@ function Mining.start(world, net, sessions, sync, hooks)
 		-- cell budget like any other cut, and Starfall is never taken this way: it is always mined by hand.
 		local veinCount, wideCount = Skills.bonus(profile.skills, "vein"), Skills.bonus(profile.skills, "wide")
 		local extras, extraDiscoveries = {}, {}
-		if (veinCount > 0 and not ore.host) or wideCount > 0 then
+		if not alone and ((veinCount > 0 and not ore.host) or wideCount > 0) then
 			local grid, power = world.grid, Profile.stat(profile, "Power")
 			local function takeExtra(cell)
 				if credit < 1 or Profile.used(profile) >= Profile.stat(profile, "Capacity") then return nil end

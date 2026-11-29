@@ -13,8 +13,8 @@ local function channel(name)
 end
 local musicChannel, sfxChannel = channel("Harbor music"), channel("Harbor effects")
 local filmEffects = channel("Starfall effects")
--- The mix: four groups inside the effects channel, so each kind of sound has one level to set.
--- These four numbers rebalance the whole game; the FX lab (lab/README.md) has a slider for each.
+-- The mix: groups inside the effects channel, so each kind of sound has one level to set. These
+-- numbers rebalance the whole game; the ore range's test panel (lab/README.md) has a slider for each.
 --   taps    the pick striking a block        breaks  a block breaking
 --   finds   the chime run of a rare find     cues    rewards, unlocks and other moments
 --   ladder  the rising pluck of a mining streak (Audio.ladder)
@@ -169,7 +169,7 @@ local signatures = {
 	{ "Starfall", 9116395089, 0.24, 1.6, 0.90 },
 }
 -- Every ore belongs to a material family, and the family sets how its break feels and how loud it
--- is: loose earth is a soft, dull crumble, rock a solid knock, metal a clean clink with the boom
+-- is: loose earth is a soft, low crunch, rock a solid knock, metal a clean clink with the boom
 -- taken out, crystal a glassy crack with a tinkle, and Starfall all of that with a shimmer. Levels
 -- are matched per family so no sample (Iron's clank was the worst) jumps out of the mix. How rare an
 -- ore is lives in a separate reward chime (see Audio.ore), so a find never sounds like a dig.
@@ -207,21 +207,29 @@ local function equalize(s, gains)
 	eq.LowGain, eq.MidGain, eq.HighGain = gains[1], gains[2], gains[3]
 end
 
--- Loose earth: a padded landing, quiet and dulled, with a little low grit for the crumble.
-local dirt = sound("Dirt break", "rbxasset://sounds/action_jump_land.mp3", 0.16, 0.87)
+-- Loose earth. Nothing here is a rock recording, so dirt cannot be mistaken for stone: stone is one
+-- hard, short knock in the mid range, and dirt is a soft low thump with a longer, grainy crunch.
+--   thump   a padded landing, dulled
+--   crunch  packed snow giving way underfoot, pitched down: the bite of soil being broken
+--   soil    a shovel going into earth, and a moment later the loose soil it throws
+--   mud     a quiet wet squelch under it all
+-- Audio.earth scales each layer and the pitch of all of them, for breaking dirt and walking on it.
+Audio.earth = { thump = 1, crunch = 1, soil = 1, mud = 1, pitch = 1 }
+local dirt = sound("Dirt break", "rbxasset://sounds/action_jump_land.mp3", 0.11, 0.87)
 dirt.PlaybackRegionsEnabled = true
 dirt.PlaybackRegion = NumberRange.new(0.026, 0.20)
 equalize(dirt, { 2, -2, -9 })
-local crumble = sound("Dirt crumble", "rbxassetid://9114657970", 0.07, 0.72)
-crumble.PlaybackRegionsEnabled, crumble.PlaybackRegion = true, NumberRange.new(0.04, 0.24)
-equalize(crumble, { 0, -1, -4 })
--- Dirt's crunch: coal's gritty recording, pitched down, and a second loose grain.
-local crunch = sound("Dirt crunch", "rbxassetid://9125869505", 0.1, 0.7)
-crunch.PlaybackRegionsEnabled, crunch.PlaybackRegion = true, NumberRange.new(0, 0.2)
-equalize(crunch, { 1, 0, -3 })
-local grain = sound("Dirt grain", "rbxassetid://9114657970", 0.07, 1.15)
-grain.PlaybackRegionsEnabled, grain.PlaybackRegion = true, NumberRange.new(0.04, 0.16)
-equalize(grain, { -4, 0, -2 })
+local function earthLayer(name, asset, from, to, eq)
+	local s = sound(name, "rbxassetid://" .. asset, 0, 1)
+	s.PlaybackRegionsEnabled, s.PlaybackRegion = true, NumberRange.new(from, to)
+	equalize(s, eq)
+	return s
+end
+local SNOW, SHOVEL, SQUELCH = 9125965076, 9114083537, 9114631918
+local earthCrunch = earthLayer("Dirt crunch", SNOW, 0.49, 0.72, { 2, 0, -4 })
+local earthSoil = earthLayer("Dirt soil", SHOVEL, 1.76, 1.95, { 1, 0, -2 })
+local earthSpill = earthLayer("Dirt spill", SHOVEL, 0.30, 0.50, { 0, 0, -3 })
+local earthMud = earthLayer("Dirt mud", SQUELCH, 0.13, 0.30, { 2, 0, -6 })
 local grit = sound("Rock grit", "rbxassetid://9114657970", 0.09, 1.02)
 grit.PlaybackRegionsEnabled, grit.PlaybackRegion = true, NumberRange.new(0.04, 0.19)
 -- Crystal fragments (Pro Sound Effects, also in the film) give gems their tinkle.
@@ -242,7 +250,8 @@ for _, cue in signatures do
 	oreVoices[cue[1]] = s
 end
 
--- Each ore's break in one place, so it can be tuned by ear (the FX lab has controls for all of it):
+-- Each ore's break in one place, so it can be tuned by ear (the ore range's test panel has controls
+-- for all of it):
 --   body    the recording it is cut from (one of Audio.bodies)      length  seconds of it that play
 --   level, pitch   of that recording
 --   pings   soft glass notes that follow it, each { semitones above C5, delay, level, ring }
@@ -265,8 +274,8 @@ local pings = {
 	Meteorite = { { -17, 0.01, 0.2, 1.0 }, { 7, 0.12, 0.07, 0.7 } },
 	Eclipsite = { { -12, 0.02, 0.18, 1.1 }, { 19, 0.06, 0.14, 1.2 } },
 }
--- A break's level against its family's (Coal and Iron sit a little lower).
-local trim = { Coal = 0.8, Iron = 0.9, Meteorite = 1.2 }
+-- A break's level against its family's (Coal and Iron sit lower, Pyrite a little higher).
+local trim = { Coal = 0.62, Iron = 0.9, Meteorite = 1.2, Pyrite = 1.25 }
 Audio.voices = {}
 for _, cue in signatures do
 	Audio.voices[cue[1]] = {
@@ -286,9 +295,9 @@ local function tap(source, from, to, pitch, volume, eq)
 	return { asset = source.SoundId, region = NumberRange.new(from, to), pitch = pitch, volume = volume, eq = eq }
 end
 local digSounds = {
-	Dirt = { tap(dirt, 0.033, 0.16, 1.0, 0.1, { 2, -2, -9 }), tap(crumble, 0.05, 0.16, 0.85, 0.09, { 0, -1, -4 }) },
+	Dirt = { tap(dirt, 0.033, 0.16, 1.0, 0.1, { 2, -2, -9 }), tap(earthSoil, 1.76, 1.9, 0.95, 0.1, { 1, 0, -2 }) },
 	Stone = { tap(oreVoices.Stone, 0.025, 0.15, 0.90, 0.16) },
-	Coal = { tap(oreVoices.Coal, 0, 0.13, 0.86, 0.12) },
+	Coal = { tap(oreVoices.Coal, 0, 0.13, 0.86, 0.1) },
 	Gold = { tap(oreVoices.Stone, 0.03, 0.11, 1.08, 0.13), tap(oreVoices.Gold, 0.09, 0.17, 1.18, 0.13) },
 	Diamond = { tap(glassTap, 0, 0.09, 1.52, 0.14), tap(oreVoices.Diamond, 0.12, 0.31, 1.55, 0.12) },
 	Emerald = { tap(oreVoices.Stone, 0.025, 0.14, 1.18, 0.15), tap(oreVoices.Emerald, 0.15, 0.34, 1.03, 0.12) },
@@ -416,16 +425,19 @@ function Audio.ore(loot)
 	end
 	task.delay(0.04, Audio.pluck, mineral)
 	-- Which families are in this block, and the rarest ore.
+	-- `rock` is the level of the loudest rock-family ore against its family's, or false.
 	local delay, best, hasOre, crystal, rock = 0, 0, false, false, false
 	for _, cue in signatures do
 		if loot[cue[1]] then
 			hasOre = true
 			local kind = familyOf(cue[1])
 			crystal = crystal or kind == "crystal" or kind == "celestial"
-			rock = rock or kind == "rock"
+			local voice, tuned = oreVoices[cue[1]], Audio.voices[cue[1]]
+			if kind == "rock" then rock = math.max(rock or 0, tuned.level / familyMix.rock.level) end
 			local ore = Ores.byName[cue[1]]
 			best = math.max(best, if ore then Ores.rarityRank[ore.rarity] else 0)
-			local voice, tuned = oreVoices[cue[1]], Audio.voices[cue[1]]
+			-- The ore the test panel's sliders follow (Client.RangeTools).
+			Audio.heard = cue[1]
 			task.delay(delay, function()
 				local asset = "rbxassetid://" .. tuned.body
 				if voice.SoundId ~= asset then voice.SoundId = asset end
@@ -441,23 +453,25 @@ function Audio.ore(loot)
 			delay += 0.025
 		end
 	end
-	-- Earth crumbles softly, and steps back further when the block also held ore.
+	-- Earth breaks softly, and steps back further when the block also held ore.
 	if loot.Dirt then
-		local under = if hasOre then 0.5 else 1
-		dirt.Volume, dirt.PlaybackSpeed = 0.1 * under, variation:NextNumber(0.83, 0.91)
-		dirt.TimePosition = dirt.PlaybackRegion.Min
-		dirt:Play()
-		-- The crunch: a gritty bite, then two loose grains settling just after it.
-		crunch.Volume, crunch.PlaybackSpeed, crunch.TimePosition = 0.1 * under, variation:NextNumber(0.66, 0.76), 0
-		crunch:Play()
-		crumble.Volume, crumble.PlaybackSpeed, crumble.TimePosition = 0.12 * under, variation:NextNumber(0.8, 0.95), 0.04
-		crumble:Play()
-		task.delay(0.055, function()
-			grain.Volume, grain.PlaybackSpeed, grain.TimePosition = 0.07 * under, variation:NextNumber(1.05, 1.3), 0.04
-			grain:Play()
-		end)
+		local earth, under = Audio.earth, if hasOre then 0.5 else 1
+		if not hasOre then Audio.heard = "Dirt" end
+		local function lay(voice, level, low, high, after)
+			task.delay(after, function()
+				voice.Volume, voice.PlaybackSpeed = level * under, earth.pitch * variation:NextNumber(low, high)
+				voice.TimePosition = voice.PlaybackRegion.Min
+				voice:Play()
+			end)
+		end
+		lay(dirt, 0.11 * earth.thump, 0.83, 0.91, 0)
+		lay(earthCrunch, 0.085 * earth.crunch, 0.78, 0.9, 0)
+		lay(earthSoil, 0.12 * earth.soil, 0.85, 1.0, 0.01)
+		lay(earthMud, 0.22 * earth.mud, 0.7, 0.85, 0.02)
+		lay(earthSpill, 0.08 * earth.soil, 0.9, 1.1, 0.06)
 	end
 	if rock then
+		grit.Volume = 0.09 * rock
 		grit.PlaybackSpeed, grit.TimePosition = variation:NextNumber(1.0, 1.18), 0.04
 		grit:Play()
 	end
@@ -637,30 +651,46 @@ end
 -- The pick's limit: a small extra when a miner cuts the hardest ore their pick can cut. A low note
 -- that swells under the break and a quiet fifth above it, so it feels like the pick gave everything.
 -- `level` scales the whole sound. `every` plays it under every ore, for listening in Studio (the ore
--- range and the FX lab have a switch for it).
+-- range's test panel has a switch for it).
 Audio.limit = { notes = { { -12, 0.05, 0.14, 0.7 }, { -5, 0.11, 0.1, 0.8 }, { 12, 0.2, 0.06, 0.9 } }, level = 1, every = false }
 function Audio.peak()
 	for _, n in Audio.limit.notes do
 		Audio.ping(n[1], n[2], n[3] * Audio.limit.level, n[4])
 	end
 end
--- Footsteps on the mine's blocks and on soft ground (Client.Footsteps): "earth" a small crunch,
--- "rock" a dry knock, "gem" (ore of any kind) a light glassy tick. Quiet, and never quite the same
--- twice. Each is { voice, region start, region end, pitch, level }.
+-- Footsteps on the mine's blocks and on soft ground (Client.Footsteps): "rock" a dry knock and "gem"
+-- (ore of any kind) a light glassy tick, each { voice, region start, region end, pitch, level };
+-- "earth" two soft steps that take turns (packed snow giving way, a shovel into soil) with a little
+-- wet squelch under each, scaled by Audio.earth like the dirt break. Quiet, and never quite the
+-- same twice.
 local steps = {
-	earth = { sound("Step earth", "rbxassetid://9114657970", 0.07, 0.85), 0.04, 0.15, 0.85, 0.07 },
 	rock = { sound("Step rock", "rbxassetid://9118628948", 0.05, 1.1), 0.025, 0.1, 1.1, 0.05 },
 	gem = { sound("Step gem", "rbxassetid://9116394545", 0.035, 1.5), 0, 0.07, 1.5, 0.035 },
 }
 for _, step in steps do
 	step[1].PlaybackRegionsEnabled, step[1].PlaybackRegion = true, NumberRange.new(step[2], step[3])
 end
-equalize(steps.earth[1], { 0, -1, -4 })
--- Dirt's gritty bite under the earth step, so walking on dirt crunches the way breaking it does.
-local stepCrunch = sound("Step crunch", "rbxassetid://9125869505", 0.035, 0.72)
-stepCrunch.PlaybackRegionsEnabled, stepCrunch.PlaybackRegion = true, NumberRange.new(0, 0.11)
-equalize(stepCrunch, { 1, 0, -3 })
+local earthSteps = {
+	{ earthLayer("Step earth", SNOW, 0.04, 0.2, { 1, 0, -5 }), 0.11, 0.88, "crunch" },
+	{ earthLayer("Step earth 2", SHOVEL, 1.77, 1.92, { 1, 0, -3 }), 0.075, 0.95, "soil" },
+}
+local stepMud = earthLayer("Step mud", SQUELCH, 0.40, 0.52, { 2, 0, -6 })
+local foot = 0
 function Audio.step(kind)
+	if kind == "earth" then
+		local earth = Audio.earth
+		foot = foot % #earthSteps + 1
+		local step = earthSteps[foot]
+		local s = step[1]
+		s.Volume = step[2] * earth[step[4]] * variation:NextNumber(0.8, 1.1)
+		s.PlaybackSpeed = step[3] * earth.pitch * variation:NextNumber(0.92, 1.08)
+		s.TimePosition = s.PlaybackRegion.Min
+		s:Play()
+		stepMud.Volume = 0.12 * earth.mud * variation:NextNumber(0.7, 1.1)
+		stepMud.PlaybackSpeed, stepMud.TimePosition = 0.8 * earth.pitch * variation:NextNumber(0.9, 1.1), stepMud.PlaybackRegion.Min
+		stepMud:Play()
+		return
+	end
 	local step = steps[kind]
 	if not step then return end
 	local s = step[1]
@@ -668,11 +698,6 @@ function Audio.step(kind)
 	s.PlaybackSpeed = step[4] * variation:NextNumber(0.92, 1.08)
 	s.TimePosition = step[2]
 	s:Play()
-	if kind == "earth" then
-		stepCrunch.Volume, stepCrunch.PlaybackSpeed = 0.035 * variation:NextNumber(0.7, 1.1), variation:NextNumber(0.66, 0.8)
-		stepCrunch.TimePosition = 0
-		stepCrunch:Play()
-	end
 end
 -- A recorded body for the biggest moments: the film's "Body of the break", kept short and low.
 local boom = sound("Cue boom", "rbxassetid://9043340902", 0.22, 0.9)
@@ -724,10 +749,11 @@ end
 
 -- Put every voice in its mix group (see Audio.levels). UI pops, coins and XP orbs stay on the channel.
 for _, voice in oreVoices do voice.SoundGroup = mix.breaks end
-for _, voice in { dirt, crumble, grit, tinkle, crunch, grain } do voice.SoundGroup = mix.breaks end
+for _, voice in { dirt, grit, tinkle, earthCrunch, earthSoil, earthSpill, earthMud } do voice.SoundGroup = mix.breaks end
 for _, voice in pingBells do voice.SoundGroup = mix.breaks end
 for _, step in steps do step[1].SoundGroup = mix.steps end
-stepCrunch.SoundGroup = mix.steps
+for _, step in earthSteps do step[1].SoundGroup = mix.steps end
+stepMud.SoundGroup = mix.steps
 for _, voice in bells do voice.SoundGroup = mix.finds end
 sparkle.SoundGroup = mix.finds
 for _, voice in cueBells do voice.SoundGroup = mix.cues end

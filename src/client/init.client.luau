@@ -589,8 +589,8 @@ for _, other in Players:GetPlayers() do
 end
 
 require(script.Footsteps)(player)
--- Studio only: the ore range's sound-test buttons.
-if RunService:IsStudio() then require(script.RangeTools)() end
+-- Studio only: the ore range's sound and effects test panel.
+if RunService:IsStudio() then require(script.RangeTools)({ doorway = doorway }) end
 require(script.OreCompass)(hud, origin)
 require(script.StarfallCompass)(hud)
 require(script.TrollFling).start(hud, net)

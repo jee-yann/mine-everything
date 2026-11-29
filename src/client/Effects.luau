@@ -10,8 +10,8 @@ Effects.__index = Effects
 local rng = Random.new()
 local idleRim, workingRim = 1.25, 0.85
 -- How strong each part of a block break is, as a multiplier (1 is the designed amount, 0 turns it
--- off). These rebalance the break for every ore at once; the FX lab (lab/README.md) has a slider
--- for each.
+-- off). These rebalance the break for every ore at once; the ore range's test panel
+-- (lab/README.md) has a slider for each.
 --   flash  the hit flash        dust   the dust puff          sparks  metal sparks, gem shards, glints
 --   chips  the flying chips     ring   the shockwave ring     light   the flash of light down the tunnel
 --   rays   light rays, swirl    gleam  the purity gleam       pop     the block's own bright pop
