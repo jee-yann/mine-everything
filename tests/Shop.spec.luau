@@ -180,7 +180,7 @@ print("PASS boosts add up, cap at four hours and expire")
 
 -- Luck: each ore under 1% turns up exactly `luck` times as often; the odds list still adds to 100.
 do
-	local crater = Config.Layers[#Config.Layers]
+	local crater = Config.Crater
 	local chances = Mining.regionChances(crater)
 	for _, luck in { 1, 2, 4, 12 } do
 		local shown, sum = B.lucky(chances, luck), 0
@@ -367,11 +367,13 @@ print("PASS earnings scale with progress")
 -- Free crates for progress.
 do
 	local col = Col.new()
-	assert(#Mining.progressGeodes(col, 1, 4, "Coal") == 0)
-	local given = Mining.progressGeodes(col, 4, 26, "Starfall")
-	assert(#given == 7 and col.items.StarfallGeode == 7, "levels 5-20 give one each, 25 gives two, and a Starfall gives one")
+	assert(#Mining.progressGeodes(col, 1, 4) == 0)
+	local given = Mining.progressGeodes(col, 4, 26)
+	assert(#given == 6 and col.items.StarfallGeode == 6, "levels 5-20 give one each and 25 gives two")
+	-- Mining a Starfall gives no crate of its own.
+	assert(#Mining.progressGeodes(col, 26, 26, "Starfall") == 0 and col.items.StarfallGeode == 6)
 end
-print("PASS free crates for levels and Starfall finds")
+print("PASS free crates for levels, none for a Starfall find")
 
 -- Restricted regions: crates and luck are refused until Roblox says they're allowed.
 do

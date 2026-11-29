@@ -181,7 +181,7 @@ end
 -- A benchmark for Speed: seconds to cut a Starfall in the crater (its first row) with the top pick,
 -- at this Speed level and nothing else, the same for every miner.
 function api.starfallSeconds(level)
-	local crater = Config.Layers[#Config.Layers].depthBlocks
+	local crater = Config.Crater.depthBlocks
 	local strength = Config.strength(Config.FloorY - crater * Config.Cell - Config.Cell / 2)
 	return Ores.cutTime(speedValues[level], Ores.byName.Starfall, strength, 0, nil, #upgrades.Power.values)
 end

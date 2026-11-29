@@ -9,12 +9,15 @@ local Skills = require(Shared.Skills)
 local Rebirth = require(Shared.Rebirth)
 local FriendBonus = require(Shared.FriendBonus)
 local Bonuses = require(Shared.Bonuses)
+local Enchants = require(Shared.Enchants)
+local Enchanting = require(script.Parent.Enchanting)
 local Mining = {}
 local luckRandom = Random.new()
+local enchantRandom = Random.new()
 
--- Free crates for progress: a Starfall Crate every 5th level (two every 25th), and one for every Starfall
--- mined. Returns the crate items given, in order.
-function Mining.progressGeodes(col, oldLevel, level, ore)
+-- Free crates for progress: a Starfall Crate every 5th level (two every 25th). Mining a Starfall gives
+-- none: it counts toward a rebirth, and the rebirth gives the crates. Returns the crate items given, in order.
+function Mining.progressGeodes(col, oldLevel, level)
 	local given = {}
 	local function give(n)
 		for _ = 1, n do
@@ -29,7 +32,6 @@ function Mining.progressGeodes(col, oldLevel, level, ore)
 			give(1)
 		end
 	end
-	if ore == "Starfall" then give(1) end
 	return given
 end
 
@@ -116,6 +118,15 @@ function Mining.start(world, net, sessions, sync, hooks)
 			return
 		end
 		local p = session.profile
+		-- The rebirth layers below the crater open only after enough rebirths (GameConfig.Layers).
+		if Mining.validPoint(point) then
+			local need = Config.rebirthsAt(Config.depthInBlocks(Config.FloorY + world.origin.Y - point.Y))
+			if (p.rebirths or 0) < need then
+				strokes[player] = nil
+				hint(player, string.format("Needs Rebirth %d • rebirth to mine this deep", need), now)
+				return
+			end
+		end
 		local selected = Mining.selection(
 			world,
 			character,
@@ -147,6 +158,8 @@ function Mining.start(world, net, sessions, sync, hooks)
 			ctx
 		)
 		duration = Bonuses.cut(state(player, p), duration)
+		-- The Swift power (the client reads the same slots from its attributes).
+		if p.enchants then duration *= Enchants.cutFactor(p.enchants.s1, p.enchants.s2) end
 		strokes[player] = {
 			profile = p,
 			point = point,
@@ -262,13 +275,20 @@ function Mining.start(world, net, sessions, sync, hooks)
 		if streak ~= (player:GetAttribute("OreStreak") or 0) then player:SetAttribute("OreStreak", streak) end
 		local discovery = not ore.host and not profile.discoveries[name]
 		local oldLevel, xpBefore = Expeditions.level(profile.xp), profile.xp
-		local awards, purity, units, record = Profile.recordCut(profile, name, depthBlocks, nil,
-			FriendBonus.multiplier(player:GetAttribute("FriendsHere")) * Bonuses.xp(bonus))
+		local xpBoost = FriendBonus.multiplier(player:GetAttribute("FriendsHere")) * Bonuses.xp(bonus)
+		local awards, purity, units, record = Profile.recordCut(profile, name, depthBlocks, nil, xpBoost)
+		-- The pick's enchant powers: more blocks broken, more ore, Essence (server/Enchanting).
+		local powers = Enchanting.strike(world, player, profile, center, request.normal, name, purity, xpBoost, enchantRandom)
+		for _, award in powers.awards do table.insert(awards, award) end
 		-- Crates for a level are given once: a miner whose level fell with the new curve has had theirs.
 		local reached = math.max(oldLevel, profile.crateLevel or 1)
-		local freeGeodes = Mining.progressGeodes(profile.col, reached, Expeditions.level(profile.xp), name)
+		local freeGeodes = Mining.progressGeodes(profile.col, reached, Expeditions.level(profile.xp))
 		profile.crateLevel = math.max(reached, Expeditions.level(profile.xp))
 		loot[name] = units
+		for found, count in powers.loot do
+			loot[found] = (loot[found] or 0) + count
+			finds[found] = finds[found] or powers.finds[found]
+		end
 		if request.speedSupply then
 			profile[request.speedSupply] = math.max(0, profile[request.speedSupply] - 1)
 		end
@@ -294,17 +314,36 @@ function Mining.start(world, net, sessions, sync, hooks)
 		if discovery then
 			net.Feedback:FireClient(player, "milestone", "ORE DISCOVERED", ore.name, ore.color)
 		end
+		for _, found in powers.discovered do
+			if found ~= name then
+				net.Feedback:FireClient(player, "milestone", "ORE DISCOVERED", found, Ores.byName[found].color)
+			end
+		end
+		for _, proc in powers.procs do
+			net.Feedback:FireClient(player, "enchant", proc.id, center, proc.blocks)
+		end
 		if Profile.used(profile) >= Profile.stat(profile, "Capacity") and hooks.autoSell then
 			hooks.autoSell(player)
 		end
-		-- Starfall, the rarest ore in the mine, is announced to the whole server.
+		-- A miner's first Starfall is announced to the whole server.
 		for _, id in freeGeodes do
 			net.Feedback:FireClient(player, "freeGeode", id)
 		end
 		if name == "Starfall" then
 			player:SetAttribute("StarfallAt", nil) -- the compass's find, if it was this one
+			-- The finder always hears of it. The rest of the server only hears of a miner's first.
+			local count = profile.counts.Starfall or 1
 			for _, other in Players:GetPlayers() do
-				net.Feedback:FireClient(other, "starfall", player.DisplayName, profile.counts.Starfall or 1, other == player)
+				if other == player or count == 1 then
+					net.Feedback:FireClient(other, "starfall", player.DisplayName, count, other == player)
+				end
+			end
+		end
+		-- Every find of an ore rarer than Starfall is announced to the whole server, in chat.
+		for found in loot do
+			local foundOre = Ores.byName[found]
+			if foundOre and (Ores.rarityRank[foundOre.rarity] or 0) > Ores.rarityRank.Celestial then
+				net.Feedback:FireAllClients("rareFind", player.DisplayName, found)
 			end
 		end
 		for _, other in Players:GetPlayers() do

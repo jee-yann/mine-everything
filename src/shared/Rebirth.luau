@@ -12,8 +12,8 @@ local Rebirth = {}
 
 -- Rebirths are about finding Starfall, and each asks for more than the last, by a step that keeps
 -- growing: 1, 2, 4, 6, 9, 12, 16, 20, 25 and 30 Starfalls in the run for the first ten, 110 for the
--- twentieth (floor((k + 1)^2 / 4) for rebirth k). Starfall is a natural find in the Starfall Crater,
--- more often deeper (GameConfig.Layers); luck makes it more likely, and nothing guarantees one.
+-- twentieth (floor((k + 1)^2 / 4) for rebirth k). Starfall is a natural find from the Starfall Crater
+-- down, at the same odds at every depth (GameConfig.Layers); luck makes it more likely, and nothing guarantees one.
 -- By the pacing model a focused free miner makes the first rebirth in about 2 hours, the fifth
 -- takes about 3 and the tenth about 7 (about 40 hours for ten in all, about 200 for twenty).
 Rebirth.requirement = { ore = "Starfall" }

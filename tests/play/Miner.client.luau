@@ -587,6 +587,7 @@ local function test()
 			"ShopGeodes",
 			"ShopPasses",
 			"Supplies",
+			"Enchant",
 		}
 	do
 		if counters[page] then
@@ -623,6 +624,13 @@ local function test()
 				local body = wideCard.Body:FindFirstChild(if page == "Titles" then "Titles" else "Items")
 				return body and body.Visible and (listing == nil or body:FindFirstChild(listing, true) ~= nil)
 			end
+			if page == "Enchant" then
+				-- The Enchanting card: Essence, both slots (the second locked for a new miner) and the roll.
+				local card = overlay:FindFirstChild("Enchanting")
+				local pick = card and card.Visible and not menu.Visible and card.Body.Page["Your pick"]
+				return pick and pick["Slot 1"]:FindFirstChildOfClass("TextLabel") ~= nil and pick["Slot 2"] ~= nil
+					and pick.Roll ~= nil and card.Body.Page:FindFirstChild("Amethyst offering") ~= nil
+			end
 			if page == "Book" or page == "Daily" or page == "Playtime" then
 				local card = overlay:FindFirstChild(if page == "Book" then "Ore index" else "Rewards")
 				return overlay.Visible and card and card.Visible and not menu.Visible
@@ -636,6 +644,7 @@ local function test()
 		end, 5, "open " .. page)
 		local wide = if page == "Book" then overlay["Ore index"] elseif page == "Daily" or page == "Playtime" then overlay.Rewards
 			elseif page:match("^Shop") then overlay.Shop
+			elseif page == "Enchant" then overlay.Enchanting
 			elseif page == "Inventory" or page == "Titles" then overlay.Inventory else nil
 		local close = if page == "Skills" then overlay["Skill map"]["Map header"].Close else (wide or menu).Marquee.Close
 		assert(close.Visible and close.Modal, page .. " must release the first-person pointer")
@@ -657,6 +666,24 @@ local function test()
 				and speedText.ContentText:find("%", 1, true) and speedText.TextFits, speedText.ContentText)
 			assert(packText.ContentText:find("8 → 16 blocks", 1, true) and packText.ContentText:find("+8", 1, true)
 				and packText.TextFits, packText.ContentText)
+		end
+		if page == "Enchant" then
+			-- The altar it belongs to stands behind spawn with its crystals and its prompt.
+			local place = n:GetAttribute("EnchantPosition")
+			assert(typeof(place) == "Vector3", "the altar's place is not shared")
+			-- The island streams: the altar is only sure to be here for a miner standing near it.
+			local root = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
+			if root and (root.Position - place).Magnitude < 100 then
+				local altar = workspace.CitrineCove["Harbor Plaza"]:WaitForChild("Enchanting Altar", 5)
+				assert(altar and altar:WaitForChild("Pedestal", 5):FindFirstChildOfClass("ProximityPrompt")
+					and altar:WaitForChild("Altar crystal", 5):HasTag("EnchantCrystal"), "no Enchanting Altar")
+			end
+			local pick = wide.Body.Page["Your pick"]
+			local texts = {}
+			for _, label in pick["Slot 2"]:GetChildren() do
+				if label:IsA("TextLabel") then texts[label.Text] = true end
+			end
+			assert(texts.Locked, "a new miner's second slot is locked")
 		end
 		if page == "Daily" then
 			assert(wide.Body.Daily["Day 1"].Claim.Interactable and not wide.Body.Daily["Day 2"].Claim.Interactable, "day 1 is ready")
@@ -1374,7 +1401,7 @@ local function test()
 		local held = p:GetAttribute("Held" .. ore.name)
 		if held > 0 then
 			assert(
-				gui.SafeArea.HUD.Haul[ore.name].Visible and gui.SafeArea.HUD.Haul[ore.name].Quantity.Text == "×" .. held,
+				gui.SafeArea.HUD.Haul.Rows[ore.name].Visible and gui.SafeArea.HUD.Haul.Rows[ore.name].Quantity.Text == "×" .. held,
 				"live haul row"
 			)
 		end

@@ -36,6 +36,9 @@ local Geodes, StoreConfig = require(Rep.Shared.Geodes), require(Rep.Shared.Store
 local equipKit = require(script.ProspectorKit)
 local Pickaxe = require(script.Pickaxe)
 local Rebirth = require(Rep.Shared.Rebirth)
+local Enchants = require(Rep.Shared.Enchants)
+local Enchanting = require(script.Enchanting)
+local enchantRandom = Random.new()
 local FriendsHere = require(script.FriendsHere)
 local Data, Profile, Mining = require(script.DataService), require(script.Profile), require(script.MiningService)
 local PIXELII_USER_ID = 45241447
@@ -57,6 +60,9 @@ Rep:GetAttributeChangedSignal("StudioStarfall"):Connect(function()
 	if world.practiceStarfall and world.ready then world:plantStarfall() end
 end)
 local site = MineSite.bind(surface, world)
+-- Every place a miner is served: the authored counters, and the Enchanting Altar's prompt.
+local prompts = table.clone(site.stations)
+prompts.Enchant = site.altar
 local landing = site.spawn.Position + Vector3.yAxis * 4
 local minePath = surface["Sand path and bridge"]["Portal paving"]
 local entrance = minePath.Position + Vector3.yAxis * (minePath.Size.Y / 2 + 3.5)
@@ -144,6 +150,13 @@ local function sync(player, p, awardName)
 	put(player, "SkillPoints", Guide.points(p.xp, p.skills))
 	put(player, "Rebirths", p.rebirths)
 	put(player, "RunStarfalls", p.runStarfalls)
+	-- Enchanting: Essence, the power in each slot, and a roll waiting to be kept or let go.
+	put(player, "Essence", p.essence)
+	put(player, "Enchant1", p.enchants.s1)
+	put(player, "Enchant2", p.enchants.s2)
+	put(player, "EnchantPending", p.enchants.pending)
+	put(player, "EnchantPendingSlot", p.enchants.pendingSlot)
+	put(player, "EnchantPity", p.enchants.pity)
 	player.leaderstats.Level.Value = E.level(p.xp)
 	put(player, "Gold", p.gold)
 	put(player, "StampDay", p.stampDay)
@@ -381,14 +394,20 @@ local function atCounter(player, prompt)
 		and (root.Position - prompt.Parent.Position).Magnitude <= prompt.MaxActivationDistance + 1
 end
 
-local counterFor = { Sell = "Sell", Buy = "Shop", Supply = "Supplies" }
+local counterFor = { Sell = "Sell", Buy = "Shop", Supply = "Supplies", Infuse = "Enchant", InfuseUndo = "Enchant", EnchantRoll = "Enchant" }
+-- Ore offered for Essence can be taken back until a roll spends Essence. What was offered is kept
+-- for the visit only (session.offered), and EssenceOffered tells the client how much it gave.
+local function setOffered(player, s, offered)
+	s.offered = offered
+	player:SetAttribute("EssenceOffered", if offered then offered.essence else nil)
+end
 
 -- Sells the whole pack wherever the miner is (Sell Anywhere, Auto-Sell). Returns the gold.
 local function sellAll(player)
 	local s = sessions[player]
 	if not s or s.resetting then return 0 end
 	local p = s.profile
-	local gold, award, quantity = Profile.sell(p, Bonuses.gold(bonusState(player, p)))
+	local gold, award, quantity = Profile.sell(p, Bonuses.gold(bonusState(player, p)), nil, nil, p.preferences.KeepAltarOres ~= false)
 	if gold and quantity > 0 then
 		Analytics.gold(player, p, "Source", gold, "Gameplay", "Ore sale")
 		sync(player, p, award)
@@ -537,6 +556,8 @@ local function action(player, key, option, value)
 			net.Feedback:FireClient(player, "rebirth", false, "Find this rebirth's Starfalls first. The Rebirth card shows where.")
 			return
 		end
+		-- The old run's pack is gone, and with it the ore that could be taken back from the altar.
+		setOffered(player, s, nil)
 		local char = player.Character
 		if char then
 			char:SetAttribute("MiningSwing", nil)
@@ -555,10 +576,9 @@ local function action(player, key, option, value)
 		end)
 		task.spawn(Data.save, player, s)
 		net.Feedback:FireClient(player, "rebirth", true, count)
+		-- Everyone reads it in chat; the others also see it on screen.
 		for _, other in Players:GetPlayers() do
-			if other ~= player then
-				net.Feedback:FireClient(other, "rebirthAnnounce", player.DisplayName, count)
-			end
+			net.Feedback:FireClient(other, "rebirthAnnounce", player.DisplayName, count, other == player)
 		end
 		return
 	end
@@ -626,6 +646,10 @@ local function action(player, key, option, value)
 		and key ~= "Gift"
 		and key ~= "Pulse"
 		and key ~= "OwnerClear"
+		and key ~= "Infuse"
+		and key ~= "InfuseUndo"
+		and key ~= "EnchantRoll"
+		and key ~= "EnchantKeep"
 		and key ~= "Title"
 		and key ~= "Skill"
 		and key ~= "OpenGeode"
@@ -656,7 +680,7 @@ local function action(player, key, option, value)
 	end
 	times[actionKey] = now + 0.18
 	local station = counterFor[key]
-	if station and not atCounter(player, site.stations[station]) then
+	if station and not atCounter(player, prompts[station]) then
 		net.Feedback:FireClient(player, "away", station)
 		return
 	end
@@ -714,7 +738,7 @@ local function action(player, key, option, value)
 		local owner = key == "OwnerClear"
 		if s.travel or (owner and player.UserId ~= PIXELII_USER_ID) or (not owner and p.pulses < 1) then return end
 		times[actionKey] = now + 2
-		local count = Pulse.clear(world, player.Character, Profile.stat(p, "Power"), owner)
+		local count = Pulse.clear(world, player.Character, Profile.stat(p, "Power"), owner, p.rebirths)
 		if count > 0 then
 			if not owner then p.pulses -= 1 end
 			sync(player, p)
@@ -723,6 +747,64 @@ local function action(player, key, option, value)
 			net.Feedback:FireClient(player, "hint", string.format("Cleared %d stone. The ore is yours to mine!", count))
 		else
 			net.Feedback:FireClient(player, "hint", "Stand near exposed stone underground.")
+		end
+	elseif key == "Infuse" and type(option) == "string" then
+		-- Ore from the pack for Essence: one kind, or "All".
+		local gained, offered, record = Profile.infuse(p, option)
+		if gained > 0 then
+			-- Added to anything offered earlier this visit, so one Take back returns it all.
+			local sum = s.offered or { essence = 0, ores = {} }
+			sum.essence += gained
+			for ore, entry in record do
+				local before = sum.ores[ore]
+				if before then
+					before.count += entry.count
+					before.grades = before.grades or {}
+					for grade, count in entry.grades or {} do before.grades[grade] = (before.grades[grade] or 0) + count end
+				else
+					sum.ores[ore] = entry
+				end
+			end
+			setOffered(player, s, sum)
+			sync(player, p)
+			net.Feedback:FireClient(player, "infused", gained, offered)
+		else
+			net.Feedback:FireClient(player, "enchantRefused", "Bring mystery ores from the mine to offer")
+		end
+	elseif key == "InfuseUndo" then
+		if not s.offered then return end
+		local returned, why = Profile.takeBack(p, s.offered)
+		if returned then
+			setOffered(player, s, nil)
+			sync(player, p)
+			net.Feedback:FireClient(player, "enchantRefused", string.format("Took back %d ore%s", returned, if returned == 1 then "" else "s"))
+		else
+			net.Feedback:FireClient(player, "enchantRefused", why)
+		end
+	elseif key == "EnchantRoll" then
+		-- `option` is the slot; `value` an ore to offer whole in place of Essence, or nil.
+		times[actionKey] = now + 0.6
+		if value ~= nil and type(value) ~= "string" then return end
+		local power, equipped = Profile.enchantRoll(p, option, value, enchantRandom)
+		if not power then
+			net.Feedback:FireClient(player, "enchantRefused", equipped)
+			return
+		end
+		if equipped then Enchanting.reset(player) end
+		-- Essence spent on a roll ends the chance to take ore back.
+		if value == nil then setOffered(player, s, nil) end
+		sync(player, p)
+		net.Feedback:FireClient(player, "enchantRoll", power.id, option, equipped)
+		-- A Mythic or Divine roll is told to the server.
+		if Enchants.rank[power.rarity] >= Enchants.rank.Mythic then
+			for _, other in Players:GetPlayers() do
+				net.Feedback:FireClient(other, "enchantAnnounce", player.DisplayName, power.id, other == player)
+			end
+		end
+	elseif key == "EnchantKeep" then
+		if Profile.enchantResolve(p, option == true) then
+			Enchanting.reset(player)
+			sync(player, p)
 		end
 	elseif key == "Supply" and type(option) == "string" then
 		local ok, message = Profile.buySupply(p, option)
@@ -786,9 +868,14 @@ local function action(player, key, option, value)
 			end
 		end)
 	elseif key == "Sell" then
-		local gold, award, quantity = Profile.sell(p, Bonuses.gold(bonusState(player, p)), option, value)
+		local gold, award, quantity, kept = Profile.sell(p, Bonuses.gold(bonusState(player, p)), option, value, p.preferences.KeepAltarOres ~= false)
 		if gold == nil then
 			return
+		end
+		-- Ores that give Essence stay in the pack when everything is sold (the Enchanting card's switch).
+		if kept > 0 then
+			net.Feedback:FireClient(player, "hint", string.format("Kept %d ore%s for the Enchanting Altar", kept, if kept == 1 then "" else "s"))
+			if quantity == 0 then return end
 		end
 		if quantity > 0 then Analytics.gold(player, p, "Source", gold, "Gameplay", "Ore sale") end
 		if quantity > 0 then
@@ -822,8 +909,8 @@ local function action(player, key, option, value)
 	end
 end
 net.Action.OnServerEvent:Connect(action)
-for name, prompt in site.stations do
-	if name == "Sell" or name == "Shop" or name == "Store" or name == "Supplies" then
+for name, prompt in prompts do
+	if name == "Sell" or name == "Shop" or name == "Store" or name == "Supplies" or name == "Enchant" then
 		net:SetAttribute(name .. "Position", prompt.Parent.Position)
 		net:SetAttribute(name .. "Range", prompt.MaxActivationDistance + 1)
 	end
@@ -927,6 +1014,10 @@ Mining.start(world, net, sessions, sync, {
 FriendsHere.start()
 require(script.Standings).start(site.court)
 require(script.JoinLog).start(net, { PIXELII_USER_ID })
+-- Studio only: /test commands in chat that skip the grind (server/StudioTest lists them).
+if game:GetService("RunService"):IsStudio() then
+	require(script.StudioTest).start({ sessions = sessions, sync = sync, world = world, net = net, mineFit = mineFit, moveCharacter = moveCharacter })
+end
 Players.PlayerAdded:Connect(join)
 Players.PlayerRemoving:Connect(leave)
 for _, player in Players:GetPlayers() do

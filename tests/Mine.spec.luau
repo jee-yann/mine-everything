@@ -739,14 +739,39 @@ do
 			assert(ore.hardness <= tierAt(layers[i].depthBlocks) + 2, ore.name .. " in " .. layers[i].name .. " is in reach")
 		end
 	end
-	-- Starfall: only in the bottom region, only for the top pick, a little more likely every row deeper
-	-- with no limit.
-	assert(#appears.Starfall == 1 and appears.Starfall[1] == last, "Starfall appears only in the final region")
+	-- Starfall: from the crater down, only for the top pick, at the same odds at every depth.
+	local craterIndex = table.find(layers, Config.Crater)
+	assert(craterIndex and appears.Starfall[1] == craterIndex and #appears.Starfall == last - craterIndex + 1,
+		"Starfall appears in the crater and every layer below it")
 	assert(Ores.byName.Starfall.hardness == #grades, "Starfall needs the top pick")
-	local base = layers[last].depthBlocks
-	assert(Geology.starfallChance(base - 1) == 0 and Geology.starfallChance(base) == layers[last].oreChances.Starfall)
-	assert(Geology.starfallChance(base + 100) > Geology.starfallChance(base) and Geology.starfallChance(base + 100) < Geology.starfallChance(base) * 1.2
-		and Geology.starfallChance(base + 100000) > Geology.starfallChance(base + 1000), "Starfall grows slowly and for ever")
+	local base = Config.Crater.depthBlocks
+	local craterOdds = Config.Crater.oreChances.Starfall
+	assert(Geology.starfallChance(base - 1) == 0 and Geology.starfallChance(base) == craterOdds)
+	assert(Geology.starfallChance(base + 100) == craterOdds and Geology.starfallChance(base + 100000) == craterOdds,
+		"Starfall's odds do not grow with depth")
+	for i = craterIndex, last do
+		assert(layers[i].oreChances.Starfall == craterOdds, layers[i].name .. " lists the crater's Starfall odds")
+	end
+	-- Rebirth layers: below the crater, each needs more rebirths and cuts slower than the one above,
+	-- and their own ores are found nowhere else. The deepest holds a one-in-a-million ore.
+	assert(craterIndex < last and not Config.Crater.rebirths, "the crater is open to everyone, with layers below it")
+	assert(layers[craterIndex + 1].rebirths == 2 and layers[craterIndex + 2].rebirths == 5, "the first two need 2 and 5")
+	assert(layers[last].rebirths == 10, "the deepest layer needs ten rebirths")
+	for i = craterIndex + 1, last do
+		local layer, above = layers[i], layers[i - 1]
+		assert(layer.rebirths > (above.rebirths or 0) and layer.slow > (above.slow or 1), layer.name .. " is harder than the layer above")
+		assert(Config.rebirthsAt(layer.depthBlocks) == layer.rebirths and Config.rebirthsAt(layer.depthBlocks - 1) == (above.rebirths or 0))
+		assert(Config.slowAt(layer.depthBlocks) == layer.slow)
+	end
+	assert(Config.rebirthsAt(base) == 0 and Config.slowAt(base) == 1, "the crater keeps its speed and stays open")
+	for _, ore in Ores.list do
+		if ore.deep then
+			for _, i in appears[ore.name] do
+				assert(layers[i].rebirths, ore.name .. " is found only in the rebirth layers")
+			end
+		end
+	end
+	assert(layers[last].oreChances.Eternium == 0.0001, "Eternium is one block in a million")
 	assert(#appears.Sunstone == 1 and appears.Sunstone[1] == 1, "Sunstone is found only in the first stone region")
 	assert(Ores.byName.Sunstone.hardness <= tierAt(layers[1].depthBlocks), "a starter pick can mine Sunstone")
 	local exclusive = 0
@@ -832,14 +857,14 @@ do
 	for _, seed in { 5, 6 } do
 		local geology = Geology.new(seed)
 		for n = 0, 99999 do
-			local cell = Vector3.new(n % 1000 - 500, -1 - layers[last].depthBlocks, n // 1000)
+			local cell = Vector3.new(n % 1000 - 500, -1 - Config.Crater.depthBlocks, n // 1000)
 			if not geology:isCave(cell) then
 				rock += 1
 				if geology:material(cell) == Ores.byName.Starfall.material then starfall += 1 end
 			end
 		end
 	end
-	local expected = rock * layers[last].oreChances.Starfall / 100 -- about 200
+	local expected = rock * Config.Crater.oreChances.Starfall / 100 -- about 200
 	assert(math.abs(starfall - expected) < expected * 0.3, "Starfall sampled " .. starfall .. " times, expected about " .. expected)
 	print("SAMPLE Sunstone", sunstone, "per million; Starfall", starfall, "per 200,000")
 	-- Rebirth: locked until a Starfall is mined this run; resets the run and keeps the miner.
@@ -1128,7 +1153,8 @@ do
 	local starfall = Ores.list[#Ores.list]
 	assert(starfall.name == "Starfall", "Starfall stays the last ore")
 	for _, ore in Ores.list do
-		assert(ore == starfall or ore.value < starfall.value, "Starfall stays the most valuable ore")
+		-- The rebirth layers' own (`deep`) ores may be worth more.
+		assert(ore == starfall or ore.deep or ore.value < starfall.value, "Starfall stays the most valuable ore")
 		local look = looks.ores[ore.name]
 		assert(ore.host or look, ore.name .. " needs an OreLooks entry")
 		assert(not look or kit.recipes[look.relief], ore.name .. " uses an unknown relief recipe")

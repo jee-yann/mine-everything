@@ -376,6 +376,97 @@ local list = {
 		secret = true,
 		hint = "Shards of nothing rest in the crater",
 	},
+	-- The rebirth layers below the Starfall Crater (GameConfig.Layers with `rebirths`). Each holds one
+	-- signature ore, rarer the deeper it lies, down to Eternium at one block in a million. `deep` ores
+	-- are found only there, so they may be worth more than Starfall.
+	{
+		name = "Duskiron",
+		rarity = "Epic",
+		value = 32000,
+		xp = 110,
+		hardness = 14,
+		effort = 4.6,
+		material = Enum.Material.WoodPlanks,
+		color = rgb(96, 108, 150),
+		flash = "Duskiron vein",
+		deep = true,
+	},
+	{
+		name = "Magmacore",
+		rarity = "Mythic",
+		value = 400000,
+		xp = 600,
+		hardness = 14,
+		effort = 5.2,
+		material = Enum.Material.Wood,
+		color = rgb(255, 96, 40),
+		flash = "Magmacore!",
+		gem = true,
+		secret = true,
+		deep = true,
+		hint = "Something still burns in the broken mantle",
+	},
+	{
+		name = "Prismheart",
+		rarity = "Mythic",
+		value = 1200000,
+		xp = 1200,
+		hardness = 14,
+		effort = 5.6,
+		material = Enum.Material.Carpet,
+		color = rgb(255, 128, 232),
+		flash = "Prismheart!",
+		gem = true,
+		secret = true,
+		deep = true,
+		hint = "A heart of light beats in the crystal abyss",
+	},
+	{
+		name = "Eclipsite",
+		rarity = "Divine",
+		value = 4000000,
+		xp = 2500,
+		hardness = 14,
+		effort = 6,
+		material = Enum.Material.Plastic,
+		color = rgb(255, 184, 72),
+		flash = "Eclipsite!",
+		gem = true,
+		secret = true,
+		deep = true,
+		hint = "A ring of fire hides in the eclipse rift",
+	},
+	{
+		name = "Astralite",
+		rarity = "Divine",
+		value = 25000000,
+		xp = 6000,
+		hardness = 14,
+		effort = 6.5,
+		material = Enum.Material.SmoothPlastic,
+		color = rgb(140, 206, 255),
+		flash = "Astralite!",
+		gem = true,
+		secret = true,
+		deep = true,
+		hint = "Pieces of the night sky drift in the astral wastes",
+	},
+	{
+		name = "Eternium",
+		rarity = "Divine",
+		-- One block in a million, and only in the Endless Core: the rarest thing in the mine.
+		value = 250000000,
+		xp = 25000,
+		hardness = 14,
+		effort = 7,
+		material = Enum.Material.ForceField,
+		color = rgb(255, 240, 176),
+		flash = "ETERNIUM!",
+		gem = true,
+		secret = true,
+		deep = true,
+		hint = "Something that never ends waits at the Endless Core",
+	},
 	{
 		name = "Starfall",
 		rarity = "Celestial",
@@ -393,32 +484,11 @@ local list = {
 		hint = "Shards of the star lie in the Starfall Crater",
 	},
 }
--- The owner scanner filters ores with one bit each. Ores that existed before the expansion
--- keep their bits; new ores take the next free ones. A 32-bit mask holds at most 32 ores.
-local legacyBits = {
-	Coal = 2,
-	Copper = 3,
-	Iron = 4,
-	Gold = 5,
-	Diamond = 6,
-	Emerald = 7,
-	Amethyst = 8,
-	Sapphire = 9,
-	Emberglass = 10,
-	Starfall = 11,
-}
-local byName, byMaterial, visionMask, nextBit = {}, {}, 0, 12
+-- Every ore needs its own grid material, and Enum.Material has only so many: with the six rebirth
+-- ores every usable one is taken, so a new ore needs a new way to store blocks.
+local byName, byMaterial = {}, {}
 for _, ore in list do
 	assert(not byMaterial[ore.material], ore.name .. " shares its grid material")
-	if not ore.host then
-		local bitIndex = legacyBits[ore.name]
-		if not bitIndex then
-			bitIndex, nextBit = nextBit, nextBit + 1
-		end
-		assert(bitIndex < 32, "Too many ores for the scanner mask")
-		ore.visionBit = bit32.lshift(1, bitIndex)
-		visionMask = bit32.bor(visionMask, ore.visionBit)
-	end
 	byName[ore.name] = ore
 	byMaterial[ore.material] = ore
 end
@@ -442,7 +512,7 @@ local function surplusFactor(power, required)
 end
 -- Rarer ores take longer to cut, on top of their own effort, so a rare find is a moment: up to 1.6x for
 -- Mythic. Starfall's own effort makes it the slowest of all (about 9 s even at top Speed in the crater).
-local rarityEffort = { Common = 1, Uncommon = 1.05, Rare = 1.15, Epic = 1.3, Legendary = 1.45, Mythic = 1.6, Celestial = 1 }
+local rarityEffort = { Common = 1, Uncommon = 1.05, Rare = 1.15, Epic = 1.3, Legendary = 1.45, Mythic = 1.6, Celestial = 1, Divine = 1.8 }
 local function cutTime(base, ore, strength, charges, temperMultiplier, power)
 	local required = math.max(strength or 1, ore.hardness)
 	local tempered = (charges or 0) > 0 and required >= 2
@@ -451,7 +521,7 @@ local function cutTime(base, ore, strength, charges, temperMultiplier, power)
 		else 1),
 		tempered
 end
-local rarityRank = { Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5, Mythic = 6, Celestial = 7 }
+local rarityRank = { Common = 1, Uncommon = 2, Rare = 3, Epic = 4, Legendary = 5, Mythic = 6, Celestial = 7, Divine = 8 }
 local function carried(player)
 	local entries = {}
 	for _, ore in list do
@@ -477,6 +547,5 @@ return {
 	byMaterial = byMaterial,
 	cutTime = cutTime,
 	carried = carried,
-	visionMask = visionMask,
 	rarityRank = rarityRank,
 }
