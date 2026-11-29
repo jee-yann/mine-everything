@@ -191,6 +191,11 @@ function Guide:objective(head, inMine, depth, mobile, full, step)
 	end
 	if depth > Config.DirtLayers and self.hud and self.hud.surface.Visible then
 		self.control = self.hud.surface
+		-- Down where the rock is too hard for their pick (a fall down a deep shaft): the screen dims
+		-- around Surface, as it does when the pack is ready to sell, since nothing here can be mined.
+		local origin = self.net:GetAttribute("Origin")
+		local power = Upgrades.items.Power.values[p:GetAttribute("Power") or 1]
+		self.tooDeep = origin ~= nil and Config.strength(head.Position.Y - 3 - origin.Y) > power
 		return title, "Use ↑ Surface to find softer rock"
 	end
 	local floor = self.net:GetAttribute("DigFloor")
@@ -208,7 +213,7 @@ function Guide:update(head, inMine, depth, mobile, full, aimed)
 	if step ~= self.lastStep or self.wasFull ~= full or self.wasMobile ~= mobile or not self.nextUpdate
 		or now >= self.nextUpdate or (self.mineTarget and not self.mineTarget.Parent) then
 		self.lastStep, self.wasFull, self.wasMobile, self.nextUpdate = step, full, mobile, now + 0.16
-		self.control, self.mineTarget, self.surfaceSale = nil, nil, false
+		self.control, self.mineTarget, self.surfaceSale, self.tooDeep = nil, nil, false, false
 		self.marked = false
 		self.title, self.help = self:objective(head, inMine, depth, mobile, full, step)
 		self.title = string.format("%d/5 · %s", steps[step], self.title)
@@ -217,20 +222,24 @@ function Guide:update(head, inMine, depth, mobile, full, aimed)
 	local motion = self.player:GetAttribute("MenuMotion") ~= false and not Gui.ReducedMotionEnabled
 	self.head, self.underground, self.motion, self.aimed = head, inMine, motion, aimed
 	local control = self.control
-	local spotlight = self.surfaceSale and self.hud and control and control.Visible and control.Parent.Visible
+	local spotlight = (self.surfaceSale or self.tooDeep) and self.hud and control and control.Visible and control.Parent.Visible
 		and not Gui.MenuIsOpen and not Input:GetFocusedTextBox() and not (self.hud.chatInput and self.hud.chatInput.IsFocused)
 	if self.spotlight then
 		if spotlight then
-			local used = self.player:GetAttribute("Used") or 0
-			local capacity = self.player:GetAttribute("PackSlots") or Upgrades.items.Capacity.values[1]
-			local worth = (self.player:GetAttribute("BagValue") or 0) * Rebirth.saleMultiplier(self.player)
-			local headline = if full then string.format("Backpack full · %d/%d", used, capacity) else "Your rocks are ready to sell"
 			local action = if mobile then "Tap Surface" else "Press R or click Surface"
 			if Input.PreferredInput == Enum.PreferredInput.Gamepad then
 				local label = Input:GetStringForKeyCode(Enum.KeyCode.ButtonY):gsub("^Button", "")
 				action = "Press " .. (if label == "" then "Y" else label)
 			end
-			self.spotlight:show(control, headline, action .. " to go up.\nSell your rocks for " .. W.goldAmount(worth) .. " gold.", motion)
+			if self.tooDeep then
+				self.spotlight:show(control, "Too deep for your pick", action .. " to go up.\nYour first blocks are near the top.", motion)
+			else
+				local used = self.player:GetAttribute("Used") or 0
+				local capacity = self.player:GetAttribute("PackSlots") or Upgrades.items.Capacity.values[1]
+				local worth = (self.player:GetAttribute("BagValue") or 0) * Rebirth.saleMultiplier(self.player)
+				local headline = if full then string.format("Backpack full · %d/%d", used, capacity) else "Your rocks are ready to sell"
+				self.spotlight:show(control, headline, action .. " to go up.\nSell your rocks for " .. W.goldAmount(worth) .. " gold.", motion)
+			end
 		else
 			self.spotlight:show(nil)
 		end
