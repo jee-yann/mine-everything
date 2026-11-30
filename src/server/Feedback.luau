@@ -1,17 +1,19 @@
 -- Feedback: the post in the Arrival court, beside spawn, where any miner can write to the developer.
 --
 -- The post (Feedback.build) stands just off the walk from spawn to the mine: seen on arrival, never
--- in the way. Its prompt opens the form (client/FeedbackForm): what it's about (a bug, an idea or
--- something else) and up to Feedback.maxLength characters. A miner can send one every
--- Feedback.every seconds and Feedback.perVisit in a visit.
+-- in the way. Its prompt opens Roblox's own feedback dialog on the miner's screen
+-- (client/FeedbackForm), and what they send is read in Creator Hub: the game's dashboard,
+-- Audience > Feedback (Roblox allows one a day per player per game).
 --
--- Each message is kept under "<time>-<user ID>" in the "_Feedback" store, with the miner's level,
--- rebirths and depth when they sent it, and listed newest first by the ordered "_FeedbackRecent"
--- store. The record store also keeps the total under "#total". Only the owner reads it (the join
--- log's JoinLog.canView): /feedback in chat opens the reader (client/FeedbackPanel). The words are
--- passed through Roblox's text filter for the reader before they are shown.
+-- When that dialog can't open, the game's own form stands in: what it's about (a bug, an idea or
+-- something else) and up to Feedback.maxLength characters, one every Feedback.every seconds and
+-- Feedback.perVisit in a visit. Those are kept here, under "<time>-<user ID>" in the "_Feedback"
+-- store with the miner's level, rebirths and depth, listed newest first by "_FeedbackRecent" (the
+-- record store keeps the total under "#total"). Only the owner reads them (JoinLog.canView): /feedback
+-- in chat (client/FeedbackPanel), passed through Roblox's text filter first. Creator Hub's Data
+-- stores manager shows them too.
 --
--- An unpublished Studio test has no data stores, so there it lives in memory for the session.
+-- An unpublished Studio test has no data stores, so there they live in memory for the session.
 local DSS = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -129,35 +131,37 @@ function Feedback.page(before, viewerId)
 	}
 end
 
--- The post: two timber legs, a navy board lettered FEEDBACK with a gold speech bubble over it (the
--- plaza's own sign colours), standing at `at` (on the ground) and facing `toward`.
+-- The post: a navy board lettered FEEDBACK between two timber legs (beside it, never across the
+-- words), a timber cap over both, and a blocky gold speech bubble on top. Built like the island: plain
+-- plastic with studs on top, in the plaza's sign colours. It stands at `at` (on the ground), facing
+-- `toward`.
 function Feedback.build(parent, at, toward)
 	local model = Instance.new("Model")
 	model.Name = "Feedback post"
 	local facing = CFrame.lookAt(at, Vector3.new(toward.X, at.Y, toward.Z))
-	local function part(name, size, offset, color, material)
+	local function part(name, size, offset, color)
 		local p = Instance.new("Part")
 		p.Name, p.Anchored, p.Size, p.Color = name, true, size, color
-		p.Material = material or Enum.Material.Plastic
-		p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+		p.Material = Enum.Material.Plastic
+		p.TopSurface, p.BottomSurface = Enum.SurfaceType.Studs, Enum.SurfaceType.Smooth
 		p.CFrame = facing * offset
 		p.Parent = model
 		return p
 	end
 	local wood, frame, board, gold = Color3.fromRGB(124, 77, 44), Color3.fromRGB(160, 104, 60), Color3.fromRGB(46, 59, 107), Color3.fromRGB(255, 192, 46)
-	part("Leg", Vector3.new(0.6, 5.6, 0.6), CFrame.new(-2.6, 2.8, 0), wood)
-	part("Leg", Vector3.new(0.6, 5.6, 0.6), CFrame.new(2.6, 2.8, 0), wood)
-	part("Board frame", Vector3.new(6.6, 3.4, 0.4), CFrame.new(0, 4.4, 0), frame).CanCollide = false
-	local face = part("Board", Vector3.new(6.1, 2.9, 0.3), CFrame.new(0, 4.4, -0.1), board)
+	-- The board is 6 wide: the legs stand just outside it.
+	part("Leg", Vector3.new(1, 6.2, 1), CFrame.new(-3.8, 3.1, 0), wood)
+	part("Leg", Vector3.new(1, 6.2, 1), CFrame.new(3.8, 3.1, 0), wood)
+	part("Board frame", Vector3.new(6.6, 3.6, 0.6), CFrame.new(0, 4.4, 0), frame).CanCollide = false
+	local face = part("Board", Vector3.new(6, 3, 0.8), CFrame.new(0, 4.4, 0), board)
 	face.CanCollide = false
-	part("Cap", Vector3.new(7, 0.35, 0.8), CFrame.new(0, 6.25, 0), wood).CanCollide = false
-	-- A gold speech bubble on top: a rounded block with a little tail.
-	local bubble = part("Bubble", Vector3.new(2.2, 1.5, 0.5), CFrame.new(0, 7.4, 0), gold, Enum.Material.SmoothPlastic)
-	bubble.CanCollide = false
-	local round = Instance.new("SpecialMesh")
-	round.MeshType, round.Parent = Enum.MeshType.Sphere, bubble
-	local tail = part("Bubble tail", Vector3.new(0.5, 0.5, 0.4), CFrame.new(-0.5, 6.7, 0) * CFrame.Angles(0, 0, math.rad(45)), gold, Enum.Material.SmoothPlastic)
-	tail.CanCollide = false
+	part("Cap", Vector3.new(9, 0.6, 1.4), CFrame.new(0, 6.5, 0), wood).CanCollide = false
+	-- The speech bubble: a gold block with three white dots on each face and a step for its tail.
+	part("Bubble", Vector3.new(3, 1.8, 1), CFrame.new(0.4, 8.3, 0), gold).CanCollide = false
+	part("Bubble tail", Vector3.new(0.8, 0.6, 1), CFrame.new(-0.7, 7.1, 0), gold).CanCollide = false
+	for k = -1, 1 do
+		part("Bubble dot", Vector3.new(0.4, 0.4, 1.1), CFrame.new(0.4 + k * 0.8, 8.3, 0), Color3.new(1, 1, 1)).CanCollide = false
+	end
 	for _, side in { Enum.NormalId.Front, Enum.NormalId.Back } do
 		local gui = Instance.new("SurfaceGui")
 		gui.Name, gui.Face, gui.LightInfluence = "Lettering", side, 0
