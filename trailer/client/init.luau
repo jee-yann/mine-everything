@@ -16,7 +16,13 @@ local Config = require(Rep.Shared.GameConfig)
 local Swing = require(script.Parent.PickSwing)
 local Shots = require(script.Shots)
 
-local Director = { shots = Shots.list, byId = Shots.byId, playing = nil, names = true, loop = false }
+local Director = { shots = Shots.list, byId = Shots.byId, playing = nil, loop = false }
+-- What a session starts with (the panel's switches change them while it runs):
+--   myName        the title plate over your own head
+--   friendNames   the title plates over the friends (and any other player)
+--   skipGuide     turn off the first-trip guide (its gold line, arrows and markers), with the
+--                 game's own "Skip guide" from Settings, so it isn't drawn across a shot
+Director.myName, Director.friendNames, Director.skipGuide = false, true, true
 -- A shot holds on its first frame for `lead` seconds and on its last for `hold`, so a recording has
 -- handles to cut on.
 Director.lead, Director.hold = 1, 1
@@ -33,6 +39,7 @@ local function run(ctx)
 	-- puts on their character (PickSwing.observe). A bot's figure carries the same attribute.
 	local function bind(figure, when)
 		local swing
+		if when then Director.ownSwinging = function() return swing ~= nil and swing.playing == true end end
 		local function changed()
 			local duration = figure:GetAttribute("MiningSwing")
 			if duration and (not when or when()) then
@@ -47,20 +54,24 @@ local function run(ctx)
 	end
 	folder.ChildAdded:Connect(bind)
 	for _, figure in folder:GetChildren() do bind(figure) end
-	-- The player's own swing is driven by their mouse. On autopilot there is no mouse, so it is
-	-- played from the attribute like everyone else's.
+	-- The player's own swing is driven by their mouse. When the autopilot cuts there is no mouse, so
+	-- for that cut it is played from the attribute like everyone else's. Only for that cut: played
+	-- on top of a swing the player makes by hand it would lean them over twice as far, and the game
+	-- takes a head that far from the camera to mean "not in first person" and puts away the
+	-- first-person pick (Client.FirstPersonPick).
 	local function autopilot()
 		return player:GetAttribute("TrailerAutopilot") == true
 	end
+	local cut, swinging = 0, false
 	local function ownCharacter(character)
-		bind(character, autopilot)
+		bind(character, function() return swinging end)
 	end
 	player.CharacterAdded:Connect(ownCharacter)
 	if player.Character then ownCharacter(player.Character) end
 
 	-- Autopilot: the server's plan says which block, and this client mines it the way it mines any
 	-- block, over the game's own Swing and Mine events.
-	local cut, swinging = 0, false
+	local turning = 0
 	remote.OnClientEvent:Connect(function(command, a, b)
 		local character = player.Character
 		local human = character and character:FindFirstChildOfClass("Humanoid")
@@ -69,6 +80,12 @@ local function run(ctx)
 			cut += 1
 			if swinging then net.Swing:FireServer(false) end
 			swinging = false
+			return
+		end
+		if command == "reset" then
+			-- The server has opened the game's "Reset progress" for this request. Ask for it as
+			-- the Settings button does: with the count of resets so far, so it can't run twice.
+			net.Action:FireServer("ResetProgress", player:GetAttribute("ProgressResets") or 0)
 			return
 		end
 		if command == "arrive" then
@@ -90,8 +107,21 @@ local function run(ctx)
 		if not human or not root then return end
 		if command == "walk" then
 			human:MoveTo(a)
+		elseif command == "hop" then
+			human.Jump = true
 		elseif command == "face" then
-			root.CFrame = CFrame.lookAt(root.Position, a)
+			-- Round to face it over a moment, not in one frame.
+			turning += 1
+			local turn = turning
+			task.spawn(function()
+				local started = os.clock()
+				while turning == turn and root.Parent and os.clock() - started < 0.3 do
+					local dt = RunService.Heartbeat:Wait()
+					local to = Vector3.new(a.X, root.Position.Y, a.Z)
+					if (to - root.Position).Magnitude < 0.6 then break end
+					root.CFrame = root.CFrame:Lerp(CFrame.lookAt(root.Position, to), 1 - math.exp(-dt * 16))
+				end
+			end)
 		elseif command == "cut" then
 			cut += 1
 			local id = cut
@@ -248,17 +278,34 @@ local function run(ctx)
 	-- Clears the screen for a recording, and puts it back.
 	local hidden, core, camera, saved
 	local coreKinds = { Enum.CoreGuiType.PlayerList, Enum.CoreGuiType.Chat, Enum.CoreGuiType.Backpack, Enum.CoreGuiType.EmotesMenu, Enum.CoreGuiType.Health }
-	local function showNames(on)
+	-- Title plates. A standing rule, in a shot or out of one, so a take played by hand is as clean
+	-- as a scripted one. The game switches a plate itself (your own goes off in first person, other
+	-- players' go off underground), so the rule is kept on the writing inside the plate, which
+	-- nothing else touches. A plate is made again whenever its miner respawns, so the rule is
+	-- applied over and over.
+	local function nameTags()
+		local own = player.Character
 		local figures = folder:GetChildren()
 		for _, other in Players:GetPlayers() do
 			if other.Character then table.insert(figures, other.Character) end
 		end
 		for _, figure in figures do
-			for _, item in figure:GetDescendants() do
-				if item:IsA("BillboardGui") and item.Name == "Miner title" then item.Enabled = on end
-			end
+			local plate = figure:FindFirstChild("Miner title", true)
+			local writing = plate and plate:FindFirstChildWhichIsA("GuiObject")
+			local show = if figure == own then Director.myName else Director.friendNames
+			if writing and writing.Visible ~= show then writing.Visible = show end
 		end
 	end
+	Director.nameTags = nameTags
+	task.spawn(function()
+		while gui.Parent do
+			nameTags()
+			task.wait(0.3)
+		end
+	end)
+	-- Markers the game hangs in the world for the player alone (the ore compass, the Starfall
+	-- compass, friends' markers) live in PlayerGui. They are set aside for a shot.
+	local parked
 	local function clean(on)
 		if on then
 			hidden, core = {}, {}
@@ -274,7 +321,13 @@ local function run(ctx)
 			end
 			pcall(StarterGui.SetCore, StarterGui, "TopbarEnabled", false)
 			UIS.MouseIconEnabled = false
-			if not Director.names then showNames(false) end
+			parked = {}
+			for _, marker in player.PlayerGui:GetChildren() do
+				if marker:IsA("BillboardGui") then
+					table.insert(parked, marker)
+					marker.Parent = nil
+				end
+			end
 		else
 			for _, layer in hidden or {} do
 				if layer.Parent then layer.Enabled = true end
@@ -282,8 +335,8 @@ local function run(ctx)
 			for kind, was in core or {} do StarterGui:SetCoreGuiEnabled(kind, was) end
 			pcall(StarterGui.SetCore, StarterGui, "TopbarEnabled", true)
 			UIS.MouseIconEnabled = true
-			showNames(true)
-			hidden, core = nil, nil
+			for _, marker in parked or {} do marker.Parent = player.PlayerGui end
+			hidden, core, parked = nil, nil, nil
 		end
 		sheet.Visible, panel.Visible = on, not on
 	end
@@ -401,13 +454,58 @@ local function run(ctx)
 		player:SetAttribute("TrailerAutopilot", on)
 		remote:FireServer("autopilot", on)
 	end)
-	toggle("Names over heads", function() return Director.names end, function(on) Director.names = on end)
+	toggle("My name tag", function() return Director.myName end, function(on)
+		Director.myName = on
+		nameTags()
+	end)
+	toggle("Friends' name tags", function() return Director.friendNames end, function(on)
+		Director.friendNames = on
+		nameTags()
+	end)
 	toggle("Loop the shot", function() return Director.loop end, function(on) Director.loop = on end)
+	toggle("Fill the leaderboards", function() return folder:GetAttribute("Boards") == true end, function(on)
+		folder:SetAttribute("Boards", on)
+		remote:FireServer("boards", on)
+	end)
 	button("Top gear, and empty my pack", function() remote:FireServer("gear") end)
 	if RunService:IsStudio() then
 		button("Renew the mine (fresh rock)", function() remote:FireServer("renew") end)
 	end
+	-- Back to a brand-new miner, for the starter-gear beats. Two presses, because it erases
+	-- everything this miner has in this place.
+	local armed = 0
+	local reset
+	reset = button("Reset my progress…", function()
+		if os.clock() < armed then
+			armed = 0
+			reset.Text = "Reset my progress…"
+			say("Resetting your miner…")
+			remote:FireServer("reset")
+		else
+			armed = os.clock() + 4
+			reset.Text = "Press again to erase everything"
+			task.delay(4, function()
+				if armed ~= 0 and os.clock() >= armed then reset.Text = "Reset my progress…" end
+			end)
+		end
+	end)
+	reset.BackgroundColor3 = Color3.fromRGB(110, 44, 52)
 	label("]  hides this panel.  Backspace stops a shot.  A shot waits a second before it moves.", 11, Color3.fromRGB(160, 168, 200))
+
+	-- The first-trip guide draws a gold line, arrows and a marker toward its next step, and every
+	-- new miner starts on it (a session's first, and again after a reset). Turned off the way a
+	-- player turns it off (Settings → First expedition → Skip guide).
+	if Director.skipGuide then
+		local function skipGuide()
+			local step = player:GetAttribute("ExpeditionStep")
+			if player:GetAttribute("ProfileReady") and step ~= nil and step ~= "Done" and step ~= "Skipped" then
+				net.Action:FireServer("SkipExpedition")
+			end
+		end
+		player:GetAttributeChangedSignal("ExpeditionStep"):Connect(skipGuide)
+		player:GetAttributeChangedSignal("ProfileReady"):Connect(skipGuide)
+		skipGuide()
+	end
 
 	UIS.InputBegan:Connect(function(input, processed)
 		if UIS:GetFocusedTextBox() then return end
