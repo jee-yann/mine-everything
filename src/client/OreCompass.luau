@@ -1,8 +1,8 @@
 -- The ore compass (a Field Supplies craft). Underground, the server finds the best ore within six
 -- blocks that the miner's pick can cut, buried or not (the OreCompassAt and OreCompassOre attributes),
 -- and a marker names it, with an arrow toward it and how many blocks away it is. In third person the
--- marker hangs over the miner's head; in first person, where that is out of view, it sits under the
--- middle of the screen. Only they see it.
+-- marker hangs over the miner's head; in first person, where that is out of view, it sits just over
+-- the pick cursor in the middle of the screen. Only they see it.
 local Players = game:GetService("Players")
 local Run = game:GetService("RunService")
 local Shared = game.ReplicatedStorage.Shared
@@ -41,12 +41,14 @@ return function(hud, origin)
 	tag.Enabled, tag.MaxDistance, tag.ResetOnSpawn = false, 60, false
 	local overHead = label(tag)
 	tag.Parent = gui
-	-- First person: the same line on the screen, just under the middle where the miner aims.
+	-- First person: the same line on the screen, just over the middle where the miner aims.
 	local screen = Instance.new("ScreenGui")
 	screen.Name, screen.ResetOnSpawn, screen.IgnoreGuiInset, screen.Enabled = "Ore compass (first person)", false, true, false
 	local frame = Instance.new("Frame")
-	frame.BackgroundTransparency, frame.AnchorPoint = 1, Vector2.new(0.5, 0)
-	frame.Position, frame.Size, frame.Parent = UDim2.new(0.5, 0, 0.5, 46), UDim2.fromOffset(260, 28), screen
+	-- Just over the pick cursor in the middle of the screen: the crack meter and the "Mine …" line go
+	-- under it, so this never sits on them.
+	frame.BackgroundTransparency, frame.AnchorPoint = 1, Vector2.new(0.5, 1)
+	frame.Position, frame.Size, frame.Parent = UDim2.new(0.5, 0, 0.5, -22), UDim2.fromOffset(260, 28), screen
 	local onScreen = label(frame)
 	onScreen.TextSize = 17
 	screen.Parent = gui
