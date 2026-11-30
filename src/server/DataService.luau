@@ -35,7 +35,7 @@ function Data.snapshot(p)
 		shiftDay = p.shiftDay, shiftSeconds = p.shiftSeconds, shiftClaims = p.shiftClaims,
 		giftDay = p.giftDay, giftSeconds = p.giftSeconds, giftClaims = p.giftClaims,
 		hasteCuts = p.hasteCuts, stoneChips = p.stoneChips, pulses = p.pulses,
-		oreCompass = p.oreCompass, auraOff = p.auraOff,
+		oreCompass = p.oreCompass, auraOff = p.auraOff, volumeMix = p.volumeMix,
 		mined = p.mined,
 		xp = p.xp,
 		crateLevel = p.crateLevel,

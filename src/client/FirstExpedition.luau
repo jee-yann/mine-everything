@@ -2,6 +2,7 @@ local Shared = game:GetService("ReplicatedStorage").Shared
 local Collection = game:GetService("CollectionService")
 local Gui = game:GetService("GuiService")
 local Input = game:GetService("UserInputService")
+local Run = game:GetService("RunService")
 local Config, Upgrades, Ores = require(Shared.GameConfig), require(Shared.Upgrades), require(Shared.Ores)
 local Rebirth = require(game:GetService("ReplicatedStorage").Shared.Rebirth)
 local Pattern = require(Shared.BlockPattern)
@@ -146,7 +147,9 @@ function Guide:station(name, label, color, head, inMine, mobile)
 	end
 	if pos then
 		markPad()
-		if (head.Position - pos).Magnitude > (self.net:GetAttribute(name .. "Range") or 10) + 2 then
+		local near = (head.Position - pos).Magnitude <= (self.net:GetAttribute(name .. "Range") or 10) + 2
+		self.goal = { name = name, position = pos + Vector3.yAxis * 2.5, near = near }
+		if not near then
 			return "Follow the arrow to " .. label
 		end
 	end
@@ -161,7 +164,7 @@ function Guide:objective(head, inMine, depth, mobile, full, step)
 	local haul = (p:GetAttribute("BagValue") or 0) * Rebirth.saleMultiplier(p)
 	local used, slots = p:GetAttribute("Used") or 0, p:GetAttribute("PackSlots") or Upgrades.items.Capacity.values[1]
 	local key, price = Upgrades.onboardingPick(gold)
-	local upgrade = if key == "Speed" then "Speed" else "Backpack"
+	local upgrade = if key == "Power" then Upgrades.pickNames[2] elseif key == "Speed" then "Speed" else "Backpack"
 	local gathering = step == "Sell" or (step == "Upgrade" and gold < price)
 	if full or (gathering and haul > 0 and (not inMine or (step == "Upgrade" and gold + haul >= price))) then
 		local title = if inMine and full then "Backpack full!" else "Sell your rocks · " .. W.goldAmount(haul) .. " G"
@@ -174,7 +177,7 @@ function Guide:objective(head, inMine, depth, mobile, full, step)
 	local action = if mobile then "Aim and hold Mine" elseif Input.PreferredInput == Enum.PreferredInput.Gamepad then "Hold the right trigger" else "Hold the left mouse button"
 	local title = if step == "Sell" or step == "Ore" then string.format("Fill your pack · %d/%d", used, slots)
 		elseif gathering then string.format("Mine for your upgrade · %d/%d G", gold + haul, price)
-		elseif step == "Return" then "Try your upgraded gear"
+		elseif step == "Return" then "Dig deeper for rarer ores"
 		else "Break your first block"
 	if not inMine then
 		local entrance, floor = self.net:GetAttribute("Entrance"), self.net:GetAttribute("DigFloor")
@@ -226,6 +229,7 @@ function Guide:update(head, inMine, depth, mobile, full, aimed)
 		or now >= self.nextUpdate or (self.mineTarget and not self.mineTarget.Parent) then
 		self.lastStep, self.wasFull, self.wasMobile, self.nextUpdate = step, full, mobile, now + 0.16
 		self.control, self.mineTarget, self.surfaceSale, self.surfaceShop, self.tooDeep = nil, nil, false, false, false
+		self.goal = nil
 		self.marked = false
 		if packed then
 			self.title, self.help = nil, self:station("Sell", "Sell", W.gold, head, inMine, mobile)
@@ -237,6 +241,7 @@ function Guide:update(head, inMine, depth, mobile, full, aimed)
 	end
 	local motion = self.player:GetAttribute("MenuMotion") ~= false and not Gui.ReducedMotionEnabled
 	self.head, self.underground, self.motion, self.aimed = head, inMine, motion, aimed
+	if not packed then self:watchGoal(inMine, now, motion) end
 	local control = self.control
 	local spotlight = (self.surfaceSale or self.surfaceShop or self.tooDeep) and self.hud and control and control.Visible and control.Parent.Visible
 		and not Gui.MenuIsOpen and not Input:GetFocusedTextBox() and not (self.hud.chatInput and self.hud.chatInput.IsFocused)
@@ -270,6 +275,67 @@ function Guide:update(head, inMine, depth, mobile, full, aimed)
 	self.button:point(control, motion, if spotlight then "Spotlight" elseif self.hud and control == self.hud.surface then "Right" else "Left")
 	if packed then return nil end
 	return self.title, self.help
+end
+
+-- Whether `position` is well inside the camera's view.
+local function inSight(camera, position)
+	local point, visible = camera:WorldToViewportPoint(position)
+	local size = camera.ViewportSize
+	return visible and point.Z > 0 and math.abs(point.X / size.X - 0.5) < 0.38 and math.abs(point.Y / size.Y - 0.5) < 0.42
+end
+
+-- Turns the camera round the miner to face `position` (its tilt stays), smoothly unless motion is off.
+function Guide:turnTo(position, motion)
+	local camera = workspace.CurrentCamera
+	if self.turning or not camera or camera.CameraType ~= Enum.CameraType.Custom then return end
+	self.turning = true
+	task.spawn(function()
+		local started = os.clock()
+		while os.clock() - started < 1.2 and camera.CameraType == Enum.CameraType.Custom do
+			local dt = Run.RenderStepped:Wait()
+			local focus = camera.Focus.Position
+			local want = (position - focus) * Vector3.new(1, 0, 1)
+			local have = camera.CFrame.LookVector * Vector3.new(1, 0, 1)
+			if want.Magnitude < 1 or have.Magnitude < 0.05 then break end
+			want, have = want.Unit, have.Unit
+			local angle = math.atan2(have:Cross(want).Y, have:Dot(want))
+			local step = if motion then angle * (1 - math.exp(-dt * 7)) else angle
+			camera.CFrame = CFrame.new(focus) * CFrame.Angles(0, step, 0) * CFrame.new(-focus) * camera.CFrame
+			if math.abs(angle - step) < 0.01 then break end
+		end
+		self.turning = false
+	end)
+end
+
+-- Sell and Upgrades are easy to miss with the camera turned away. When one becomes the goal on the
+-- surface (each time the miner comes up from the mine, too) and it's out of sight, the camera turns to
+-- it, and again if it stays out of sight for a while before the miner reaches it.
+function Guide:watchGoal(inMine, now, motion)
+	local goal = not inMine and self.goal
+	if not goal then
+		if inMine then self.focused = nil end
+		self.pending, self.unseenSince = nil, nil
+		return
+	end
+	local camera = workspace.CurrentCamera
+	if not camera or camera.CameraType ~= Enum.CameraType.Custom then return end
+	if self.focused ~= goal.name then
+		-- A moment after it appears (the screen is back from black by then).
+		if self.pending ~= goal.name then self.pending, self.pendingSince = goal.name, now end
+		if now - self.pendingSince < 0.6 then return end
+		self.focused, self.pending, self.unseenSince = goal.name, nil, nil
+		if not goal.near and not inSight(camera, goal.position) then self:turnTo(goal.position, motion) end
+		return
+	end
+	if goal.near or inSight(camera, goal.position) then
+		self.unseenSince = nil
+		return
+	end
+	self.unseenSince = self.unseenSince or now
+	if now - self.unseenSince > 10 then
+		self.unseenSince = nil
+		self:turnTo(goal.position, motion)
+	end
 end
 
 function Guide:draw(dt)

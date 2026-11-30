@@ -65,6 +65,97 @@ local origin = net:GetAttribute("Origin")
 local char = p.Character
 local root, head = char:WaitForChild("HumanoidRootPart"), char:WaitForChild("Head")
 
+-- DigDepthShots (run_dig.py --depth-shots): no dig. Plays the first-visit depths scene and takes
+-- screenshots through it (Studio keeps them in tmp-capture-storage).
+if rep:GetAttribute("DigDepthShots") then
+	local Depths = require(p.PlayerScripts.Client.DepthsCutscene)
+	local Capture = game:GetService("CaptureService")
+	local notes = {}
+	game:GetService("LogService").MessageOut:Connect(function(message, kind)
+		if kind ~= Enum.MessageType.MessageOutput and string.find(string.lower(message), "depths") then table.insert(notes, message) end
+	end)
+	-- As a new miner sees it: just inside the doorway, facing in.
+	char:PivotTo(CFrame.lookAt(origin + Vector3.new(0, 3.5, -10), origin + Vector3.new(0, 3.5, -30)))
+	-- Holes other miners left (taken away on this screen only), and the dirt that covers them.
+	for _, folder in game:GetService("CollectionService"):GetTagged(Config.MineBlockTag) do
+		for _, part in folder:GetChildren() do
+			local at = part:IsA("BasePart") and (part.Position - origin)
+			if at and at.Y < Config.FloorY and at.Y > Config.FloorY - Config.Cell and (math.floor(at.X / Config.Cell) + math.floor(at.Z / Config.Cell)) % 3 == 0 then
+				part:Destroy()
+			end
+		end
+	end
+	task.wait(0.3)
+	Capture:CaptureScreenshot(function() end)
+	Depths.cover(true)
+	local cover = workspace:FindFirstChild("Floor cover")
+	table.insert(notes, "cover " .. (if cover then #cover:GetChildren() else 0))
+	task.wait(1.7)
+	Capture:CaptureScreenshot(function() end)
+	task.wait(0.3)
+	assert(Depths.play(function() Depths.cover(false) end), "the depths scene didn't start")
+	local started = os.clock()
+	for _, at in { 0.9, 1.75, 2.6, 4.4, 6.3, 8.3, 10.0, 11.2, 12.4, 13.7 } do
+		while os.clock() - started < at do RunService.RenderStepped:Wait() end
+		Capture:CaptureScreenshot(function() end)
+		local set = workspace:FindFirstChild("Depths set")
+		if at == 10.0 and set then
+			table.insert(notes, string.format("set %d", #set:GetChildren()))
+		end
+	end
+	task.wait(1.5)
+	report:FireServer("PASS depth shots taken; " .. table.concat(notes, "; "))
+	return
+end
+
+-- DigShots (run_dig.py --shots LEVEL): no dig. Plays the forge scene for that Power level and takes
+-- screenshots through it, printed for run_dig.py to save as pictures.
+if (tonumber(rep:GetAttribute("DigShots")) or 0) > 0 then
+	local Forge = require(p.PlayerScripts.Client.ForgeCutscene)
+	local Capture = game:GetService("CaptureService")
+	local Assets = game:GetService("AssetService")
+	local Encoding = game:GetService("EncodingService")
+	assert(Forge.play(rep:GetAttribute("DigShots")), "the forge scene didn't start")
+	local started, ids = os.clock(), {}
+	for n, at in { 0.6, 1.85, 3.45, 4.32, 5.3, 7.0 } do
+		while os.clock() - started < at do RunService.RenderStepped:Wait() end
+		Capture:CaptureScreenshot(function(id) ids[n] = id end)
+	end
+	task.wait(2)
+	Forge.skip()
+	for n = 1, 6 do
+		local id = ids[n]
+		if not id then
+			print("MINING_DIG_STEP shot " .. n .. " never came")
+			continue
+		end
+		local ok, image = pcall(function() return Assets:CreateEditableImageAsync(Content.fromUri(id)) end)
+		if not ok then
+			print("MINING_DIG_STEP shot " .. n .. " couldn't be read: " .. tostring(image))
+			continue
+		end
+		local size = image.Size
+		local w, h = size.X // 2, size.Y // 2
+		local full = image:ReadPixelsBuffer(Vector2.zero, size)
+		local half = buffer.create(w * h * 4)
+		for y = 0, h - 1 do
+			for x = 0, w - 1 do
+				buffer.writeu32(half, (y * w + x) * 4, buffer.readu32(full, ((y * 2) * size.X + x * 2) * 4))
+			end
+			if y % 40 == 0 then task.wait() end
+		end
+		local packed = buffer.tostring(Encoding:Base64Encode(Encoding:CompressBuffer(half, Enum.CompressionAlgorithm.Zstd, 9)))
+		local chunk = 3000
+		local parts = math.ceil(#packed / chunk)
+		for i = 1, parts do
+			print(string.format("MINING_DIG_SHOT %d %d %d %d/%d %s", n, w, h, i, parts, string.sub(packed, (i - 1) * chunk + 1, i * chunk)))
+			if i % 20 == 0 then task.wait() end
+		end
+	end
+	report:FireServer("PASS shots taken")
+	return
+end
+
 -- DigGuards (run_dig.py --guards): no dig. The front three rows of the hall are mined out 30 blocks
 -- deep; the miner walks in at the doorway and round the hole on the ledge to the rock beyond it,
 -- and must never drop. Then, as if their pick were the starter one, they step off into the hole and

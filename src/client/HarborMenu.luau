@@ -943,7 +943,7 @@ function Menu:guideTrade()
 	local step = self.player:GetAttribute("ExpeditionStep")
 	local gold = self.player:GetAttribute("Gold") or 0
 	local key, price = Upgrades.onboardingPick(gold)
-	local item = if key == "Capacity" then "Backpack" else "Speed"
+	local item = if key == "Power" then "the " .. Upgrades.pickNames[2] elseif key == "Capacity" then "Backpack" else "Speed"
 	local target, hint
 	if self.page == "Sell" then
 		local used = self.player:GetAttribute("Used") or 0
@@ -964,7 +964,8 @@ function Menu:guideTrade()
 			local purchase = self.gearButtons[key]
 			if gold >= price and purchase.Interactable then
 				target = purchase
-				hint = if key == "Capacity" then "Buy Backpack to carry more" else "Buy Speed to mine faster"
+				hint = if key == "Power" then "Buy the " .. Upgrades.pickNames[2] .. " to dig deeper"
+					elseif key == "Capacity" then "Buy Backpack to carry more" else "Buy Speed to mine faster"
 				if self.guideButton.button ~= purchase then
 					-- On short landscape phones the backpack row can start below the fold.
 					revealRow(self.mainList, purchase.Parent)
@@ -975,7 +976,7 @@ function Menu:guideTrade()
 			end
 		elseif step == "Return" then
 			target = self.closeButton
-			hint = "Gear equipped! Try it in the mine"
+			hint = "Pick forged! Dig deeper for rarer ores"
 		elseif step == "Sell" then
 			target, hint = self.closeButton, "Take your first haul to Sell"
 		end
