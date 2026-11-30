@@ -101,7 +101,53 @@ local function playShot(id)
 	return { problem = problem, inView = share, frames = frames }
 end
 
+-- What is showing over heads, and whether the first-trip guide is off. A plate shows when it is
+-- on and the writing in it is visible.
+local function showing(figure)
+	local plate = figure and figure:FindFirstChild("Miner title", true)
+	local writing = plate and plate:FindFirstChildWhichIsA("GuiObject")
+	return writing ~= nil, writing ~= nil and plate.Enabled and writing.Visible
+end
+local function tags()
+	local own, ownShown = showing(player.Character)
+	local friends, shown = 0, 0
+	for _, figure in workspace.TrailerCast:GetChildren() do
+		local has, on = showing(figure)
+		if has then
+			friends += 1
+			if on then shown += 1 end
+		end
+	end
+	return { own = own, ownShown = ownShown, friends = friends, friendsShown = shown, guide = player:GetAttribute("ExpeditionStep") }
+end
+
 report.OnClientEvent:Connect(function(label, ids)
+	if label == "ownSwing" then
+		-- Stand in for a swing made by hand: the server's mark appears on the character with the
+		-- autopilot idle (here it is put there directly). The autopilot's own swing must stay out.
+		local character = player.Character
+		character:SetAttribute("MiningSwing", 0.6)
+		task.wait(0.4)
+		local played = Director.ownSwinging and Director.ownSwinging()
+		character:SetAttribute("MiningSwing", nil)
+		report:FireServer(label, if played then "played" else "quiet")
+		return
+	end
+	if label == "reset" then
+		-- As the panel's button does on its second press.
+		Rep:WaitForChild("TrailerStage"):FireServer("reset")
+		return
+	end
+	if label == "tags" then
+		-- `ids` sets the switches first, as the panel's buttons do.
+		if ids then
+			Director.myName, Director.friendNames = ids.mine, ids.friends
+			Director.nameTags()
+		end
+		task.wait(0.5)
+		report:FireServer(label, tags())
+		return
+	end
 	local started = os.clock()
 	while not Director.ready and os.clock() - started < 40 do task.wait(0.2) end
 	local results = {}

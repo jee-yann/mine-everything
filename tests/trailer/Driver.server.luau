@@ -4,6 +4,9 @@ local Players = game:GetService("Players")
 local Rep = game:GetService("ReplicatedStorage")
 local test = game:GetService("StudioTestService")
 local Config = require(Rep.Shared.GameConfig)
+-- The test attribute (MiningTestMode) turns the game's "Reset progress" on. The trailer place has
+-- it off, and opens it for one request at a time: start as the trailer place starts.
+Config.AllowProgressReset = false
 local Stage = require(game:GetService("ServerScriptService").Server.TrailerStage)
 local run = Rep:GetAttribute("MiningTestRun")
 
@@ -77,12 +80,78 @@ local ok, problem = pcall(function()
 	end
 	table.insert(summary, string.format("cast %d (%d without an avatar)", #Stage.cast, plain))
 
+	-- The leaderboards: the friends lead the level board and stand on its podiums, invented miners
+	-- follow, the player's real row is there, and the switch takes it all away again.
+	local court = workspace.CitrineCove["Harbor Plaza"]["Miners Court"]
+	local Http = game:GetService("HttpService")
+	local function ranks(kind)
+		local ok, list = pcall(Http.JSONDecode, Http, court.Server:GetAttribute("Ranks" .. kind) or "[]")
+		return if ok then list else {}
+	end
+	local castIds = {}
+	for _, miner in Stage.cast do castIds[miner.entry.user] = true end
+	waitFor("the filled leaderboard", 10, function() return #ranks("Level") >= #Stage.cast + 12 end)
+	local listed = ranks("Level")
+	local own, invented = false, 0
+	for i, row in listed do
+		if i <= 3 then assert(castIds[row.id], "place " .. i .. " on the level board is not a friend: " .. tostring(row.name)) end
+		if row.id == player.UserId then own = true end
+		if row.id < 0 then invented += 1 end
+		assert(i == 1 or row.score <= listed[i - 1].score, "the level board is out of order")
+	end
+	assert(own and invented == 12, string.format("the level board has the player %s and %d invented miners", tostring(own), invented))
+	for i = 1, 3 do assert(castIds[court.Server["Podium " .. i]:GetAttribute("StandingId")], "podium " .. i .. " is not a friend") end
+	Stage.boards = false
+	waitFor("the leaderboard to go back to the game's own", 10, function() return #ranks("Level") == 1 end)
+	assert(ranks("Level")[1].id == player.UserId, "the game's own board is not the player alone")
+	Stage.boards = true
+	table.insert(summary, string.format("boards %d rows", #listed))
+
 	-- On the surface, before any scene.
 	table.insert(summary, shots(player, "surface", { "island", "overhead", "arrive", "orbit", "above", "follow", "court", "keeper" }, { "keeper" }))
+
+	-- Mining by hand, with the autopilot switched on but no scene running: a swing the autopilot
+	-- didn't start must not start the autopilot's own swing on the player, or the two together
+	-- lean them out of first person and the game puts away the first-person pick.
+	answers.ownSwing = nil
+	report:FireClient(player, "ownSwing")
+	assert(waitFor("the swing check", 15, function() return answers.ownSwing end) == "quiet", "the autopilot's swing played over a hand swing")
 
 	-- The gallery: everyone breaks ground, the player on autopilot through the game's own events.
 	assert(Stage.play(player, "gallery", true), "the gallery scene would not start")
 	local hero = Stage.heroes[player]
+	-- Miners walk and drop: nobody jumps sideways from one block to the next. Watch every bot
+	-- every frame for a sideways move no walk could make.
+	local snaps, lastAt, watching = 0, {}, true
+	local swings, facing, steps, forward = 0, 0, 0, 0
+	local lowest = {}
+	local watch = game:GetService("RunService").Heartbeat:Connect(function(dt)
+		for _, miner in Stage.cast do
+			local root = miner.rig.Parent and miner.rig.PrimaryPart
+			local was = lastAt[miner]
+			if root and was and watching then
+				local moved = Vector2.new(root.Position.X - was.X, root.Position.Z - was.Z).Magnitude
+				if moved > math.max(2.5, 40 * dt) then snaps += 1 end
+			end
+			lastAt[miner] = root and root.Position
+			if root then lowest[miner] = math.min(lowest[miner] or math.huge, root.Position.Y) end
+			-- And they face the block they are swinging at (one beside them: a block underfoot
+			-- has no side to face) and the way they are walking.
+			local target = root and miner.rig:GetAttribute("MiningSwing") and miner.rig:GetAttribute("MiningTarget")
+			if target and watching then
+				local toward = Vector3.new(target.X - root.Position.X, 0, target.Z - root.Position.Z)
+				if toward.Magnitude > 2.5 then
+					swings += 1
+					if root.CFrame.LookVector:Dot(toward.Unit) > 0.7 then facing += 1 end
+				end
+			end
+			local velocity = root and Vector3.new(root.AssemblyLinearVelocity.X, 0, root.AssemblyLinearVelocity.Z)
+			if velocity and velocity.Magnitude > 4 and watching then
+				steps += 1
+				if root.CFrame.LookVector:Dot(velocity.Unit) > 0.5 then forward += 1 end
+			end
+		end
+	end)
 	local function everyone(count, base)
 		for i, miner in Stage.cast do
 			if miner.rig.Parent and miner.mined - (base and base[i] or 0) < count then return false end
@@ -92,8 +161,8 @@ local ok, problem = pcall(function()
 	waitFor("the friends to mine in the gallery", 60, function() return everyone(4) end)
 	waitFor("the autopilot to mine in the gallery", 30, function() return hero.mined >= 2 end)
 	for _, miner in Stage.cast do
-		local root = miner:root()
-		assert(root and root.Position.Y < origin.Y + Config.FloorY + 1.5, miner.name .. " did not go down into their cut")
+		-- Down into the pit at some point (a miner may be mid-hop at any one moment).
+		assert((lowest[miner] or math.huge) < origin.Y + Config.FloorY + 1.5, miner.name .. " did not go down into their cut")
 		assert(miner.rig:FindFirstChild("Harbor pick") and miner.rig:FindFirstChild("Prospector kit", true), miner.name .. " has no pick or pack")
 	end
 	local session = Stage.ctx.sessions[player]
@@ -104,6 +173,37 @@ local ok, problem = pcall(function()
 		return total
 	end)(), hero.mined))
 	table.insert(summary, shots(player, "gallery", { "wide", "orbit", "above", "follow" }, { "orbit", "follow" }))
+	watching = false
+	watch:Disconnect()
+	local nudges = hero.nudges
+	for _, miner in Stage.cast do nudges += miner.nudges end
+	assert(snaps <= nudges, snaps .. " sideways jumps between blocks were seen")
+	assert(nudges <= 1, nudges .. " miners had to be set down instead of walking")
+	assert(swings > 30 and facing >= swings * 0.85, string.format("miners faced the block they were cutting for %d of %d frames", facing, swings))
+	-- A walk here is a few studs, and the first part of each is the turn into it: about seven
+	-- frames in ten face forward. A miner who never turned would manage three or four.
+	assert(steps == 0 or forward >= steps * 0.55, string.format("miners walked facing forward for %d of %d frames", forward, steps))
+	table.insert(summary, string.format("walked (%d set down, facing %d%% at the rock, %d%% of %d walking frames forward)", nudges,
+		math.floor(100 * facing / swings), if steps > 0 then math.floor(100 * forward / steps) else 100, steps))
+
+	-- Name tags: the player's own is off from the start and the friends' are on, each has its
+	-- own switch, and the first-trip guide has been turned off.
+	local function tags(set)
+		answers.tags = nil
+		report:FireClient(player, "tags", set)
+		return waitFor("the name tags", 15, function() return answers.tags end)
+	end
+	local seen = tags()
+	local function told(t)
+		return string.format("(own plate %s, showing %s, friends %d of %d showing, guide %s)", tostring(t.own), tostring(t.ownShown), t.friendsShown, t.friends, tostring(t.guide))
+	end
+	assert(seen.own and not seen.ownShown, "the player's own name tag is showing " .. told(seen))
+	assert(seen.friends >= 3 and seen.friendsShown == seen.friends, "the friends' name tags are not all showing " .. told(seen))
+	assert(seen.guide == "Skipped", "the first-trip guide is still on " .. told(seen))
+	seen = tags({ mine = true, friends = false })
+	assert(seen.ownShown and seen.friendsShown == 0, "the name tag switches did not take " .. told(seen))
+	tags({ mine = false, friends = true })
+	table.insert(summary, "name tags ok")
 
 	-- A chamber in the Prism Grotto. The friends' picks are raised to what that rock needs, and the
 	-- player takes top gear (their starter pick can't cut there, and their starter pack is full).
@@ -162,6 +262,22 @@ local ok, problem = pcall(function()
 
 	Stage.clear()
 	assert(Stage.scene == nil and #Stage.folder:GetChildren() == 0, "the stage did not clear")
+
+	-- Reset: the top gear, the gold and the blocks mined all go, the guide is turned off again,
+	-- and the game's reset switch is closed afterwards.
+	assert(session.profile.levels.Power > 1 and session.profile.mined > 0, "nothing to reset")
+	assert(not Config.AllowProgressReset, "the reset switch was open before anyone asked")
+	local before = session.profile
+	report:FireClient(player, "reset")
+	waitFor("the reset", 15, function() return player:GetAttribute("ProgressResets") == 1 end)
+	local fresh = Stage.ctx.sessions[player].profile
+	assert(fresh ~= before, "the reset kept the old profile")
+	assert(fresh.levels.Power == 1 and fresh.mined == 0 and next(fresh.bag) == nil, string.format(
+		"the miner is not brand new after the reset (power %s, mined %s, gold %s)", tostring(fresh.levels.Power), tostring(fresh.mined), tostring(fresh.gold)))
+	assert(player:GetAttribute("Power") == 1, "the reset did not reach the player's attributes")
+	waitFor("the guide to be turned off again", 10, function() return player:GetAttribute("ExpeditionStep") == "Skipped" end)
+	waitFor("the reset switch to close", 10, function() return not Config.AllowProgressReset end)
+	table.insert(summary, "reset ok")
 	if #faults > 0 then error(table.concat(faults, " | ") .. " || " .. table.concat(summary, " · "), 0) end
 	return table.concat(summary, " · ")
 end)

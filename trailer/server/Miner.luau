@@ -87,7 +87,10 @@ function Miner.newBot(ctx, entry, folder, tries)
 	local self = setmetatable({
 		ctx = ctx, entry = entry, folder = folder, rig = rig, human = human, record = record, as = as,
 		name = display, plain = plain, mined = 0, phase = 0, heading = -Vector3.zAxis, tracks = {},
+		random = Random.new(), nudges = 0,
 	}, Miner)
+	-- An unhurried walk, a little different for each friend.
+	human.WalkSpeed = entry.walk or self.random:NextNumber(9.5, 12.5)
 	-- The lamp every miner carries (the server's onCharacter gives a player the same one).
 	local mount, lamp = Instance.new("Attachment"), Instance.new("PointLight")
 	local head = rig:FindFirstChild("Head")
@@ -113,7 +116,7 @@ end
 function Miner.newPlayer(ctx, player, remote)
 	return setmetatable({
 		ctx = ctx, player = player, remote = remote, name = player.DisplayName, mined = 0, phase = 0,
-		heading = -Vector3.zAxis,
+		heading = -Vector3.zAxis, random = Random.new(), nudges = 0,
 	}, Miner)
 end
 
@@ -240,8 +243,18 @@ function Miner:face(point)
 	if self.player then
 		self.remote:FireClient(self.player, "face", flat)
 	else
-		self.rig:PivotTo(CFrame.lookAt(root.Position, flat))
+		-- A step toward it. A Roblox character turns to face the way it walks, so this squares
+		-- the miner up to the rock the way a person would, over a moment and not in one frame.
+		local toward = (flat - root.Position).Unit
+		local started = os.clock()
+		self.human:Move(toward)
+		repeat task.wait(0.03) until os.clock() - started > 0.4 or root.CFrame.LookVector:Dot(toward) > 0.9
+		self.human:Move(Vector3.zero)
 	end
+end
+
+function Miner:hop()
+	if self.player then self.remote:FireClient(self.player, "hop") else self.human.Jump = true end
 end
 
 -- Whether this miner's pick can cut the block in `cell`: the test the client makes before it asks,
@@ -329,32 +342,40 @@ function Miner:cut(cell, normal)
 	return true
 end
 
--- Moves into `cell`, which is open: a walk for a cell alongside, a drop for the one below.
+-- Moves into `cell`, which is open: a walk for a cell alongside, a drop for the one below. The
+-- miner stops somewhere near its middle, not on the same spot every time. If they are caught on
+-- something they try again, then hop, and only after several tries are they set down there.
 function Miner:enter(cell, step)
 	local grid, run = self.ctx.world.grid, self.run
 	local goal = grid:center(cell)
 	local root = self:root()
 	if not root then return end
-	local function walk()
-		local to = Vector3.new(goal.X, root.Position.Y, goal.Z)
-		if self.player then self.remote:FireClient(self.player, "walk", to) else self.human:MoveTo(to) end
-	end
+	local spot = Vector3.new(goal.X + self.random:NextNumber(-1.5, 1.5), goal.Y, goal.Z + self.random:NextNumber(-1.5, 1.5))
 	local function arrived()
 		local at = root.Position
-		if step.Y < 0 then return at.Y < goal.Y + Config.Cell / 2 end
-		return Vector2.new(at.X - goal.X, at.Z - goal.Z).Magnitude < 1.1
+		local inCell = math.abs(at.X - goal.X) < Config.Cell / 2 and math.abs(at.Z - goal.Z) < Config.Cell / 2
+		if step.Y < 0 then return inCell and at.Y < goal.Y + Config.Cell / 2 end
+		return Vector2.new(at.X - spot.X, at.Z - spot.Z).Magnitude < 1.1
 	end
-	walk()
-	local deadline = os.clock() + (if step.Y < 0 then 2.5 else 4)
-	while self.run == run and not arrived() and os.clock() < deadline do
-		task.wait(0.05)
-		root = self:root()
-		if not root then return end
+	for try = 1, 4 do
+		if self.run ~= run or arrived() then return end
+		local to = Vector3.new(spot.X, root.Position.Y, spot.Z)
+		if (to - root.Position).Magnitude > 0.6 then
+			if self.player then self.remote:FireClient(self.player, "walk", to) else self.human:MoveTo(to) end
+		end
+		if try == 2 or try == 3 then self:hop() end
+		local deadline = os.clock() + 2.2
+		while self.run == run and not arrived() and os.clock() < deadline do
+			task.wait(0.05)
+			root = self:root()
+			if not root then return end
+		end
 	end
 	if self.run == run and not arrived() then
-		-- Caught on something (a stalagmite, a ledge): set down in the middle of the cell.
-		local at = CFrame.new(goal.X, goal.Y - Config.Cell / 2 + (root.Position.Y - (grid:center(grid:cellAt(root.Position)).Y - Config.Cell / 2)), goal.Z)
-		if self.player then self.ctx.moveCharacter(self.player.Character, at * root.CFrame.Rotation) else self.rig:PivotTo(at * root.CFrame.Rotation) end
+		self.nudges += 1
+		local floor = grid:center(grid:cellAt(root.Position)).Y - Config.Cell / 2
+		local at = CFrame.new(spot.X, goal.Y - Config.Cell / 2 + (root.Position.Y - floor), spot.Z) * root.CFrame.Rotation
+		if self.player then self.ctx.moveCharacter(self.player.Character, at) else self.rig:PivotTo(at) end
 	end
 end
 
@@ -367,22 +388,27 @@ function Miner:planned(cell)
 end
 
 -- The "quarry" plan: clear the miner's patch (their starting cell and the eight round it) a level
--- at a time, so a group opens one wide pit together and everyone stays in view from above.
+-- at a time, so a group opens one wide pit together and everyone stays in view from above. Which
+-- block comes next is not fixed: ore showing alongside first, otherwise any of the nearest.
 function Miner:quarry(cell)
 	local grid = self.ctx.world.grid
 	local home = self.home
-	local best, distance
+	local nearest, distance = {}, math.huge
 	if cell.Y < 0 then
 		for dx = -1, 1 do
 			for dz = -1, 1 do
 				local rock = Vector3.new(home.X + dx, cell.Y, home.Z + dz)
 				if solid(grid, rock) and not self.skip[rock] then
 					local d = math.abs(rock.X - cell.X) + math.abs(rock.Z - cell.Z)
-					if not best or d < distance then best, distance = rock, d end
+					local ore = grid:oreAt(rock)
+					-- Ore beside the miner goes to the front of the queue.
+					if d == 1 and ore and not ore.host then d = 0.5 end
+					if d < distance then nearest, distance = { rock }, d elseif d == distance then table.insert(nearest, rock) end
 				end
 			end
 		end
 	end
+	local best = nearest[self.random:NextInteger(1, math.max(#nearest, 1))]
 	if not best then
 		-- This level is clear (or they are still on the gallery floor): break through underfoot.
 		local below = cell - up
@@ -390,25 +416,59 @@ function Miner:quarry(cell)
 		self:enter(below, -up)
 		return true
 	end
-	if distance == 1 then
+	if distance <= 1 then
 		if self:cut(best, cell - best) then return true end
-		-- Too hard for this pick: leave it standing. Anything else (a friend got there first, or
-		-- stood in the way) is tried again.
+		-- Too hard for this pick, or three tries in a row came to nothing: leave it standing.
+		-- Anything else (a friend got there first, or stood in the way) is tried again.
 		self.tries[best] = (self.tries[best] or 0) + 1
 		if solid(grid, best) and (not self:able(best) or self.tries[best] >= 3) then self.skip[best] = true end
 		return false
 	end
 	-- Walk a cell nearer through what is already open.
+	local ways = {}
 	for _, side in sides do
 		local onward = cell + side
 		local nearer = math.abs(best.X - onward.X) + math.abs(best.Z - onward.Z) < distance
 		if nearer and not solid(grid, onward) and math.abs(onward.X - home.X) <= 1 and math.abs(onward.Z - home.Z) <= 1 then
-			self:enter(onward, side)
-			return true
+			table.insert(ways, side)
 		end
+	end
+	if #ways > 0 then
+		local side = ways[self.random:NextInteger(1, #ways)]
+		self:enter(cell + side, side)
+		return true
 	end
 	self.skip[best] = true
 	return false
+end
+
+-- Between blocks a miner doesn't always go straight to the next one: a breath, a hop, or a few
+-- steps to another part of the pit they have opened.
+function Miner:breathe()
+	if not self.run then return end
+	local roll = self.random:NextNumber()
+	if roll < 0.24 then
+		task.wait(self.random:NextNumber(0.25, 0.85))
+	elseif roll < 0.31 then
+		self:hop()
+		task.wait(0.5)
+	elseif roll < 0.45 and self.plan == "quarry" then
+		local cell = self:cell()
+		if not cell or cell.Y >= 0 then return end
+		local grid, home = self.ctx.world.grid, self.home
+		local open = {}
+		for _, side in sides do
+			local there = cell + side
+			-- Somewhere open, in their own patch, with rock to stand on.
+			if not solid(grid, there) and solid(grid, there - up) and math.abs(there.X - home.X) <= 1 and math.abs(there.Z - home.Z) <= 1 then
+				table.insert(open, side)
+			end
+		end
+		if #open > 0 then
+			local side = open[self.random:NextInteger(1, #open)]
+			self:enter(cell + side, side)
+		end
+	end
 end
 
 -- One thing a miner does: take ore showing beside them, or the next block of their plan and the
@@ -463,7 +523,7 @@ function Miner:start(plan, heading, delay)
 	self.home, self.skip, self.tries = if cell then Vector3.new(cell.X, 0, cell.Z) else Vector3.zero, {}, {}
 	if plan == "idle" or not plan then return end
 	task.spawn(function()
-		task.wait(delay or 0)
+		task.wait((delay or 0) + self.random:NextNumber(0, 0.6))
 		while self.run == run do
 			if self.full then
 				self.ctx.net.Feedback:FireClient(self.player, "hint", "Autopilot stopped • pack full")
@@ -474,7 +534,7 @@ function Miner:start(plan, heading, delay)
 			if self.player and self.player:GetAttribute("TrailerNote") ~= (if did then nil else self.why) then
 				self.player:SetAttribute("TrailerNote", if did then nil else self.why)
 			end
-			if not did then task.wait(0.6) end
+			if did then self:breathe() else task.wait(0.6) end
 		end
 	end)
 end
