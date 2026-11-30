@@ -72,6 +72,9 @@ local predictBreak, breakSound
 local params = RaycastParams.new()
 params.FilterType = Enum.RaycastFilterType.Exclude
 local origin = net:GetAttribute("Origin")
+-- The ledge and pick floor this client stands on. The aim passes through them (see gotCharacter):
+-- the rock under the ledge is mined through its boards.
+local guards = require(script.MineGuards).start(origin)
 -- The middle of the mine doorway (Server.MineBoards.doorway), where the boards go up for a renewal.
 local doorway = CFrame.new(origin + Vector3.new(0, 5.45, -1.4))
 -- The deepest region (an index into Config.Layers) reached this visit. A deeper one is announced once.
@@ -140,7 +143,7 @@ local function gotCharacter(character)
 		rig:destroy()
 	end
 	rig, aimPoint = nil, nil
-	params.FilterDescendantsInstances = { character }
+	params.FilterDescendantsInstances = { character, guards }
 	-- Face the mine approach when spawning in an empty place file.
 	local root = character:WaitForChild("HumanoidRootPart", 10)
 	if root then
@@ -668,7 +671,6 @@ task.spawn(function()
 	end
 	Depths.cover(false)
 end)
-require(script.MineGuards).start(origin)
 require(script.JoinLogPanel).start(hud, net)
 require(script.FeedbackForm).start(hud, net)
 require(script.FirstPersonPick)(player)

@@ -580,6 +580,16 @@ assert(Profile.buySupply(specialist, "Temper") and specialist.temper == 55)
 	local left = Analytics.sent[1]
 	assert(left and left[3] == "Left during first trip" and left[5].CustomField01 == "2 Fill the pack"
 		and left[5].CustomField02 == "In the mine" and left[5].CustomField03 == "Pack part full", "where a new miner left")
+	-- Where they are: still in the opening (even with no character left), on the surface, in the mine,
+	-- or below rock their pick can't cut; with no character after the opening, nothing (the server
+	-- then sends the last place it saw).
+	local hall, cell = Vector3.new(0, Config.FloorY - 3 * Config.Cell, -5 * Config.Cell), Config.Cell
+	local deep = Vector3.new(0, Config.FloorY - (Config.StoneGrades[2].depth + 2) * cell, -5 * cell)
+	assert(Analytics.place(Profile.new(), nil, 1) == "In the opening", "a new miner still in the opening")
+	assert(Analytics.place(leaver, nil, 1) == nil, "no character, no place")
+	assert(Analytics.place(leaver, Vector3.new(0, Config.FloorY + 4, 60), 1) == "On the surface")
+	assert(Analytics.place(leaver, hall, 1) == "In the mine")
+	assert(Analytics.place(leaver, deep, 1) == "Too deep for the pick" and Analytics.place(leaver, deep, 2) == "In the mine")
 	Analytics.leave(who)
 	table.clear(Analytics.sent)
 	Analytics.left(who, leaver, "Done", "On the surface", 0, 8)

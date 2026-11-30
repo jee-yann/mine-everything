@@ -8,14 +8,16 @@
 --                      crate opened, first job, first daily reward, the Starfall Crater)
 --   Gold economy       sales, jobs and gold packs in; upgrades out
 --   First trip timing  "Minutes to first sale" when the first pack is sold, and "Left during first
---                      trip" when a miner leaves before finishing it: which step, in the mine or on
---                      the surface, how full the pack was (custom fields 1-3), minutes into the visit
+--                      trip" when a miner leaves before finishing it: which step, where (still in the
+--                      opening, in the mine or on the surface; Analytics.place), how full the pack was
+--                      (custom fields 1-3), minutes into the visit
 -- What a miner has already logged is kept in their profile (p.analytics), so a step is sent once,
 -- ever. Saves from before analytics start fully logged, so testers never show up as new players.
 -- Nothing is sent from Studio; `Analytics.sent` keeps what would have gone, for the tests.
 local AnalyticsService = game:GetService("AnalyticsService")
 local Http = game:GetService("HttpService")
 local Run = game:GetService("RunService")
+local Config = require(game:GetService("ReplicatedStorage").Shared.GameConfig)
 local Analytics = { sent = {} }
 
 local onboarding = {
@@ -163,6 +165,17 @@ function Analytics.shopStep(player, step, sku)
 	-- Step names stay the same every visit; which item it was goes in a custom field.
 	send("LogFunnelStepEvent", player, "Shop", visit.id, step, if step == 2 then "Asked to buy" else "Bought",
 		{ [Enum.AnalyticsCustomFieldKeys.CustomField01.Name] = sku })
+end
+-- Where a miner is, for "Left during first trip": still in the opening (film or loading card), on the
+-- surface, in the mine, or in the mine below rock their pick can't cut. `at` is their position from
+-- the mine's origin (nil without a character: then nil, unless they're still in the opening), `power`
+-- their pick's. A character is gone by the time its player leaves, so the server notes this as they
+-- play (server/init) and the last one is sent.
+function Analytics.place(p, at, power)
+	if not p.introSeen then return "In the opening" end
+	if not at then return nil end
+	if not Config.inMine(at) then return "On the surface" end
+	return if Config.strength(at.Y - 1.5) > power then "Too deep for the pick" else "In the mine"
 end
 -- A miner leaving partway through the first trip: `step` is Profile.expeditionStep, `place` where
 -- they were. Saves from before analytics (and miners past the funnel) send nothing.
