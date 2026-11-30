@@ -61,6 +61,42 @@ function Stage.start(ctx)
 	remote.Name = "TrailerStage"
 	remote.Parent = Rep
 	Stage.remote = remote
+	folder:SetAttribute("Boards", Cast.board ~= nil and Cast.board.on ~= false)
+
+	-- The leaderboards (Cast.board says what goes on them). The game draws its boards from the
+	-- miners in the server and the global records; here the cast and some invented miners are
+	-- added to what it draws. Server.Standings asks for them each time it draws a board.
+	local metals = { "Copper", "Quartz", "Amber", "Silver", "Opal", "Garnet", "Cobalt", "Jade", "Flint", "Onyx", "Pearl", "Pyrite" }
+	local beasts = { "Finch", "Otter", "Badger", "Heron", "Lynx", "Marten", "Wren", "Stoat", "Kestrel", "Newt", "Hare", "Vole" }
+	Stage.boards = Cast.board ~= nil and Cast.board.on ~= false
+	function Stage.boardRows()
+		local rows, levels = {}, {}
+		for _, miner in Stage.cast do
+			local level = miner.entry.level or 1
+			table.insert(rows, { id = miner.entry.user, name = miner.name, Level = level, Rebirths = miner.entry.rebirths or 0 })
+			table.insert(levels, level)
+		end
+		-- Invented miners stay under the third friend, so the podiums are always friends.
+		table.sort(levels, function(a, b) return a > b end)
+		local ceiling = (levels[3] or levels[#levels] or 10) - 1
+		local count = Cast.board and Cast.board.filler or 0
+		for i = 1, count do
+			local level = math.max(2, math.round(ceiling - (ceiling - 2) * (i - 1) / math.max(count - 1, 1)))
+			local name = metals[(i * 5) % #metals + 1] .. " " .. beasts[(i * 7) % #beasts + 1]
+			-- A negative id belongs to nobody, so no avatar is ever asked for.
+			table.insert(rows, { id = -i, name = name, Level = level, Rebirths = 0 })
+		end
+		return rows
+	end
+	require(script.Parent.Standings).dress = function(scores, kind)
+		if not Stage.boards then return scores end
+		local shown = table.clone(scores)
+		for _, row in Stage.boardRows() do
+			local score = row[kind]
+			if score and score > 0 and not shown[row.id] then shown[row.id] = { name = row.name, score = score } end
+		end
+		return shown
+	end
 
 	-- The avatars come from Roblox, each in its own time.
 	local waiting = #Cast.members
@@ -201,6 +237,26 @@ function Stage.start(ctx)
 		return true
 	end
 
+	-- Starts the player again as a brand-new miner, with the game's own "Reset progress" (the
+	-- Settings row GameConfig.AllowProgressReset adds, which is off for release). The switch is
+	-- opened for this one request and closed again, and the player's client then asks for the
+	-- reset exactly as that Settings button does.
+	local resetTurn = 0
+	function Stage.reset(player)
+		local session = ctx.sessions[player]
+		if not session or session.resetting then return false end
+		clear()
+		player:SetAttribute("TrailerNote", nil)
+		resetTurn += 1
+		local turn = resetTurn
+		Config.AllowProgressReset = true
+		remote:FireClient(player, "reset")
+		task.delay(6, function()
+			if resetTurn == turn then Config.AllowProgressReset = false end
+		end)
+		return true
+	end
+
 	-- New rock goes in at a renewal, and nobody may be standing where it lands.
 	ctx.net:GetAttributeChangedSignal("Ready"):Connect(function()
 		if not ctx.net:GetAttribute("Ready") then clear() end
@@ -224,6 +280,11 @@ function Stage.start(ctx)
 			if miner then miner.landed = true end
 		elseif command == "gear" then
 			Stage.gear(player)
+		elseif command == "reset" then
+			Stage.reset(player)
+		elseif command == "boards" then
+			Stage.boards = a == true
+			folder:SetAttribute("Boards", Stage.boards)
 		elseif command == "renew" and RunService:IsStudio() then
 			-- The server's own Studio switch: brings the hourly renewal a few seconds away.
 			ctx.net:SetAttribute("TestRenewIn", 3)

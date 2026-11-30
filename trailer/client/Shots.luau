@@ -53,6 +53,14 @@ local function clearOf(P, S, at, out)
 	return at + out.Unit * math.max(P.far, 2)
 end
 
+-- The view of `at` from as far along `out` as is clear. `at` trails the subject so the camera
+-- doesn't shake, but when rock has pushed the lens in close, a miner who drops a block would be
+-- out of frame before a trailing aim caught up: then the aim moves onto where they are (`now`).
+local function lookFrom(P, S, at, out, now)
+	local eye = clearOf(P, S, at, out)
+	return CFrame.lookAt(eye, at:Lerp(now, math.clamp((6 - (eye - at).Magnitude) / 4, 0, 1)))
+end
+
 Shots.list = {
 	{
 		id = "island", name = "Island: drift down to the mine", seconds = 9,
@@ -110,7 +118,7 @@ Shots.list = {
 		frame = function(u, S, P)
 			local at = follow(P, S, "at", S.hero() + V(0, 2.2, 0))
 			local a = P.a0 + math.rad(150) * glide(u)
-			return CFrame.lookAt(clearOf(P, S, at, V(math.sin(a) * P.r, P.rise, math.cos(a) * P.r)), at), 50
+			return lookFrom(P, S, at, V(math.sin(a) * P.r, P.rise, math.cos(a) * P.r), S.hero() + V(0, 2.2, 0)), 50
 		end,
 	},
 	{
@@ -177,7 +185,7 @@ Shots.list = {
 			local k = glide(u)
 			local at = follow(P, S, "at", S.hero() + V(0, 1.8, 0), 6)
 			local out = P.right * mix(P.side, P.side * 0.8, k) + P.facing * mix(P.back, -P.back * 0.6, k) + V(0, mix(1.5, 0.6, k), 0)
-			return CFrame.lookAt(clearOf(P, S, at, out), at), 45
+			return lookFrom(P, S, at, out, S.hero() + V(0, 1.8, 0)), 45
 		end,
 	},
 	{
