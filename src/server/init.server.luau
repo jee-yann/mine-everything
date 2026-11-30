@@ -244,6 +244,24 @@ local function mineFit(char, inside)
 		char:SetAttribute("SurfaceScale", nil)
 	end
 end
+-- Seconds after the Surface action that a trip ends even if the client never says its screen is black.
+local surfaceDeadline = 6
+-- The end of a trip up (`travel`, made by the Surface action or a renewal): the miner is stood
+-- outside, facing away from the mine (or, for a renewal, at their spot facing the boarded doorway),
+-- and their screen is told it can clear. Whoever comes first ends it: the client saying its screen
+-- is black, or the server's own deadline on a slow connection.
+local function land(player, s, travel)
+	if s.travel ~= travel then return end
+	s.travel = nil
+	if player.Character == travel.character then
+		mineFit(travel.character, false)
+		applySkills(player, s.profile)
+		moveCharacter(travel.character, travel.spot or CFrame.lookAt(entrance, entrance + Vector3.zAxis))
+	end
+	if player.Parent == Players then
+		net.Feedback:FireClient(player, "arrive", travel.id)
+	end
+end
 local function onCharacter(player, character)
 	local root = character:WaitForChild("HumanoidRootPart", 10)
 	if not root or player.Character ~= character then
@@ -391,18 +409,13 @@ local function leave(player)
 	end
 	sessions[player], closing[player], nextAction[player] = nil, true, nil
 	Store.leave(player)
-	-- Where a new miner gave up on the first trip: in the mine (below rock their pick can't cut, or
-	-- not), or on the surface. Guarded, so nothing here can stop the save below.
+	-- Where a new miner gave up on the first trip (Analytics.place). Their character is usually gone
+	-- by now, so it's where the server last saw them. Guarded, so nothing here can stop the save below.
 	local logged, problem = pcall(function()
 		local p = session.profile
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-		local place = "No character"
-		if root then
-			local at = root.Position - world.origin
-			place = if not Config.inMine(at) then "On the surface"
-				elseif Config.strength(at.Y - 1.5) > Profile.stat(p, "Power") then "Too deep for the pick"
-				else "In the mine"
-		end
+		local place = Analytics.place(p, root and root.Position - world.origin, Profile.stat(p, "Power"))
+			or session.place or "No character"
 		Analytics.left(player, p, Profile.expeditionStep(p), place, Profile.used(p), Profile.stat(p, "Capacity"))
 	end)
 	if not logged then warn("Analytics on leave", problem) end
@@ -621,6 +634,9 @@ local function action(player, key, option, value)
 	if key == "IntroSeen" then
 		s.profile.introSeen = true
 		player:SetAttribute("IntroSeen", true)
+		-- The onboarding funnel's "Finished or skipped the opening", now (not with the next sync, which
+		-- never comes for a miner who leaves before mining).
+		Analytics.progress(player, s.profile, Profile.facts(s.profile))
 		return
 	end
 	if key == "SkipExpedition" then
@@ -632,16 +648,7 @@ local function action(player, key, option, value)
 	end
 	if key == "ReturnReady" then
 		local travel = s.travel
-		if travel and travel.id == option then
-			s.travel = nil
-			if player.Character == travel.character then
-				mineFit(travel.character, false)
-				applySkills(player, s.profile)
-				-- A renewal stands its miners in rows facing the boarded doorway.
-				moveCharacter(travel.character, travel.spot or CFrame.lookAt(entrance, entrance + Vector3.zAxis))
-			end
-			net.Feedback:FireClient(player, "arrive", option)
-		end
+		if travel and travel.id == option then land(player, s, travel) end
 		return
 	end
 	if key == "Viewed" then
@@ -908,14 +915,8 @@ local function action(player, key, option, value)
 		s.travel = travel
 		local depth = math.max(0, Config.depthInBlocks(world.origin.Y + Config.FloorY - root.Position.Y))
 		net.Feedback:FireClient(player, "depart", travel.id, depth)
-		task.delay(10, function()
-			if s.travel == travel then
-				s.travel = nil
-				if player.Parent == Players then
-					net.Feedback:FireClient(player, "arrive", travel.id)
-				end
-			end
-		end)
+		-- A screen that hasn't said it's black by now is on a slow connection: up they come anyway.
+		task.delay(surfaceDeadline, land, player, s, travel)
 	elseif key == "Sell" then
 		local gold, award, quantity, kept = Profile.sell(p, Bonuses.gold(bonusState(player, p)), option, value, p.preferences.KeepAltarOres ~= false)
 		if gold == nil then
@@ -1169,15 +1170,7 @@ local function bringEveryoneUp()
 	until not waiting or os.clock() >= deadline
 	for player, travel in leaving do
 		local s = sessions[player]
-		if s and s.travel == travel then
-			s.travel = nil
-			if player.Character == travel.character then
-				mineFit(travel.character, false)
-				applySkills(player, s.profile)
-				moveCharacter(travel.character, travel.spot)
-			end
-			net.Feedback:FireClient(player, "arrive", travel.id)
-		end
+		if s then land(player, s, travel) end
 	end
 end
 -- Miners who join mid-hour hear which theme the mine is in and what it favours, and about the weekend
@@ -1293,6 +1286,11 @@ task.spawn(function()
 			end
 			local localPos = root.Position - world.origin
 			local mining = Config.inMine(localPos)
+			-- Where a new miner is, in case they leave partway through the first trip (see leave).
+			local a = s.profile.analytics
+			if a and a.onboarding < #Analytics.onboarding then
+				s.place = Analytics.place(s.profile, localPos, Profile.stat(s.profile, "Power"))
+			end
 			-- Nobody is in the mine while it is boarded up: anyone who gets in is put back outside.
 			if mineClosed and mining and not s.travel then
 				mineFit(player.Character, false)

@@ -1,6 +1,7 @@
 -- Two things to stand on in the mine, made by each miner's own client (a character is moved by its
--- own client, so the server never needs them). Rays pass through both (CanQuery off): neither can
--- be aimed at, and the blocks under them are mined as before.
+-- own client, so the server never needs them). Neither can be aimed at: the miner's aim leaves out
+-- the folder `start` returns (client/init), and the blocks under them are mined as before. (CanQuery
+-- off isn't enough: Roblox ignores it on a part you can stand on.)
 --   * The pick floor: a barrier on top of the first row of rock the miner's pick can't cut (a harder
 --     stone grade, or a rebirth layer they haven't opened). A hole someone else dug deeper can't drop
 --     them where they could only climb back out. It moves down as their pick improves. It is a red

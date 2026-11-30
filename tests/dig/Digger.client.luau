@@ -156,9 +156,67 @@ if (tonumber(rep:GetAttribute("DigShots")) or 0) > 0 then
 	return
 end
 
+-- DigSurface (run_dig.py --surface N): no dig. A shaft 3 blocks across is mined out 20 deep, and N times the
+-- miner stands at the bottom and presses R. Each time the screen must go black and clear with them
+-- outside at the entrance, and they must still be there two seconds later.
+if rep:GetAttribute("DigSurface") and rep:GetAttribute("DigSurface") > 0 then
+	local function finish(result)
+		print("MINING_DIG_SURFACE " .. result)
+		report:FireServer(result)
+	end
+	local trips = rep:GetAttribute("DigSurface")
+	local cells = {}
+	-- Three blocks across, so a miner still at full size when they land isn't pushed into the rock.
+	for y = -1, -20, -1 do
+		for x = -1, 1 do
+			for z = -7, -5 do table.insert(cells, Vector3.new(x, y, z)) end
+		end
+	end
+	step("hollowed " .. tostring(rep:WaitForChild("MiningDigHollow"):InvokeServer(cells)))
+	local entrance = net:GetAttribute("Entrance")
+	local floorY = origin.Y + Config.FloorY
+	-- Over the shaft on the hall floor: from there they drop to the bottom as a miner would. (Put straight
+	-- at the bottom, the server can catch them on the way there inside solid rock, and sends them up.)
+	local above = Vector3.new(origin.X + 0.5 * Config.Cell, floorY + 3.5, origin.Z - 5.5 * Config.Cell)
+	local shade = p.PlayerGui:WaitForChild("SurfaceReturn")
+	local stuck = {}
+	for trip = 1, trips do
+		char = p.Character
+		root = char:WaitForChild("HumanoidRootPart")
+		char:PivotTo(CFrame.new(above))
+		waitFor(function() return root.Position.Y < floorY - 19 * Config.Cell end, 8, "dropped down the shaft on trip " .. trip)
+		-- Long enough for the server to see them down there (and fit them to the mine) through the lag.
+		task.wait(1 + 2 * (rep:GetAttribute("DigLag") or 0))
+		local button = p.PlayerGui:FindFirstChild("Surface", true)
+		print(string.format("MINING_DIG_SURFACE trip %d pressing R at %s (%.1f studs under the floor), Surface button %s",
+			trip, tostring(root.Position - origin), floorY - root.Position.Y,
+			if button then tostring(button.Visible and button.Parent.Visible) .. " " .. button:GetFullName() else "missing"))
+		local pressed = os.clock()
+		input:SendKey(true, Enum.KeyCode.R)
+		task.wait(0.05)
+		input:SendKey(false, Enum.KeyCode.R)
+		-- R reaches the server and its answer comes back: two trips through the lag.
+		waitFor(function() return shade.Enabled end, 4 + 3 * (rep:GetAttribute("DigLag") or 0), "R didn't start trip " .. trip)
+		local black = os.clock()
+		waitFor(function() return not shade.Enabled end, 25, "the screen stayed black on trip " .. trip)
+		local cleared = os.clock()
+		local atFade = (root.Position - entrance).Magnitude
+		task.wait(2)
+		local after = (root.Position - entrance).Magnitude
+		print(string.format("MINING_DIG_SURFACE trip %d: black after %.1fs for %.1fs; %.1f studs from the entrance as it cleared, %.1f two seconds on",
+			trip, black - pressed, cleared - black, atFade, after))
+		if atFade > 10 or after > 10 then table.insert(stuck, trip) end
+	end
+	if #stuck > 0 then
+		return finish(string.format("FAIL: still in the mine after %d of %d trips (trips %s)", #stuck, trips, table.concat(stuck, ", ")))
+	end
+	return finish(string.format("PASS %d trips up with R, every one ending outside", trips))
+end
+
 -- DigGuards (run_dig.py --guards): no dig. The front three rows of the hall are mined out 30 blocks
 -- deep; the miner walks in at the doorway and round the hole on the ledge to the rock beyond it,
--- and must never drop. Then, as if their pick were the starter one, they step off into the hole and
+-- and must never drop. There they aim over the boards at the rock under the ledge, which must be
+-- picked out and mined. Then, as if their pick were the starter one, they step off into the hole and
 -- must land on the pick floor at the top of Hard Stone (row 27), not the bottom of the hole (row 30).
 if rep:GetAttribute("DigGuards") then
 	local function finish(result)
@@ -224,6 +282,65 @@ if rep:GetAttribute("DigGuards") then
 		if failed then return finish(failed) end
 		step("reached " .. leg[3])
 	end
+	-- The rock along a wall is half under the ledge, and is mined through it: aimed at over the
+	-- boards, the block under them is the one picked out, and holding the button mines it.
+	local Ores = require(rep.Shared.Ores)
+	local head = char:WaitForChild("Head")
+	local blocks = OverlapParams.new()
+	blocks.FilterType = Enum.RaycastFilterType.Include
+	blocks.FilterDescendantsInstances = { workspace.CitrineCove.MineBlocks }
+	local under, block
+	for z = -6, -10, -1 do
+		local at = origin + Vector3.new(-4.5 * Config.Cell, Config.FloorY - Config.Cell / 2, (z + 0.5) * Config.Cell)
+		local found = workspace:GetPartBoundsInRadius(at, 0.5, blocks)[1]
+		local ore = found and Ores.byName[found.Name]
+		if ore and ore.hardness <= 1 then under, block = at, found break end
+	end
+	if not block then return finish("FAIL: no soft block along the wall under the ledge") end
+	-- A point on the boards a stud out from the wall, over that block.
+	local lift = require(p.PlayerScripts.Client.MineGuards).ledgeLift
+	local spot = Vector3.new(origin.X - Config.HallHalfWidth + 1, floorY + lift, under.Z)
+	local camera = workspace.CurrentCamera
+	camera.CameraType = Enum.CameraType.Scriptable
+	RunService:BindToRenderStep("Ledge camera", Enum.RenderPriority.Camera.Value + 1, function()
+		camera.CFrame = CFrame.lookAt(head.Position, spot)
+	end)
+	local function letGo(failure)
+		RunService:UnbindFromRenderStep("Ledge camera")
+		camera.CameraType = Enum.CameraType.Custom
+		return if failure then finish(failure) else nil
+	end
+	task.wait(0.3)
+	-- A plain ray from the eye stops on the boards: the aim has to pass them.
+	local plain = RaycastParams.new()
+	plain.FilterDescendantsInstances = { char }
+	local first = workspace:Raycast(head.Position, (spot - head.Position) * 1.2, plain)
+	if not (first and string.find(first.Instance.Name, "^Ledge")) then
+		return letGo("FAIL: the aim doesn't cross the ledge's boards: " .. tostring(first and first.Instance:GetFullName()))
+	end
+	local xy = camera.ViewportSize * 0.5
+	input:SendMousePosition(xy)
+	local function picked()
+		local marker = workspace.MiningSelection:FindFirstChild("Selected block")
+		return marker ~= nil and (marker.Position - under).Magnitude < 0.05
+	end
+	local deadline = os.clock() + 4
+	while not picked() and os.clock() < deadline do task.wait(0.1) end
+	if not picked() then
+		local marker = workspace.MiningSelection:FindFirstChild("Selected block")
+		return letGo("FAIL: through the ledge, the block under it isn't picked out; marker at "
+			.. tostring(marker and marker.Position - origin))
+	end
+	local used = p:GetAttribute("Used") or 0
+	input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, true)
+	deadline = os.clock() + 12
+	while (p:GetAttribute("Used") or 0) <= used and os.clock() < deadline do task.wait(0.1) end
+	input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, false)
+	if (p:GetAttribute("Used") or 0) <= used then
+		return letGo("FAIL: holding the button over the ledge didn't mine the " .. block.Name .. " under it")
+	end
+	letGo()
+	step("mined the " .. block.Name .. " under the ledge through its boards")
 	-- The starter pick: the floor moves up to the top of Hard Stone.
 	p:SetAttribute("Power", 1)
 	task.wait(0.2)
@@ -250,7 +367,7 @@ if rep:GetAttribute("DigGuards") then
 		return finish("FAIL: the requirement isn't under the miner: " .. tostring(sign.Position - root.Position))
 	end
 	print("MINING_DIG_GUARDS barrier says " .. label.Text)
-	return finish(string.format("PASS ledge round the hole (lowest %.1f over the floor), pick floor caught a starter pick at row 27", lowest - floorY))
+	return finish(string.format("PASS ledge round the hole (lowest %.1f over the floor), rock under it mined through it, pick floor caught a starter pick at row 27", lowest - floorY))
 end
 -- A dig-floor cell (DigCell "x,z"; the middle of the floor, where /test depth digs, by default).
 local cx, cz = string.match(tostring(rep:GetAttribute("DigCell") or "0,-6"), "(-?%d+),(-?%d+)")

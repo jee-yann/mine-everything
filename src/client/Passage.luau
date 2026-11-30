@@ -2,6 +2,8 @@ local TweenService = game:GetService("TweenService")
 local W = require(script.Parent.Widgets)
 local Passage = {}
 Passage.__index = Passage
+-- The longest the screen stays black on a trip up, in seconds, whatever the connection.
+Passage.longest = 15
 
 function Passage.new(player, net)
 	local gui = Instance.new("ScreenGui")
@@ -57,19 +59,30 @@ function Passage:depart(id, depth, reason)
 		else "Mine entrance"
 	self.shade.GroupTransparency, self.gui.Enabled = 1, true
 	self:fade(0, 0.23)
-	if workspace.StreamingEnabled then
-		pcall(self.player.RequestStreamAroundAsync, self.player, self.net:GetAttribute("Entrance"), 2)
-	end
+	-- Black: the server can move them now. The entrance loads meanwhile (on a slow connection that
+	-- takes a while, and the server ends the trip on its own if this word is late).
 	self.net.Action:FireServer("ReturnReady", id)
 	local blackAt = os.clock()
+	local streamed = not workspace.StreamingEnabled
+	if not streamed then
+		task.spawn(function()
+			pcall(self.player.RequestStreamAroundAsync, self.player, self.net:GetAttribute("Entrance"), 2)
+			streamed = true
+		end)
+	end
 	-- A renewal stays black long enough to read.
 	local hold = math.max(if renewal then 1.4 else 0, 0.22 + math.min(depth, 288) * 0.0065)
-	local outside
+	-- The screen stays black until they're outside. Once the server says they're up, their new place
+	-- can take a moment more to reach this client; past that (or Passage.longest in all), it clears.
+	local outside, arrivedAt
 	repeat
 		task.wait()
+		local now = os.clock()
 		local root = self.player.Character and self.player.Character:FindFirstChild("HumanoidRootPart")
 		outside = root and (root.Position - self.net:GetAttribute("Entrance")).Magnitude < 10
-	until (self.arrived and outside and os.clock() - blackAt >= hold) or os.clock() - blackAt > 4.5
+		if self.arrived and not arrivedAt then arrivedAt = now end
+	until (self.arrived and outside and streamed and now - blackAt >= hold)
+		or (arrivedAt and now - arrivedAt > 3) or now - blackAt > Passage.longest
 	if outside then
 		Passage.lookOut(self.player, if renewal then -Vector3.zAxis else Vector3.zAxis)
 		task.wait()

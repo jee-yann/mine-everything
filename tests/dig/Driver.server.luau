@@ -63,6 +63,46 @@ task.delay(130, function() finish("FAIL: dig timeout") end)
 local report = Instance.new("RemoteEvent")
 report.Name = "MiningDigReport"
 report.Parent = rep
+-- A first visit also checks the first trip's analytics. The opening's funnel step goes when the film
+-- is skipped, before the first block (not with it). And a miner who leaves partway through the trip
+-- is placed where the server last saw them, though (as on a live server) their character goes first.
+local Analytics = require(server.Analytics)
+local firstSeen = {}
+if rep:GetAttribute("DigFirstVisit") then
+	task.spawn(function()
+		while not completed do
+			for _, event in Analytics.sent do
+				local key = if event[1] == "LogOnboardingFunnelStepEvent" then "step " .. event[3]
+					elseif event[1] == "LogCustomEvent" then event[3] else nil
+				if key and not firstSeen[key] then firstSeen[key] = { at = os.clock(), event = event } end
+			end
+			task.wait(0.05)
+		end
+	end)
+end
+local function leaveCheck()
+	local opening, mined = firstSeen["step 2"], firstSeen["step 3"]
+	if not (opening and mined) then return "FAIL: the onboarding funnel never reached the first block" end
+	if mined.at - opening.at < 0.5 then
+		return string.format("FAIL: the opening's step went %.2fs before the first block's, with it", mined.at - opening.at)
+	end
+	local player = game:GetService("Players"):GetPlayers()[1]
+	player.Character:Destroy()
+	player:Kick("Dig test: leaving partway through the first trip")
+	local deadline = os.clock() + 5
+	while not firstSeen["Left during first trip"] and os.clock() < deadline do task.wait(0.05) end
+	local left = firstSeen["Left during first trip"]
+	local place = left and left.event[5].CustomField02
+	print("MINING_DIG_ANALYTICS opening step " .. string.format("%.1f", mined.at - opening.at)
+		.. "s before the first block; left from " .. tostring(place))
+	if place ~= "In the mine" then return "FAIL: a miner who left in the mine was placed " .. tostring(place) end
+	return string.format("; opening step %.1fs before the first block, left from %s", mined.at - opening.at, place)
+end
 report.OnServerEvent:Connect(function(_, result)
-	finish(tostring(result))
+	result = tostring(result)
+	if rep:GetAttribute("DigFirstVisit") and result:find("^PASS") then
+		local extra = leaveCheck()
+		result = if extra:find("^FAIL") then extra else result .. extra
+	end
+	finish(result)
 end)
