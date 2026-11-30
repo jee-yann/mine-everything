@@ -563,9 +563,27 @@ assert(Profile.buySupply(specialist, "Temper") and specialist.temper == 55)
 	newcomer.introSeen = true
 	Analytics.progress(who, newcomer, Profile.facts(newcomer))
 	assert(newcomer.analytics.onboarding == 4, "joined, opening, mined, sold")
+	local timed
+	for _, event in Analytics.sent do
+		if event[1] == "LogCustomEvent" and event[3] == "Minutes to first sale" then timed = event end
+	end
+	assert(timed and type(timed[4]) == "number" and timed[5].CustomField01 == "Under 2 min", "the first sale is timed once")
 	local logged = #Analytics.sent
 	Analytics.progress(who, newcomer, Profile.facts(newcomer))
 	assert(#Analytics.sent == logged, "each step once")
+	-- Leaving partway through the first trip says where; past the funnel, nothing.
+	local leaver = Profile.new()
+	leaver.introSeen, leaver.mined, leaver.bag.Dirt = true, 3, 3
+	Analytics.progress(who, leaver, Profile.facts(leaver))
+	table.clear(Analytics.sent)
+	Analytics.left(who, leaver, Profile.expeditionStep(leaver), "In the mine", Profile.used(leaver), Profile.stat(leaver, "Capacity"))
+	local left = Analytics.sent[1]
+	assert(left and left[3] == "Left during first trip" and left[5].CustomField01 == "2 Fill the pack"
+		and left[5].CustomField02 == "In the mine" and left[5].CustomField03 == "Pack part full", "where a new miner left")
+	Analytics.leave(who)
+	table.clear(Analytics.sent)
+	Analytics.left(who, leaver, "Done", "On the surface", 0, 8)
+	assert(#Analytics.sent == 0, "nothing once the first trip is done")
 	newcomer.levels.Power = 3
 	Analytics.progress(who, newcomer, Profile.facts(newcomer))
 	assert(newcomer.analytics.onboarding == 5 and newcomer.analytics.road == 2, "upgrade step and Power 2, 3 on the road")

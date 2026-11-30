@@ -391,6 +391,21 @@ local function leave(player)
 	end
 	sessions[player], closing[player], nextAction[player] = nil, true, nil
 	Store.leave(player)
+	-- Where a new miner gave up on the first trip: in the mine (below rock their pick can't cut, or
+	-- not), or on the surface. Guarded, so nothing here can stop the save below.
+	local logged, problem = pcall(function()
+		local p = session.profile
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		local place = "No character"
+		if root then
+			local at = root.Position - world.origin
+			place = if not Config.inMine(at) then "On the surface"
+				elseif Config.strength(at.Y - 1.5) > Profile.stat(p, "Power") then "Too deep for the pick"
+				else "In the mine"
+		end
+		Analytics.left(player, p, Profile.expeditionStep(p), place, Profile.used(p), Profile.stat(p, "Capacity"))
+	end)
+	if not logged then warn("Analytics on leave", problem) end
 	Analytics.leave(player)
 	Data.save(player, session, true)
 	closing[player] = nil
