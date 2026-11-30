@@ -1,6 +1,6 @@
 """Dig straight down in a solo Studio session with simulated lag, and keep the step-by-step trace.
 
-    python tests/run_dig.py <Studio exe> [--lag 0.2] [--top-gear] [--first-visit] [--cell=0,-6] [--refuse N]
+    python tests/run_dig.py <Studio exe> [--lag 0.2] [--top-gear] [--first-visit] [--cell=0,-6] [--refuse N] [--checks] [--guards]
 
 Prints MINING_DIG_RESULT, and writes every MINING_TRACE line (client and server) to dig-trace.log
 in the system temp folder.
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / "tests"
 
 
-def make_project(folder, lag, top, first, cell, refuse, watch):
+def make_project(folder, lag, top, first, cell, refuse, watch, checks, guards):
     project = json.loads((ROOT / "default.project.json").read_text(encoding="utf-8"))
     tree = project["tree"]
 
@@ -35,6 +35,7 @@ def make_project(folder, lag, top, first, cell, refuse, watch):
     tree["ReplicatedStorage"].setdefault("$attributes", {}).update(
         MuteTestMusic=True, MiningTestMode="Dig", MiningTestRun=folder.name, MiningTrace=True,
         DigLag=lag, DigTopGear=top, DigFirstVisit=first, DigCell=cell, TestRefuseEvery=refuse, DigWatchFilm=watch,
+        DigChecks=checks, DigGuards=guards,
     )
     server = tree["ServerScriptService"]["Server"]
     server.setdefault("$attributes", {})["StudioMineSeed"] = 74109
@@ -69,12 +70,17 @@ def main():
     args.add_argument("--first-visit", action="store_true", help="a new miner: loading card and film first")
     args.add_argument("--cell", default="0,-6", help="dig-floor cell x,z to dig down from (write --cell=-3,-4)")
     args.add_argument("--refuse", type=int, default=0, help="the server refuses every Nth finished cut")
+    args.add_argument("--checks", action="store_true",
+                      help="with an ore compass: its first-person marker while digging, then a fall down the shaft")
+    args.add_argument("--guards", action="store_true",
+                      help="no dig: walk the hall's ledge round a hole by the doorway, then drop onto the pick floor")
     args.add_argument("--watch-film", type=float, default=0, help="with --first-visit, seconds of film before skipping")
     parsed = args.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     studio = parsed.studio.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="endless-mining-dig-") as temp:
         folder = Path(temp)
-        project = make_project(folder, parsed.lag, parsed.top_gear, parsed.first_visit, parsed.cell, parsed.refuse, parsed.watch_film)
+        project = make_project(folder, parsed.lag, parsed.top_gear, parsed.first_visit, parsed.cell, parsed.refuse, parsed.watch_film, parsed.checks, parsed.guards)
         place = folder / "Dig.rbxlx"
         log = folder / "Dig.log"
         subprocess.run(["rojo", "build", project, "-o", place], check=True)

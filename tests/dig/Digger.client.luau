@@ -1,6 +1,8 @@
 -- tests/run_dig.py: stand on the dig floor, look straight down and hold the button. Fails if the
 -- miner ever drops more than two blocks below the blocks the server has given them, or is sent
--- back to the surface; passes after `goal` blocks.
+-- back to the surface; passes after `goal` blocks. With DigChecks (run_dig.py --checks) the miner has an
+-- ore compass, whose first-person marker must show while they dig (pointing at buried ore at least
+-- once), and after the dig they drop from the top of the shaft: a short knock-down, a small bounce.
 local rep = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -8,7 +10,8 @@ local p = Players.LocalPlayer
 local Config = require(rep:WaitForChild("Shared").GameConfig)
 local net = rep:WaitForChild("EndlessMiningNet")
 local report = rep:WaitForChild("MiningDigReport")
-local goal, limit = 24, 75
+local checks = rep:GetAttribute("DigChecks") == true
+local goal, limit = if checks then 40 else 24, 75
 local function step(what) print("MINING_DIG_STEP " .. what) end
 step("client started")
 game:GetService("ScriptContext").Error:Connect(function(message, trace, source)
@@ -61,6 +64,103 @@ task.wait(1)
 local origin = net:GetAttribute("Origin")
 local char = p.Character
 local root, head = char:WaitForChild("HumanoidRootPart"), char:WaitForChild("Head")
+
+-- DigGuards (run_dig.py --guards): no dig. The front three rows of the hall are mined out 30 blocks
+-- deep; the miner walks in at the doorway and round the hole on the ledge to the rock beyond it,
+-- and must never drop. Then, as if their pick were the starter one, they step off into the hole and
+-- must land on the pick floor at the top of Hard Stone (row 27), not the bottom of the hole (row 30).
+if rep:GetAttribute("DigGuards") then
+	local function finish(result)
+		print("MINING_DIG_GUARDS " .. result)
+		report:FireServer(result)
+	end
+	local human = char:FindFirstChildOfClass("Humanoid")
+	local floorY = origin.Y + Config.FloorY
+	local cells = {}
+	for z = -4, -2 do
+		for x = -5, 4 do
+			for y = -1, -30, -1 do table.insert(cells, Vector3.new(x, y, z)) end
+		end
+	end
+	local removed = rep:WaitForChild("MiningDigHollow"):InvokeServer(cells)
+	step("hollowed " .. tostring(removed))
+	local guards = workspace:WaitForChild("Mine guards", 10)
+	if not guards or #guards:GetChildren() < 5 then return finish("FAIL: no ledge or pick floor") end
+	-- In the doorway, facing in, with the hole just ahead.
+	char:PivotTo(CFrame.lookAt(origin + Vector3.new(0, 3.5, -2), origin + Vector3.new(0, 3.5, -20)))
+	task.wait(2)
+	local lowest = root.Position.Y
+	local function walk(x, z, what)
+		local goal = origin + Vector3.new(x, 0, z)
+		human:MoveTo(Vector3.new(goal.X, root.Position.Y, goal.Z))
+		local deadline, began, frames = os.clock() + 12, os.clock(), 0
+		while os.clock() < deadline do
+			RunService.Heartbeat:Wait()
+			frames += 1
+			-- A scripted walk can be cancelled under a humanoid (a player's own keys never are): ask again.
+			if frames % 30 == 0 then human:MoveTo(Vector3.new(goal.X, root.Position.Y, goal.Z)) end
+			if frames % 40 == 0 and os.clock() - began > 3 then
+				local ray = RaycastParams.new()
+				ray.FilterDescendantsInstances = { char }
+				local ahead = workspace:Raycast(root.Position, (goal - root.Position) * Vector3.new(1, 0, 1), ray)
+				local touching = {}
+				for _, part in char:GetChildren() do
+					if part:IsA("BasePart") then
+						for _, other in workspace:GetPartsInPart(part) do
+							if not other:IsDescendantOf(char) then touching[other.Name] = true end
+						end
+					end
+				end
+				local names = {}
+				for name in touching do table.insert(names, name) end
+				print(string.format("MINING_DIG_WALK %s at %s state %s walkTo %s ahead %s scale %.2f anchored %s speed %s floor %s vel %s touching %s",
+					what, tostring(root.Position - origin), human:GetState().Name, tostring(human.WalkToPoint - origin),
+					if ahead then ahead.Instance:GetFullName() .. " " .. string.format("%.1f", ahead.Distance) else "clear",
+					char:GetScale(), tostring(root.Anchored), tostring(human.WalkSpeed), human.FloorMaterial.Name,
+					tostring(root.AssemblyLinearVelocity), table.concat(names, ",")))
+			end
+			lowest = math.min(lowest, root.Position.Y)
+			if root.Position.Y < floorY - 2 then return string.format("FAIL: fell off the ledge %s (%.1f studs down)", what, floorY - root.Position.Y) end
+			if Vector2.new(root.Position.X - goal.X, root.Position.Z - goal.Z).Magnitude < 1 then return nil end
+		end
+		return string.format("FAIL: didn't reach %s at %s (%.0f frames a second)", what, tostring(root.Position - origin),
+			frames / (os.clock() - began))
+	end
+	local edge = Config.HallHalfWidth - 1.5
+	local front = Config.HallFront - 1.5
+	for _, leg in { { 0, front, "the front ledge" }, { -edge, front, "the corner" }, { -edge, -33, "the end of the hole" }, { -20, -33, "the rock beyond" } } do
+		local failed = walk(leg[1], leg[2], leg[3])
+		if failed then return finish(failed) end
+		step("reached " .. leg[3])
+	end
+	-- The starter pick: the floor moves up to the top of Hard Stone.
+	p:SetAttribute("Power", 1)
+	task.wait(0.2)
+	char:PivotTo(CFrame.new(origin + Vector3.new(0, 3.5, -18)))
+	task.wait(4)
+	local feet = root.Position.Y - human.HipHeight - root.Size.Y / 2
+	local onFloor = floorY - 27 * Config.Cell
+	print(string.format("MINING_DIG_GUARDS landed %.1f studs down; pick floor %.1f, hole bottom %.1f",
+		floorY - feet, floorY - onFloor, 30 * Config.Cell))
+	if math.abs(feet - onFloor) > 1.5 then
+		return finish(string.format("FAIL: landed %.1f studs down, not on the pick floor %.1f down", floorY - feet, floorY - onFloor))
+	end
+	-- A see-through barrier with its requirement written on it, under the miner.
+	local barrier, sign = guards:FindFirstChild("Pick floor"), guards:FindFirstChild("Pick floor sign")
+	local label
+	for _, item in (if sign then sign:GetDescendants() else {}) do
+		if item:IsA("TextLabel") and item.Text == "POWER 2" then label = item break end
+	end
+	if not (barrier and barrier.Material == Enum.Material.ForceField and barrier.Transparency < 1) then
+		return finish("FAIL: the pick floor isn't a visible force field")
+	elseif not (label and label.TextFits) then
+		return finish("FAIL: the pick floor doesn't say what it needs: " .. tostring(label and label.Text))
+	elseif math.abs(sign.Position.Y - onFloor) > 0.5 or Vector2.new(sign.Position.X - root.Position.X, sign.Position.Z - root.Position.Z).Magnitude > 13 then
+		return finish("FAIL: the requirement isn't under the miner: " .. tostring(sign.Position - root.Position))
+	end
+	print("MINING_DIG_GUARDS barrier says " .. label.Text)
+	return finish(string.format("PASS ledge round the hole (lowest %.1f over the floor), pick floor caught a starter pick at row 27", lowest - floorY))
+end
 -- A dig-floor cell (DigCell "x,z"; the middle of the floor, where /test depth digs, by default).
 local cx, cz = string.match(tostring(rep:GetAttribute("DigCell") or "0,-6"), "(-?%d+),(-?%d+)")
 char:PivotTo(CFrame.new(origin + Vector3.new((tonumber(cx) + 0.5) * Config.Cell, 3.5, (tonumber(cz) + 0.5) * Config.Cell)))
@@ -76,12 +176,29 @@ input:SendMousePosition(xy)
 task.wait(0.2)
 input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, true)
 
+local compass = { seen = 0, shown = nil, buried = false }
+local blockParams = OverlapParams.new()
+blockParams.FilterType = Enum.RaycastFilterType.Include
+blockParams.FilterDescendantsInstances = { workspace:WaitForChild("CitrineCove"):WaitForChild("MineBlocks") }
+local function checkCompass()
+	local at = p:GetAttribute("OreCompassAt")
+	if typeof(at) ~= "Vector3" then return end
+	compass.seen += 1
+	local screen = p.PlayerGui:FindFirstChild("Ore compass (first person)")
+	local text = screen and screen.Enabled and screen:FindFirstChildWhichIsA("TextLabel", true)
+	if text and text.Text ~= "" then compass.shown = text.Text end
+	if not compass.buried and #workspace:GetPartBoundsInRadius(at, 1, blockParams) == 0 then
+		compass.buried = true
+		print("MINING_DIG_COMPASS buried " .. tostring(p:GetAttribute("OreCompassOre")) .. " at " .. tostring(at))
+	end
+end
 local started, startUsed = os.clock(), p:GetAttribute("Used") or 0
 local wasDeep, result = false, nil
 local nextNote, lastGot, lastGain = 0, 0, os.clock()
 while not result do
 	RunService.Heartbeat:Wait()
 	local got = (p:GetAttribute("Used") or 0) - startUsed
+	if checks then checkCompass() end
 	local feet = root.Position.Y - 3
 	local row = math.floor((origin.Y + Config.FloorY - feet) / Config.Cell)
 	if row >= 2 then wasDeep = true end
@@ -107,4 +224,37 @@ while not result do
 	end
 end
 input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, false)
+if checks and string.sub(result, 1, 4) == "PASS" then
+	print(string.format("MINING_DIG_COMPASS seen %d, last shown %q", compass.seen, tostring(compass.shown)))
+	if compass.seen == 0 or not compass.shown or not compass.buried then
+		result = "FAIL: ore compass (pointed " .. compass.seen .. " times, shown " .. tostring(compass.shown)
+			.. ", buried " .. tostring(compass.buried) .. ")"
+	else
+		-- Back to the top of the shaft, and down it.
+		local human = char:FindFirstChildOfClass("Humanoid")
+		local state = Enum.HumanoidStateType
+		local shaft = root.Position
+		task.wait(1)
+		char:PivotTo(CFrame.new(Vector3.new(shaft.X, origin.Y + 3.5, shaft.Z)))
+		local top = root.Position.Y
+		local deadline = os.clock() + 12
+		while human:GetState() ~= state.Physics and os.clock() < deadline do RunService.Heartbeat:Wait() end
+		if human:GetState() ~= state.Physics then
+			result = string.format("FAIL: not knocked down by a %.0f stud fall (state %s)", top - root.Position.Y, human:GetState().Name)
+		else
+			local knocked, landY, peak = os.clock(), root.Position.Y, root.Position.Y
+			while human:GetState() == state.Physics and os.clock() - knocked < 8 do
+				peak = math.max(peak, root.Position.Y)
+				RunService.Heartbeat:Wait()
+			end
+			local down, bounce = os.clock() - knocked, peak - landY
+			print(string.format("MINING_DIG_FALL %.0f studs, down %.2fs, bounce %.1f studs", top - landY, down, bounce))
+			if down < 1.3 or down > 2.5 or bounce > 8 then
+				result = string.format("FAIL: fall knock-down %.2fs with a %.1f stud bounce", down, bounce)
+			else
+				result ..= string.format("; compass shown %q; fall down %.2fs, bounce %.1f", compass.shown, down, bounce)
+			end
+		end
+	end
+end
 report:FireServer(result)

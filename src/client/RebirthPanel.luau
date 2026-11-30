@@ -91,7 +91,7 @@ function Panel.new(menu)
 		y += 90
 	end
 	for i, info in {
-		{ "You keep", "Level, skills, Index, titles, effects and crates, plus a Starfall Crate.", "Book", leaf },
+		{ "You keep", "Level, skills, enchants, Essence, Index, titles, effects and crates, plus a Starfall Crate.", "Book", leaf },
 		{ "Resets", "Your pack, Power, Speed, Backpack, field supplies and the rest of your gold.", "Pack", slate },
 	} do
 		local box = tile(page, info[1], 264 + (i - 1) * 255, y, 245, 138, info[4])

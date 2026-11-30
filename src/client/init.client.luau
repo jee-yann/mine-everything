@@ -577,7 +577,7 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 	elseif kind == "flung" then
 		-- a = who bought the fling, point = the way to fly.
 		require(script.TrollFling).throw(point)
-		hud:notice(a .. " flung you!", "Walk up to a miner and press E (or tap) to return the favour", W.pink)
+		hud:notice(a .. " flung you!", "Walk up to a miner and press T (or tap) to return the favour", W.pink)
 	elseif kind == "freeGeode" then
 		local item = Collectibles.itemById[a]
 		fx:chime(1.75)
@@ -630,6 +630,7 @@ require(script.OreCompass)(hud, origin)
 require(script.StarfallCompass)(hud)
 require(script.TrollFling).start(hud, net)
 require(script.FallGuard).start(player)
+require(script.MineGuards).start(origin)
 require(script.JoinLogPanel).start(hud, net)
 require(script.FirstPersonPick)(player)
 require(script.BoostChips)(hud)

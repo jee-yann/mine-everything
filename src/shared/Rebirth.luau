@@ -23,11 +23,14 @@ function Rebirth.need(n: number): number
 end
 
 -- The reward a miner feels most is how fast the pick cuts, so that is the big one: +20% mining speed
--- every rebirth, up to +200% (three times as fast) at ten. Gold and XP grow slowly beside it, as
--- faster mining already brings more of both.
-Rebirth.speedStep, Rebirth.speedCap = 0.2, 2
+-- for each of the first ten rebirths (+200%, three times as fast), then +10% for each one after, up
+-- to +400% (five times as fast) at thirty. Gold and XP grow slowly beside it, as faster mining
+-- already brings more of both.
+Rebirth.speedStep, Rebirth.speedRebirths = 0.2, 10
+Rebirth.lateSpeedStep, Rebirth.speedCap = 0.1, 4
 function Rebirth.speed(n: number): number
-	return math.min(Rebirth.speedCap, Rebirth.speedStep * n)
+	local early = math.min(n, Rebirth.speedRebirths)
+	return math.min(Rebirth.speedCap, Rebirth.speedStep * early + Rebirth.lateSpeedStep * (n - early))
 end
 
 function Rebirth.goldMultiplier(n: number): number
