@@ -49,6 +49,8 @@ local minerFocus = require(script.MinerFocus).new()
 local Audio = require(script.HarborAudio)
 local fx = Effects.new()
 local Celebrate = require(script.Celebrate)
+local Forge = require(script.ForgeCutscene)
+local Depths = require(script.DepthsCutscene)
 require(script.PadAura).start(player, hud)
 local Swing = require(script.PickSwing)
 local held, rig
@@ -597,7 +599,19 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		fx:chime(1.55)
 		local item = Upgrades.items[point]
 		Celebrate.upgrade(item and item.color)
-		hud:workshop(point, spread)
+		-- A new pick is forged (client/ForgeCutscene); the Workshop comes back after it. Where the scene
+		-- can't play (motion off, the automated tests), the upgrade plaque says it instead.
+		local workshopOpen = hud.overlay.Visible and hud.menu.page == "Gear"
+		local forging = point == "Power" and not game.ReplicatedStorage:GetAttribute("MiningTestMode")
+			and Forge.play(spread, function()
+				if workshopOpen and not hud.overlay.Visible then hud:setShop(true) end
+			end)
+		if forging then
+			hud.menu:upgraded(point)
+			hud:setShop(false)
+		else
+			hud:workshop(point, spread)
+		end
 		if hud.overlay.Visible then hud.menu.status.Text = a end
 	else
 		hud:notice(a, "", W.gold)
@@ -630,6 +644,30 @@ require(script.OreCompass)(hud, origin)
 require(script.StarfallCompass)(hud)
 require(script.TrollFling).start(hud, net)
 require(script.FallGuard).start(player)
+Forge.start(player, hud)
+Depths.start(player, hud, origin)
+-- A new miner's first step into the mine plays the depths scene (client/DepthsCutscene), once ever.
+-- Until then, dirt on their screen covers any holes other miners have left in the dig floor.
+task.spawn(function()
+	if game.ReplicatedStorage:GetAttribute("MiningTestMode") then return end
+	local lastCover = 0
+	while not player:GetAttribute("SeenGuideDepths") do
+		task.wait(0.25)
+		local onFirstDig = player:GetAttribute("ExpeditionStep") == "Dig"
+		if not hud.inOpening and os.clock() - lastCover > 0.5 then
+			lastCover = os.clock()
+			Depths.cover(onFirstDig)
+		end
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if root and not joinOpeningPending and not hud.inOpening and player:GetAttribute("IntroSeen")
+			and onFirstDig and Config.inMine(root.Position - origin)
+			and Depths.play(function() Depths.cover(false) end) then
+			net.Action:FireServer("Viewed", "Guide", "Depths")
+			return -- the cover goes when the scene is over
+		end
+	end
+	Depths.cover(false)
+end)
 require(script.MineGuards).start(origin)
 require(script.JoinLogPanel).start(hud, net)
 require(script.FeedbackForm).start(hud, net)

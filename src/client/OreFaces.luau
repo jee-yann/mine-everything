@@ -459,6 +459,20 @@ return function()
 		if not camera then
 			continue
 		end
+		-- A scene that hides the real mine (the depths, client/DepthsCutscene) pauses the outlines, ore
+		-- lights and glints, so none of them is left showing on a block it has hidden.
+		if Looks.paused then
+			for _, h in outlines do
+				h.Adornee, h.Enabled = nil, false
+			end
+			for _, slot in slots do
+				unlight(slot)
+			end
+			for _, glinter in glinters do
+				glinter.gui.Enabled, glinter.entry = false, nil
+			end
+			continue
+		end
 		local eye = camera.CFrame.Position
 		local near = {}
 		for model, position in reliefs do

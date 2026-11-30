@@ -142,7 +142,8 @@ local function test()
 			assert(not song.IsPlaying and resonance:FindFirstChildOfClass("ReverbSoundEffect"))
 			local effects = game.SoundService["Starfall effects"]
 			local gameplayEffects = game.SoundService["Harbor effects"]
-			assert(gameplayEffects.Volume == 0 and math.abs(effects.Volume - p:GetAttribute("SfxVolume") / 100) < 0.001,
+			local effectsScale = require(p.PlayerScripts.Client.HarborAudio).effectsScale
+			assert(gameplayEffects.Volume == 0 and math.abs(effects.Volume - p:GetAttribute("SfxVolume") / 100 * effectsScale) < 0.001,
 				"only film effects should be audible at the viewer's effects level")
 			assert(opening["Residual ringing"].SoundGroup == effects and opening.Eruption.SoundGroup == effects)
 			assert(acousticRig.outbound["Ablation flypast"].SoundGroup == effects)
@@ -705,7 +706,7 @@ local function test()
 		local close = if page == "Skills" then overlay["Skill map"]["Map header"].Close else (wide or menu).Marquee.Close
 		assert(close.Visible and close.Modal, page .. " must release the first-person pointer")
 		if page == "Gear" and r:GetAttribute("CheckSwing") then
-			for key, price in { Speed = 30, Power = 110, Capacity = 8 } do
+			for key, price in { Speed = 30, Power = 8, Capacity = 8 } do
 				local row = menu.Listings[key]
 				waitFor(function()
 					return row.Requirements.ContentText == "0 / " .. price .. " G" and row.Requirements.TextFits
@@ -817,6 +818,62 @@ local function test()
 	-- The Ore Index knows the region the miner is in, for its YOU ARE HERE mark.
 	local IndexPanel = require(p.PlayerScripts.Client.IndexPanel)
 	waitFor(function() return IndexPanel.where.now and IndexPanel.where.index == 1 end, 3, "the Ore Index knows the miner's region")
+	-- The forge: buying Power forges the new pick (client/ForgeCutscene). The tests buy with remotes,
+	-- which skip it, so it's played here for Power 2: the room, the blows, the new pick, its name and
+	-- what comes next, then back to play.
+	do
+		local Forge = require(p.PlayerScripts.Client.ForgeCutscene)
+		local PickLooks = require(rep.Shared.PickLooks)
+		local camera = workspace.CurrentCamera
+		local returned = false
+		assert(Forge.play(2, function() returned = true end), "the forge scene starts")
+		local set = waitFor(function() return workspace:FindFirstChild("Forge set") end, 3, "the forge is built")
+		waitFor(function()
+			local forge = workspace:FindFirstChild("Forge room")
+			return camera.CameraType == Enum.CameraType.Scriptable and set:FindFirstChild("Pick") and forge and forge:FindFirstChild("Anvil face")
+		end, 3, "the camera on the anvil")
+		local steel = set.Pick.Steel
+		assert(steel.Color == PickLooks.tint(1), "the old pick on the anvil")
+		waitFor(function() return steel.Color == PickLooks.tint(2) end, 6, "the last blow forges the new pick")
+		local gui = p.PlayerGui:WaitForChild("Forge cutscene")
+		local function says(text)
+			for _, label in gui:GetDescendants() do
+				if label:IsA("TextLabel") and string.find(label.Text, text, 1, true) then return true end
+			end
+			return false
+		end
+		waitFor(function() return says("COPPER PICK") end, 3, "the new pick's name")
+		waitFor(function() return says("Cuts Hard Stone") and says("NEXT") and says("PICK 2 / 19") end, 4, "what it does and what comes next")
+		Forge.skip()
+		waitFor(function()
+			return returned and not workspace:FindFirstChild("Forge set") and camera.CameraType ~= Enum.CameraType.Scriptable
+		end, 3, "back to play after the forge")
+	end
+	-- The depths: a new miner's first step into the mine (client/DepthsCutscene; the tests turn the
+	-- automatic one off, so it's played here). The shaft, a region's banner, the heaps at the bottom, then back.
+	do
+		local Depths = require(p.PlayerScripts.Client.DepthsCutscene)
+		local camera = workspace.CurrentCamera
+		local returned = false
+		assert(Depths.play(function() returned = true end), "the depths scene starts")
+		local gui = p.PlayerGui:WaitForChild("Depths cutscene", 3)
+		local function says(text)
+			for _, label in gui:GetDescendants() do
+				if label:IsA("TextLabel") and string.find(label.Text, text, 1, true) then return true end
+			end
+			return false
+		end
+		waitFor(function() return says("HOW DEEP DOES IT GO?") end, 2, "the depths title")
+		local set = waitFor(function() return workspace:FindFirstChild("Depths set") end, 5, "the floor breaks into the cave")
+		waitFor(function() return #set:GetChildren() > 300 and camera.CameraType == Enum.CameraType.Scriptable end, 4, "the cave and the camera")
+		waitFor(function() return says("SUNSTONE HOLLOW") end, 4, "the first region's banner")
+		waitFor(function() return says("THE DEEPEST FINDS") and says("125,000 G") end, 10, "the heaps at the bottom")
+		assert(not says("STARFALL"), "the scene keeps Starfall unnamed")
+		Depths.skip()
+		waitFor(function()
+			return returned and not workspace:FindFirstChild("Depths set") and camera.CameraType ~= Enum.CameraType.Scriptable
+		end, 3, "back to play after the depths")
+	end
 	waitFor(function()
 		local gallery = workspace.CitrineCove["Citrine Mine"]:FindFirstChild("Gallery glow")
 		local center = workspace.CitrineCove:FindFirstChild("Working gallery")
@@ -899,6 +956,12 @@ local function test()
 			input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, false)
 			task.wait(0.07)
 		end
+		-- A slider's 100% is a share of its channel's full level (client/HarborAudio): effects first.
+		local Audio = require(p.PlayerScripts.Client.HarborAudio)
+		assert(Audio.effectsScale > 1 and Audio.musicScale < 1, "effects sit over the music")
+		local function level(key, value)
+			return value / 100 * (if key == "MusicVolume" then Audio.musicScale else Audio.effectsScale)
+		end
 		local function adjust(row, value, key, group)
 			local track = menu.Listings[row].Slider.Track
 			local xy = track.AbsolutePosition
@@ -906,7 +969,7 @@ local function test()
 				+ game:GetService("GuiService"):GetGuiInset()
 			clickAt(xy)
 			waitFor(function()
-				return p:GetAttribute(key) == value and math.abs(group.Volume - value / 100) < 0.011
+				return p:GetAttribute(key) == value and math.abs(group.Volume - level(key, value)) < 0.02
 			end, 2, row .. " slider")
 		end
 		assert(harbor["Coal break"].SoundGroup:IsDescendantOf(effectsChannel), "ore breaks follow the Sound effects setting")
@@ -936,7 +999,7 @@ local function test()
 			assert(p:GetAttribute(channel[3]) == volume and math.abs(track.Fill.Size.X.Scale - volume / 100) < 0.001)
 			clickButton(button)
 			waitFor(function()
-				return not p:GetAttribute(channel[2]) and math.abs(channel[4].Volume - volume / 100) < 0.001
+				return not p:GetAttribute(channel[2]) and math.abs(channel[4].Volume - level(channel[3], volume)) < 0.001
 					and row.Slider.Interactable and button.Waves.Visible and not button["Mute slash"].Visible
 					and track.Fill.BackgroundColor3 == tint
 			end, 3, "restore volume")
@@ -1562,7 +1625,7 @@ local function test()
 	task.wait(0.3)
 	assert(p:GetAttribute("HeldCoal") == 0 and p:GetAttribute("Gold") == saleGold)
 	visit("Gear", true)
-	for key, price in { Speed = 30, Power = 110, Capacity = 8 } do
+	for key, price in { Speed = 30, Power = 8, Capacity = 8 } do
 		waitFor(function()
 			local gear = menu.Listings:FindFirstChild(key)
 			local affordable = saleGold >= price
@@ -1572,14 +1635,17 @@ local function test()
 	end
 	do
 		local upgrades = require(rep.Shared.Upgrades)
-		for gold, key in { [0] = "Capacity", [7] = "Capacity", [8] = "Capacity", [29] = "Capacity", [30] = "Speed" } do
+		for gold, key in { [0] = "Power", [7] = "Power", [8] = "Power", [29] = "Power", [30] = "Power" } do
 			local suggested, price = upgrades.onboardingPick(gold)
 			assert(suggested == key and price == upgrades.price(key, 1))
 		end
 		local pick = upgrades.onboardingPick(saleGold)
 		expectGuideArrow(menu.Listings[pick].Action)
-		assert(not menu.Listings.Power.Action:FindFirstChild("Guide highlight"), "only one upgrade cue at a time")
+		local other = if pick == "Power" then "Capacity" else "Power"
+		assert(not menu.Listings[other].Action:FindFirstChild("Guide highlight"), "only one upgrade cue at a time")
 	end
+	-- The guide points at the Copper Pick; this miner buys the Backpack instead (the rest of the test
+	-- wants the bigger pack), which completes the step just the same.
 	n.Action:FireServer("Buy", "Capacity")
 	waitFor(function()
 		return p:GetAttribute("Capacity") == 2 and p:GetAttribute("PackSlots") == 16 and p:GetAttribute("Gold") == saleGold - 8
@@ -1757,6 +1823,12 @@ local function test()
 	waitFor(function()
 		return coastalAir.Parent ~= game.Lighting and game.Lighting.FogEnd < outdoorDistance
 	end, 3, "entering the actual shaft limits distant visibility")
+	-- In first person (where a miner turns to face the camera's way), looking into the mine: coming up
+	-- still faces the miner away from it, and the camera with them (client/Passage).
+	local camera, minZoom = workspace.CurrentCamera, p.CameraMinZoomDistance
+	p.CameraMode = Enum.CameraMode.LockFirstPerson
+	task.wait(0.4)
+	camera.CFrame = CFrame.lookAt(camera.CFrame.Position, camera.CFrame.Position - Vector3.zAxis)
 	n.Action:FireServer("Surface")
 	local passage = p.PlayerGui.SurfaceReturn
 	waitFor(function()
@@ -1770,6 +1842,31 @@ local function test()
 	waitFor(function()
 		return not passage.Enabled
 	end, 6, "surface fade completed")
+	waitFor(function()
+		return camera.CFrame.LookVector.Z > 0.5 and p.Character.HumanoidRootPart.CFrame.LookVector.Z > 0.5
+	end, 1, "first person comes up facing away from the mine")
+	p.CameraMode = Enum.CameraMode.Classic
+	p.CameraMinZoomDistance = 12
+	task.wait(0.2)
+	p.CameraMinZoomDistance = minZoom
+	-- The first expedition's guide turns the camera to a counter it sends the miner to that's out of
+	-- sight (client/FirstExpedition), a moment after it becomes the goal.
+	do
+		local guide = require(p.PlayerScripts.Client.FirstExpedition).new(p, n)
+		local counter = n:GetAttribute("SellPosition") + Vector3.yAxis * 2.5
+		local focus = camera.Focus.Position
+		local away = ((focus - counter) * Vector3.new(1, 0, 1)).Unit
+		camera.CFrame = CFrame.lookAt(focus - away * 12 + Vector3.yAxis * 3, focus + Vector3.yAxis * 3)
+		task.wait()
+		guide.goal = { name = "Sell", position = counter, near = false }
+		guide:watchGoal(false, 0, true)
+		guide:watchGoal(false, 1, true)
+		waitFor(function()
+			local toward = ((counter - camera.Focus.Position) * Vector3.new(1, 0, 1)).Unit
+			return (camera.CFrame.LookVector * Vector3.new(1, 0, 1)).Unit:Dot(toward) > 0.95
+		end, 2, "the guide turns the camera to the Sell counter")
+		guide:hide()
+	end
 	assert(coastalAir.Parent == game.Lighting and game.Lighting.FogEnd == outdoorDistance, "return restores the original sky")
 	assert(os.clock() - departed > 0.6 and not song.IsPlaying, "depth travel and test mute")
 	do

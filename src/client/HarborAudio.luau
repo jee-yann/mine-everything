@@ -28,11 +28,15 @@ for key, level in Audio.levels do
 end
 Audio.mix = mix
 local filmOwner, harborFade, harborRequested
+-- The balance behind the two sliders: effects come first and music sits under them. A slider's 100%
+-- is musicScale (music) or effectsScale (everything else) of the channel's full level. Both sliders
+-- start at 50% (shared/Preferences), where the two sit as they should.
+Audio.musicScale, Audio.effectsScale = 0.66, 2.56
 function Audio.volume(key, percent)
 	if key == "MusicVolume" then
-		musicChannel.Volume = percent / 100
+		musicChannel.Volume = percent / 100 * Audio.musicScale
 	else
-		filmEffects.Volume = percent / 100
+		filmEffects.Volume = percent / 100 * Audio.effectsScale
 		sfxChannel.Volume = if filmOwner and filmOwner.Parent then 0 else filmEffects.Volume
 	end
 end
@@ -413,6 +417,70 @@ function Audio.unlock(isTitle)
 			note:Play()
 		end)
 	end
+end
+
+-- The forge (client/ForgeCutscene): a hammer on the anvil. Each blow is a metal clank and a ring,
+-- a little higher than the last, with a bell note climbing the chord (C, E, G); the last blow, the
+-- new pick, lands an octave up, heavier and longer.
+local anvilClank = sound("Anvil clank", "rbxassetid://" .. Audio.bodies.clank, 0.34, 0.86)
+local anvilRing = sound("Anvil ring", "rbxassetid://" .. Audio.bodies.ring, 0.2, 1.1)
+anvilClank.SoundGroup, anvilRing.SoundGroup = mix.cues, mix.cues
+function Audio.anvil(strike, last)
+	anvilClank.PlaybackSpeed = if last then 0.74 else 0.84 + strike * 0.05
+	anvilClank.Volume = if last then 0.5 else 0.34
+	anvilClank.TimePosition = 0
+	anvilClank:Play()
+	anvilRing.PlaybackSpeed = if last then 1.5 else 1.05 + strike * 0.08
+	anvilRing.TimePosition = 0
+	anvilRing:Play()
+	local notes = { 0, 4, 7 }
+	if last then
+		Audio.ping(12, 0.02, 0.16, 1.6)
+		Audio.ping(19, 0.09, 0.1, 1.8)
+	else
+		Audio.ping(notes[math.clamp(strike, 1, 3)], 0.02, 0.12, 0.9)
+	end
+end
+
+-- Cutscene sounds (client/DepthsCutscene). The ground breaking: a low blast from Roblox's own
+-- sounds under the mine's rock crack and crunch, staggered so it rolls. The fall: Roblox's own
+-- falling-wind loop, quiet at rest and rising with the speed (Audio.fall returns its control).
+local breakBlast = sound("Ground break blast", "rbxasset://sounds/impact_explosion_03.mp3", 0.36, 0.5)
+local breakCrack = sound("Ground break crack", "rbxassetid://" .. Audio.bodies.crack, 0.45, 0.62)
+local breakCrunch = sound("Ground break crunch", "rbxassetid://" .. Audio.bodies.crunch, 0.48, 0.55)
+local breakKnock = sound("Ground break knock", "rbxassetid://" .. Audio.bodies.knock, 0.4, 0.5)
+local fallWind = sound("Falling wind", "rbxasset://sounds/action_falling.ogg", 0, 0.8)
+fallWind.Looped = true
+for _, voice in { breakBlast, breakCrack, breakCrunch, breakKnock, fallWind } do voice.SoundGroup = mix.cues end
+function Audio.groundBreak()
+	for _, hit in { { breakBlast, 0, 0.5 }, { breakCrack, 0, 0.62 }, { breakCrunch, 0.08, 0.55 }, { breakKnock, 0.16, 0.48 },
+		{ breakCrunch, 0.3, 0.45 }, { breakCrack, 0.42, 0.5 } } do
+		task.delay(hit[2], function()
+			local s = hit[1]
+			s.PlaybackSpeed, s.TimePosition = hit[3], 0
+			s:Play()
+		end)
+	end
+end
+function Audio.fall()
+	fallWind.Volume, fallWind.TimePosition = 0, 0
+	fallWind:Play()
+	return {
+		-- `speed` 0 (still) to 1 (fastest).
+		set = function(speed)
+			fallWind.Volume = 0.1 + 0.75 * speed
+			fallWind.PlaybackSpeed = 0.75 + 0.45 * speed
+		end,
+		stop = function()
+			local fade = TweenService:Create(fallWind, TweenInfo.new(0.5), { Volume = 0 })
+			fade.Completed:Once(function() fallWind:Stop() end)
+			fade:Play()
+		end,
+	}
+end
+-- A bell for the cutscenes, louder than the mine's pings: `level` 1 is full.
+function Audio.bell(semis, level, length)
+	Audio.ping(semis, 0, 0.36 * (level or 1), length or 1.1)
 end
 
 local flourishEnd, flourishRank, flourishSerial = 0, 0, 0

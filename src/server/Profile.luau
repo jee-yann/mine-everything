@@ -67,6 +67,7 @@ function Profile.new()
 		discoveries = {},
 		viewed = {},
 		preferences = table.clone(Preferences.defaults),
+		volumeMix = 2,
 		col = Collection.new(),
 		store = { receipts = {}, order = {} },
 	}
@@ -478,6 +479,16 @@ function Profile.upgradeSave(p)
 			p.preferences[key] = value
 		end
 	end
+	-- Saves from before effects came first in the sound mix (client/HarborAudio) may still hold the old
+	-- defaults, music 55% and effects 80%, untouched: they move to the new defaults, once. A level a
+	-- miner chooses after that is theirs.
+	if p.volumeMix == nil then
+		if p.preferences.MusicVolume == 55 and p.preferences.SfxVolume == 80 then
+			p.preferences.MusicVolume = Preferences.defaults.MusicVolume
+			p.preferences.SfxVolume = Preferences.defaults.SfxVolume
+		end
+		p.volumeMix = 2
+	end
 	p.jobs = p.jobs or 0
 	p.claimedJobs = p.claimedJobs or (2 ^ p.jobs - 1)
 	p.recentCuts = p.recentCuts or {}
@@ -522,8 +533,8 @@ function Profile.markViewed(p, page, id)
 		end
 	elseif page == "Guide" then
 		-- One-time guides the miner has followed (the Rebirth button) or seen (the ask to favorite the
-		-- game), so they never show again.
-		if id ~= "Rebirth" and id ~= "Favorite" then return false end
+		-- game, the depths scene on their first step into the mine), so they never show again.
+		if id ~= "Rebirth" and id ~= "Favorite" and id ~= "Depths" then return false end
 	else
 		return false
 	end
