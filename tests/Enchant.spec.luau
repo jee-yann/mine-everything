@@ -138,6 +138,19 @@ do
 	p.essence, p.runStarfalls = 77, 99
 	local s1, s2 = p.enchants.s1, p.enchants.s2
 	assert(Profile.rebirth(p) == 3 and p.essence == 77 and p.enchants.s1 == s1 and p.enchants.s2 == s2)
+	-- ...and so does the save: leave after the rebirth and come back.
+	p.supplies.PowderCharge = 2
+	local back = assert(Data.claim({ profile = Data.snapshot(p) }, "next visit", 5000)).profile
+	assert(back.rebirths == 3 and back.essence == 77 and back.enchants.s1 == s1 and back.enchants.s2 == s2,
+		"Essence and powers come back after leaving")
+	assert(back.enchants.pity == p.enchants.pity and back.enchants.rolls == p.enchants.rolls and back.supplies.PowderCharge == 2)
+	back.enchants.s1 = nil
+	assert(p.enchants.s1 == s1, "the save is a copy")
+	-- Every field a new profile has is in the save.
+	local saved = Data.snapshot(Profile.new())
+	for key in Profile.new() do
+		assert(saved[key] ~= nil, "the save leaves out " .. key)
+	end
 	-- Saves: bad powers are refused, and a save from before enchanting gets its fields.
 	assert(Profile.valid(p))
 	local bad = Profile.new()

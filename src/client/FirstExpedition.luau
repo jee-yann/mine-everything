@@ -128,17 +128,24 @@ end
 
 function Guide:station(name, label, color, head, inMine, mobile)
 	local pos = self.net:GetAttribute(name .. "Position")
-	if inMine and self.hud and self.hud.surface.Visible then
-		self.control = self.hud.surface
-		self.surfaceSale = name == "Sell"
-		return if self.surfaceSale then "Return to the harbor to sell" else "Use Surface to reach the workshop"
-	end
-	if pos then
+	local function markPad()
 		local pad
 		for _, part in Collection:GetTagged("MiningInteractionPad") do
 			if (part.Position - pos).Magnitude < 0.5 then pad = part break end
 		end
 		self:mark(pos + Vector3.yAxis * 4.5, label, color, pos, pad)
+	end
+	if inMine and self.hud and self.hud.surface.Visible then
+		self.control = self.hud.surface
+		self.surfaceSale = name == "Sell"
+		-- Sold but not yet bought, and back down the mine: Surface is spotlit for the workshop too.
+		self.surfaceShop = name == "Shop"
+		-- Either way the arrow keeps pointing at the counter, Sell or Upgrades.
+		if pos then markPad() end
+		return if self.surfaceSale then "Return to the harbor to sell" else "Use Surface to reach the workshop"
+	end
+	if pos then
+		markPad()
 		if (head.Position - pos).Magnitude > (self.net:GetAttribute(name .. "Range") or 10) + 2 then
 			return "Follow the arrow to " .. label
 		end
@@ -160,6 +167,7 @@ function Guide:objective(head, inMine, depth, mobile, full, step)
 		local title = if inMine and full then "Backpack full!" else "Sell your rocks · " .. W.goldAmount(haul) .. " G"
 		return title, self:station("Sell", "Sell", W.gold, head, inMine, mobile)
 	elseif step == "Upgrade" and gold >= price then
+		self.offer = { name = upgrade, price = price }
 		return "Buy " .. upgrade .. " · " .. price .. " G", self:station("Shop", "Upgrades", W.aqua, head, inMine, mobile)
 	end
 
@@ -213,7 +221,7 @@ function Guide:update(head, inMine, depth, mobile, full, aimed)
 	if step ~= self.lastStep or self.wasFull ~= full or self.wasMobile ~= mobile or not self.nextUpdate
 		or now >= self.nextUpdate or (self.mineTarget and not self.mineTarget.Parent) then
 		self.lastStep, self.wasFull, self.wasMobile, self.nextUpdate = step, full, mobile, now + 0.16
-		self.control, self.mineTarget, self.surfaceSale, self.tooDeep = nil, nil, false, false
+		self.control, self.mineTarget, self.surfaceSale, self.surfaceShop, self.tooDeep = nil, nil, false, false, false
 		self.marked = false
 		self.title, self.help = self:objective(head, inMine, depth, mobile, full, step)
 		self.title = string.format("%d/5 · %s", steps[step], self.title)
@@ -222,7 +230,7 @@ function Guide:update(head, inMine, depth, mobile, full, aimed)
 	local motion = self.player:GetAttribute("MenuMotion") ~= false and not Gui.ReducedMotionEnabled
 	self.head, self.underground, self.motion, self.aimed = head, inMine, motion, aimed
 	local control = self.control
-	local spotlight = (self.surfaceSale or self.tooDeep) and self.hud and control and control.Visible and control.Parent.Visible
+	local spotlight = (self.surfaceSale or self.surfaceShop or self.tooDeep) and self.hud and control and control.Visible and control.Parent.Visible
 		and not Gui.MenuIsOpen and not Input:GetFocusedTextBox() and not (self.hud.chatInput and self.hud.chatInput.IsFocused)
 	if self.spotlight then
 		if spotlight then
@@ -233,6 +241,9 @@ function Guide:update(head, inMine, depth, mobile, full, aimed)
 			end
 			if self.tooDeep then
 				self.spotlight:show(control, "Too deep for your pick", action .. " to go up.\nYour first blocks are near the top.", motion)
+			elseif self.surfaceShop and self.offer then
+				self.spotlight:show(control, "Your upgrade is ready", string.format("%s to go up.\nBuy %s at Upgrades for %s gold.",
+					action, self.offer.name, W.goldAmount(self.offer.price)), motion)
 			else
 				local used = self.player:GetAttribute("Used") or 0
 				local capacity = self.player:GetAttribute("PackSlots") or Upgrades.items.Capacity.values[1]

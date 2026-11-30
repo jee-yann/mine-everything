@@ -885,7 +885,7 @@ function Profile.buySupply(p, key)
 		return true, "Cave pulse packed. Use it underground from Supplies."
 	elseif key == "Compass" then
 		p.oreCompass = true
-		return true, "Ore compass crafted. Its marker over your head points to nearby ore."
+		return true, "Ore compass crafted. Underground, it points to the best ore within 6 blocks."
 	end
 	if key == "Flare" then
 		p.flares += 1

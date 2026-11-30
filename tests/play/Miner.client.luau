@@ -1417,6 +1417,17 @@ local function test()
 		local layer = safe:FindFirstChild("Surface spotlight")
 		return layer and layer.Visible and layer
 	end, 3, "focus Surface when the starter pack fills")
+	-- The guide's arrow to a counter (its label and its trail) stays up while the miner is in the mine.
+	local function arrowTo(key, what)
+		waitFor(function()
+			local anchor = workspace.Terrain:FindFirstChild("First expedition waypoint")
+			local pin = anchor and anchor:FindFirstChild("Destination")
+			local at = n:GetAttribute(key .. "Position")
+			local trail = workspace.Terrain:FindFirstChild("Guide line", true)
+			return pin and pin.Enabled and at and (anchor.WorldPosition - at).Magnitude < 6 and trail and trail.Enabled
+		end, 3, what)
+	end
+	arrowTo("Sell", "the arrow to Sell stays up in the mine")
 	for _, side in { "Top", "Bottom", "Left", "Right" } do
 		assert(not spotlight[side].Active, "the shade must leave Surface usable")
 	end
@@ -1490,6 +1501,18 @@ local function test()
 	expectGuideArrow(menu.Marquee.Close)
 	r:FireServer("closePage")
 	waitFor(function() return not overlay.Visible and sellPrompt.Enabled end, 3, "return to sell prompt")
+	-- Back down the mine with the gold for the upgrade but without buying it: Surface is spotlit
+	-- again, this time for the workshop.
+	r:FireServer("position")
+	waitFor(function()
+		if not (spotlight.Visible and (p.Character.Head.Position - origin).Z < 0) then return false end
+		for _, item in spotlight:GetDescendants() do
+			if item:IsA("TextLabel") and item.Text == "Your upgrade is ready" then return true end
+		end
+		return false
+	end, 5, "spotlight Surface in the mine while the upgrade is unbought")
+	-- ...and the guide's arrow still points at the Upgrades pad.
+	arrowTo("Shop", "the arrow to Upgrades stays up in the mine")
 	n.Action:FireServer("Buy", "Capacity")
 	task.wait(0.4)
 	assert(p:GetAttribute("Capacity") == 1 and p:GetAttribute("Gold") == saleGold, "workshop must require a visit")

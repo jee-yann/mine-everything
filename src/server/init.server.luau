@@ -1021,6 +1021,47 @@ task.spawn(function()
 		end
 	end
 end)
+-- The ore compass (a Field Supplies craft): every 1.5 seconds underground, the best ore within
+-- oreCompassRadius blocks of its owner, buried or not, that their pick can cut and their rebirths have
+-- opened: the most valuable, then the nearest. Starfall is the Starfall Compass's to find. OreCompassAt
+-- is that block's world position and OreCompassOre its ore's name; neither is set when there is none.
+local oreCompassRadius = 6
+task.spawn(function()
+	while true do
+		task.wait(1.5)
+		for player, s in sessions do
+			local p = s.profile
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			local found, at
+			if p and p.oreCompass and root and world.ready and not s.resetting
+				and Config.inMine(root.Position - world.origin) then
+				local grid, power, rebirths = world.grid, Profile.stat(p, "Power"), p.rebirths or 0
+				local center, r = grid:cellAt(root.Position), oreCompassRadius
+				local value, distance = 0, math.huge
+				for x = -r, r do
+					for y = -r, r do
+						for z = -r, r do
+							local d = Vector3.new(x, y, z).Magnitude
+							if d > r + 0.5 then continue end
+							local cell = center + Vector3.new(x, y, z)
+							local ore = grid:oreAt(cell)
+							if not ore or ore.host or ore.name == "Starfall" then continue end
+							if ore.value < value or (ore.value == value and d >= distance) then continue end
+							local localY = grid:center(cell).Y - world.origin.Y
+							local required = if grid:practice(cell) then 1 else math.max(ore.hardness, Config.strength(localY))
+							if required > power or Config.rebirthsAt(Config.depthInBlocks(Config.FloorY - localY)) > rebirths then continue end
+							found, at, value, distance = ore, cell, ore.value, d
+						end
+					end
+				end
+			end
+			local position = if at then world.grid:center(at) else nil
+			if player:GetAttribute("OreCompassAt") ~= position then player:SetAttribute("OreCompassAt", position) end
+			local name = if found then found.name else nil
+			if player:GetAttribute("OreCompassOre") ~= name then player:SetAttribute("OreCompassOre", name) end
+		end
+	end
+end)
 -- Auto Sell (the timed boost) also empties a pack that was already full when it started, or that
 -- filled some other way: once a second, anyone with Auto Sell running and a full pack sells.
 task.spawn(function()
