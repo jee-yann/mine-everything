@@ -31,7 +31,7 @@ Dashboard are in [Store-listings.md](Store-listings.md).
 | Purchases, receipts, region check, limited stock, VIP crate | `src/server/Store.luau` |
 | Shop and Inventory cards | `src/client/ShopPanel.luau`, `InventoryPanel.luau`, `CollectionGrid.luau` |
 | Crate reveal, try-on previews | `src/client/GeodeReveal.luau`, `TryOn.luau` |
-| Ore compass over the miner's head | `src/client/OreCompass.luau` |
+| Ore compass: the best ore within 6 blocks, buried too (server pass in `src/server/init.server.luau`) | `src/client/OreCompass.luau` |
 | Boost groups | `src/client/BoostChips.luau` |
 | Tests | `tests/Shop.spec.luau`, `tests/FieldRewards.spec.luau` and the play test |
 

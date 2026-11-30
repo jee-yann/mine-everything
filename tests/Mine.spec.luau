@@ -948,11 +948,12 @@ do
 	-- Rebirth: locked until a Starfall is mined this run; resets the run and keeps the miner.
 	do
 		local Rebirth = require(Shared.Rebirth)
-		-- Mining speed is the big reward (+20% a rebirth, three times as fast at ten and no more);
-		-- gold and XP grow slowly beside it.
+		-- Mining speed is the big reward (+20% a rebirth to three times as fast at ten, then +10% a
+		-- rebirth to five times as fast at thirty and no more); gold and XP grow slowly beside it.
 		assert(Rebirth.goldMultiplier(1) == 1.25 and Rebirth.goldMultiplier(4) == 2 and math.abs(Rebirth.xpMultiplier(2) - 1.2) < 1e-9)
 		assert(math.abs(Rebirth.cutMultiplier(1) - 1 / 1.2) < 1e-9 and math.abs(Rebirth.cutMultiplier(10) - 1 / 3) < 1e-9)
-		assert(Rebirth.cutMultiplier(40) == Rebirth.cutMultiplier(10) and Rebirth.cutMultiplier(0) == 1)
+		assert(math.abs(Rebirth.speed(12) - 2.2) < 1e-9 and math.abs(Rebirth.cutMultiplier(30) - 1 / 5) < 1e-9)
+		assert(Rebirth.cutMultiplier(40) == Rebirth.cutMultiplier(30) and Rebirth.cutMultiplier(0) == 1)
 		assert(Rebirth.perks[1].text(2) == "+40% speed" and Rebirth.perks[2].text(2) == "+50% gold" and Rebirth.perks[3].text(2) == "+20% XP")
 		-- Kept gold shrinks as a share as the pile grows, and never exceeds it.
 		local small, big = Rebirth.keptGold(10000, 0), Rebirth.keptGold(10000000, 0)

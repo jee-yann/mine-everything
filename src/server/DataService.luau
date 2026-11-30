@@ -59,6 +59,11 @@ function Data.snapshot(p)
 		bestPurity = table.clone(p.bestPurity),
 		flares = p.flares,
 		temper = p.temper,
+		-- Packed field supplies, treatments on the pick, Essence and the pick's enchantments.
+		supplies = table.clone(p.supplies),
+		charges = table.clone(p.charges),
+		essence = p.essence,
+		enchants = table.clone(p.enchants),
 		dailyClaim = p.dailyClaim,
 		jobs = p.jobs,
 		discoveries = table.clone(p.discoveries),

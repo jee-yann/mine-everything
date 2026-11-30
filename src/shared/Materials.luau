@@ -30,7 +30,7 @@ Materials.supplies = {
 	Haste = { name = "Quick-cut wax", tab = "Pick", recipe = { Coal = 3, Stone = 2 }, detail = "Mine twice as fast for 12 cuts", stock = "HasteCuts" },
 	Chips = { name = "Diamond teeth", tab = "Pick", recipe = { Iron = 2 }, detail = "Break 6 plain stone blocks in a blink", stock = "StoneChips" },
 	Pulse = { name = "Cave pulse", tab = "Survey", recipe = { Copper = 2 }, detail = "Clear nearby plain stone; leave ore to mine" },
-	Compass = { name = "Ore compass", tab = "Survey", recipe = { Copper = 3, Iron = 1 }, detail = "A marker over your head points to nearby exposed ore" },
+	Compass = { name = "Ore compass", tab = "Survey", recipe = { Copper = 3, Iron = 1 }, detail = "Points to the best ore within 6 blocks, even buried" },
 
 	-- Blasting. A charge is set where the miner stands and goes off after the fuse. It breaks the plain
 	-- rock its pick could cut and leaves every ore standing, so it clears the way without mining for you.
