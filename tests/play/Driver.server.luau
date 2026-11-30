@@ -106,6 +106,14 @@ report.OnServerEvent:Connect(function(player, stage, detail)
 			player.Character:PivotTo(CFrame.new(positions[detail].Position + Vector3.yAxis * 3))
 			player.Character.HumanoidRootPart.Anchored = true
 		end
+	elseif stage == "feedbackPost" then
+		-- In front of the feedback post beside spawn.
+		local post = workspace:FindFirstChild("Feedback post", true)
+		if post then
+			local board = post.Board
+			player.Character:PivotTo(CFrame.lookAt(board.Position + board.CFrame.LookVector * 4 - Vector3.yAxis * 1.4, board.Position - Vector3.yAxis * 1.4))
+			player.Character.HumanoidRootPart.Anchored = true
+		end
 	elseif stage == "closePage" then
 		n.Feedback:FireClient(player, "close")
 	elseif stage == "readyForPracticeReset" then
