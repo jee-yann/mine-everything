@@ -1,6 +1,8 @@
--- The feedback form, opened from the post beside spawn (server/Feedback): what it's about (Bug,
--- Idea or Other) and the message, sent to the developer. The server also sends the owner's reader
--- pages through the same remote (client/FeedbackPanel).
+-- Feedback from the post beside spawn (server/Feedback). Its prompt opens Roblox's own feedback
+-- dialog (SocialService:PromptFeedbackSubmissionAsync), whose messages the developer reads in
+-- Creator Hub under Audience > Feedback. This form is the stand-in for when that dialog can't open
+-- (an unpublished Studio test, or Roblox turning the call down): what it's about (Bug, Idea or
+-- Other) and the message, kept by the server and read with /feedback (client/FeedbackPanel).
 local Players = game:GetService("Players")
 local W = require(script.Parent.Widgets)
 local Form = {}
@@ -124,16 +126,38 @@ function Form:sent(ok, why)
 	self:refresh()
 end
 
+-- Roblox's own feedback dialog. False when it couldn't open, and always in the automated play tests,
+-- which can't fill it in.
+local function robloxDialog()
+	if game:GetService("ReplicatedStorage"):GetAttribute("MiningTestMode") then return false end
+	local ok, problem = pcall(function()
+		game:GetService("SocialService"):PromptFeedbackSubmissionAsync()
+	end)
+	if not ok then warn("Roblox's feedback dialog didn't open, so the game's own form did:", problem) end
+	return ok
+end
+
 -- The remote: "open" from the post, "sent" after a message, and the owner's reader pages.
 function Form.start(hud, net)
 	task.spawn(function()
 		local remote = net:WaitForChild("FeedbackPost", 30)
 		if not remote then return end
-		local form, reader
+		local form, reader, opening
 		remote.OnClientEvent:Connect(function(kind, a, b)
-			if kind == "open" or kind == "sent" then
+			if kind == "open" then
+				if opening then return end
+				opening = true
+				task.spawn(function()
+					local shown = robloxDialog()
+					opening = false
+					if not shown then
+						form = form or Form.new(hud, remote)
+						form:open()
+					end
+				end)
+			elseif kind == "sent" then
 				form = form or Form.new(hud, remote)
-				if kind == "open" then form:open() else form:sent(a, b) end
+				form:sent(a, b)
 			elseif kind == "page" then
 				reader = reader or require(script.Parent.FeedbackPanel).new(hud, remote)
 				reader:show(a)
