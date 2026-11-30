@@ -156,8 +156,9 @@ do
 	Profile.recordCut(starter, "Dirt")
 	assert(Profile.expeditionStep(starter) == "Sell" and starter.xp == 0)
 	assert(Profile.sell(starter) == 8 and Profile.expeditionStep(starter) == "Upgrade")
-	assert(Upgrades.onboardingPick(starter.gold) == "Capacity" and Profile.buy(starter, "Capacity"))
-	assert(starter.gold == 0 and Upgrades.price("Capacity", 2) == 36 and Profile.expeditionStep(starter) == "Return")
+	-- The first sale (eight dirt, 8 G) pays for the Copper Pick, the first expedition's upgrade.
+	assert(Upgrades.onboardingPick(starter.gold) == "Power" and Upgrades.price("Power", 1) == 8 and Profile.buy(starter, "Power"))
+	assert(starter.gold == 0 and starter.levels.Power == 2 and Profile.expeditionStep(starter) == "Return")
 	Profile.recordCut(starter, "Dirt")
 	assert(Profile.expeditionStep(starter) == "Done")
 
@@ -245,7 +246,7 @@ assert(not Profile.claimJob(upgraded, 3) and not Profile.claimJob(upgraded, -1))
 assert(not Profile.claimJob(upgraded, 1.5) and not Profile.claimJob(upgraded, "1"))
 assert(Profile.claimJob(upgraded, 1).reward == 25 and not Profile.claimJob(upgraded, 1))
 assert(Profile.sell(upgraded, 2) == 30 and upgraded.gold == 135 and upgraded.discoveries.Coal)
-assert(upgraded.preferences.MusicVolume == 55 and upgraded.preferences.SfxVolume == 80)
+assert(upgraded.preferences.MusicVolume == 50 and upgraded.preferences.SfxVolume == 50)
 assert(upgraded.preferences.MusicMuted == false and upgraded.preferences.SfxMuted == false)
 upgraded.preferences.SfxMuted = true
 upgraded.preferences.MusicVolume, upgraded.preferences.MenuMotion = 0, false
@@ -267,8 +268,17 @@ assert(loaded.bestDepth == 450 and Profile.depthRecord(loaded) == 90)
 assert(not Profile.recordDepth(loaded, 89) and Profile.recordDepth(loaded, 91))
 assert(Profile.depthRecord(Data.claim({ profile = Data.snapshot(loaded) }, "depth", 102).profile) == 91)
 assert(loaded.preferences.MusicVolume == 0 and not loaded.preferences.MenuMotion)
-assert(loaded.preferences.SfxMuted and loaded.preferences.SfxVolume == 80 and not loaded.preferences.MusicMuted)
+assert(loaded.preferences.SfxMuted and loaded.preferences.SfxVolume == 50 and not loaded.preferences.MusicMuted)
 assert(Profile.valid(loaded) and loaded.jobs == 2 and loaded.discoveries.Coal)
+-- The old untouched volume defaults (music 55, effects 80) move to the new ones once; a level chosen
+-- after that stays.
+local oldMix = Data.snapshot(Profile.new())
+oldMix.volumeMix, oldMix.preferences.MusicVolume, oldMix.preferences.SfxVolume = nil, 55, 80
+local remixed = Data.claim({ profile = oldMix }, "mix", 103).profile
+assert(remixed.preferences.MusicVolume == 50 and remixed.preferences.SfxVolume == 50 and remixed.volumeMix == 2)
+remixed.preferences.MusicVolume, remixed.preferences.SfxVolume = 55, 80
+local chosen = Data.claim({ profile = Data.snapshot(remixed) }, "mix", 104).profile
+assert(chosen.preferences.MusicVolume == 55 and chosen.preferences.SfxVolume == 80)
 do
 	local session = { profile = loaded, writable = false }
 	assert(not Data.resetProgress(nil, session) and session.profile == loaded, "protect unavailable saves")

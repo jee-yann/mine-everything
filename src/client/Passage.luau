@@ -17,6 +17,23 @@ function Passage.new(player, net)
 	return setmetatable({ gui = gui, shade = shade, title = title, detail = detail, net = net, player = player }, Passage)
 end
 
+-- A miner comes up facing away from the mine (server/init stands them facing +Z, or, when the mine
+-- renews, facing its boarded doorway). The camera looks the same way: from behind them in third person,
+-- through their eyes in first person (where a miner turns to face wherever the camera looks, so without
+-- this they'd turn straight back to the mine). It keeps the camera's tilt, within reason.
+function Passage.lookOut(player, facing)
+	local camera = workspace.CurrentCamera
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if not camera or not root or camera.CameraType ~= Enum.CameraType.Custom then return end
+	local pitch = math.clamp(camera.CFrame.LookVector.Y, -0.5, 0.15)
+	local direction = facing * math.sqrt(1 - pitch * pitch) + Vector3.yAxis * pitch
+	local focus = camera.Focus.Position
+	-- The camera follows the miner a frame behind; until it has, look from where they stand.
+	if (focus - root.Position).Magnitude > 6 then focus = root.Position + Vector3.yAxis * 1.5 end
+	local zoom = math.max(0.5, (camera.CFrame.Position - camera.Focus.Position).Magnitude)
+	camera.CFrame = CFrame.lookAt(focus - direction * zoom, focus)
+end
+
 function Passage:fade(transparency, duration)
 	local tween = TweenService:Create(
 		self.shade,
@@ -47,11 +64,17 @@ function Passage:depart(id, depth, reason)
 	local blackAt = os.clock()
 	-- A renewal stays black long enough to read.
 	local hold = math.max(if renewal then 1.4 else 0, 0.22 + math.min(depth, 288) * 0.0065)
+	local outside
 	repeat
 		task.wait()
 		local root = self.player.Character and self.player.Character:FindFirstChild("HumanoidRootPart")
-		local outside = root and (root.Position - self.net:GetAttribute("Entrance")).Magnitude < 10
+		outside = root and (root.Position - self.net:GetAttribute("Entrance")).Magnitude < 10
 	until (self.arrived and outside and os.clock() - blackAt >= hold) or os.clock() - blackAt > 4.5
+	if outside then
+		Passage.lookOut(self.player, if renewal then -Vector3.zAxis else Vector3.zAxis)
+		task.wait()
+		Passage.lookOut(self.player, if renewal then -Vector3.zAxis else Vector3.zAxis)
+	end
 	self:fade(1, 0.28)
 	self.gui.Enabled, self.active = false, nil
 end

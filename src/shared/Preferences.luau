@@ -1,6 +1,6 @@
 local Preferences = {}
 -- KeepAltarOres: selling the whole pack leaves the ores that give Essence at the Enchanting Altar.
-Preferences.defaults = { MusicVolume = 55, SfxVolume = 80, MusicMuted = false, SfxMuted = false, MenuMotion = true, TrailEnabled = true, ReduceEffects = false,
+Preferences.defaults = { MusicVolume = 50, SfxVolume = 50, MusicMuted = false, SfxMuted = false, MenuMotion = true, TrailEnabled = true, ReduceEffects = false,
 	KeepAltarOres = true }
 
 function Preferences.valid(key, value)

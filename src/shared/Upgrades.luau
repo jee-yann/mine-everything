@@ -43,7 +43,9 @@ local upgrades = {
 		-- at about what the layer above pays in half an hour to a few hours with no boosts (roughly 5M
 		-- G an hour in the crater at Rebirth 2, up to 25M in the Astral Wastes at Rebirth 10): 201M
 		-- for all five, a little over half of what the rest of the workshop asks of a run.
-		prices = { 110, 400, 450, 750, 1150, 1950, 3300, 5700, 9000, 25500, 48000, 69000, 168000,
+		-- The first is the first expedition's upgrade, 8 G: the starter pack's first sale pays for it.
+		-- Hard Stone stops a new miner 27 blocks down, and that wall is where too many gave up.
+		prices = { 8, 400, 450, 750, 1150, 1950, 3300, 5700, 9000, 25500, 48000, 69000, 168000,
 			3000000, 8000000, 20000000, 50000000, 120000000 },
 		icon = "◆",
 		color = rgb(255, 147, 100),
@@ -160,12 +162,10 @@ function api.rebirthsFor(key, level)
 	return if grade then Config.rebirthsAt(grade.depth) else 0
 end
 
-function api.onboardingPick(gold)
-	local speedPrice = api.price("Speed", 1)
-	if gold >= speedPrice then
-		return "Speed", speedPrice
-	end
-	return "Capacity", api.price("Capacity", 1)
+-- The first expedition's upgrade: the Copper Pick (Power 2), which the first sale pays for. `gold`
+-- is kept for callers that pass it.
+function api.onboardingPick(_gold)
+	return "Power", api.price("Power", 1)
 end
 
 -- What a Power level opens up: its stone grade and the ores that first need it. Mystery ores
