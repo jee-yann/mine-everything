@@ -318,9 +318,18 @@ function Hud.new(player, net, mobile)
 	end)
 	local gift = SideButtons.tile(rewardRail, "Playtime", "Gift", shortcutLetters.Playtime)
 	gift.button.Position = UDim2.fromOffset(tileStep, 6 + 2 * tileStep)
-	-- On phones the reward rail is a row (Shop, Daily, Gift) with the featured offers to the left of
-	-- the Shop.
-	local rewardTiles = { shop.button, daily.button, gift.button }
+	-- Touch screens don't keep the Server miners board open: the Miners tile, last in their row,
+	-- opens it in the middle of the screen (and closes it again).
+	local miners = SideButtons.tile(rewardRail, "Leaderboard", "Miners", "")
+	miners.button.Name, miners.key.Visible = "Miners", false
+	miners.button.Activated:Connect(function()
+		self.roster.override = not self.roster.expanded
+		self.layout()
+	end)
+	self.minersTile = miners
+	-- On phones the reward rail is a row (Shop, Daily, Gift, Miners) with the featured offers to the
+	-- left of the Shop.
+	local rewardTiles = { shop.button, daily.button, gift.button, miners.button }
 	local function arrangeRewards(row, force)
 		if self.rewardRow == row and not force then return end
 		self.rewardRow = row
@@ -334,7 +343,8 @@ function Hud.new(player, net, mobile)
 			-- Tags in front of the next tile: in a row the left one draws on top, in a column the lower one.
 			button.ZIndex = if row then 2 + #rewardTiles - i else 2 + i
 		end
-		rewardRail.Size = if row then UDim2.fromOffset(2 * tileStep + SideButtons.size + 6, tileStep) else UDim2.fromOffset(tileStep + SideButtons.size + 18, 3 * tileStep)
+		rewardRail.Size = if row then UDim2.fromOffset((#rewardTiles - 1) * tileStep + SideButtons.size + 6, tileStep) else UDim2.fromOffset(tileStep + SideButtons.size + 18, 3 * tileStep)
+		miners.button.Visible = row
 	end
 	self.arrangeRewards = arrangeRewards
 	-- Keyboards get a letter on each button's corner, so the buttons leave room for it. Touch screens
@@ -434,6 +444,8 @@ function Hud.new(player, net, mobile)
 	self.roster.onPick = function(miner)
 		self:openProfileOf(miner)
 	end
+	-- On touch screens the board opens in the middle of the screen, over the rest of the HUD.
+	self.roster.panel.ZIndex = 31
 	self.menu.showMiners = function()
 		self.roster.override = true
 		self.menu:close()
@@ -539,7 +551,9 @@ function Hud.new(player, net, mobile)
 		local top = if width > height then full.Min.Y + 10 / k else math.max(full.Min.Y + 11, device.Min.Y + 8)
 		-- The top right row: Pack and Menu, or on touch screens Pack and the Shop / Daily / Gift row.
 		-- Phones drop the Pack shortcut (the haul card shows the bag), so the row is Shop / Daily / Gift.
-		local pairWidth = if edge and rosterOnDemand then 162 else 172
+		-- On phones the row is Shop, Daily and Gift in 150 studs, and the Miners tile one more step.
+		local rowScale = 150 / (2 * tileStep + SideButtons.size + 6)
+		local pairWidth = if edge and rosterOnDemand then 162 + math.ceil(tileStep * rowScale) else 172
 		local topActions = edge and width >= height and freeRight - freeLeft >= pairWidth + 189
 		local titleRight = freeRight - (if topActions then pairWidth + 8 else 0)
 		local inTopbar = titleRight - freeLeft >= 148
@@ -557,7 +571,7 @@ function Hud.new(player, net, mobile)
 		local walletWidth = if narrow then math.clamp(math.min(titleX - titleHalf,
 			width - margin - pairWidth) - leftEdge - 6, minimumWallet, 220) else 220
 		wallet.Size = UDim2.fromOffset(walletWidth, 52)
-		local rosterRoom = if edge then height * 0.45 else height - 18 - self.haul.Size.Y.Offset * s
+		local rosterRoom = if rosterOnDemand then height * 0.8 elseif edge then height * 0.45 else height - 18 - self.haul.Size.Y.Offset * s
 		local rosterHeight, browsing = self.roster:layout(s, margin, edge, rosterRoom, rosterOnDemand)
 		self.roster.panel.Visible = playing and (not rosterOnDemand or browsing)
 		-- Touch screens keep the side buttons (smaller); only small keyboard windows fall back to the
@@ -689,7 +703,6 @@ function Hud.new(player, net, mobile)
 				-- Pack shortcut).
 				haulScale.Scale = 0.62
 				W.anchor(haul, 1, 0, UDim2.fromOffset(right, self.haulY or rowY + 54))
-				local rowScale = 150 / rewardRail.Size.X.Offset
 				rewardRailScale.Scale = rowScale
 				W.anchor(rewardRail, 0, 0, UDim2.fromOffset(right - pairWidth, rowY + 1))
 				-- The menu buttons: a small two-column rail at the top left, under Roblox's own buttons

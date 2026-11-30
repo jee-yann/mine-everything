@@ -213,18 +213,26 @@ end
 
 function Guide:update(head, inMine, depth, mobile, full, aimed)
 	local step = self.player:GetAttribute("ExpeditionStep")
-	if not steps[step] then
+	-- After the first expedition the guide still steps in for a full pack: the arrow and its words by
+	-- Surface (without darkening the screen), then the arrow to the Sell counter.
+	local packed = not steps[step] and full and self.hud ~= nil
+	if not steps[step] and not packed then
 		if self.nextUpdate then self:hide() end
 		return
 	end
+	if packed then step = "Packed" end
 	local now = os.clock()
 	if step ~= self.lastStep or self.wasFull ~= full or self.wasMobile ~= mobile or not self.nextUpdate
 		or now >= self.nextUpdate or (self.mineTarget and not self.mineTarget.Parent) then
 		self.lastStep, self.wasFull, self.wasMobile, self.nextUpdate = step, full, mobile, now + 0.16
 		self.control, self.mineTarget, self.surfaceSale, self.surfaceShop, self.tooDeep = nil, nil, false, false, false
 		self.marked = false
-		self.title, self.help = self:objective(head, inMine, depth, mobile, full, step)
-		self.title = string.format("%d/5 · %s", steps[step], self.title)
+		if packed then
+			self.title, self.help = nil, self:station("Sell", "Sell", W.gold, head, inMine, mobile)
+		else
+			self.title, self.help = self:objective(head, inMine, depth, mobile, full, step)
+			self.title = string.format("%d/5 · %s", steps[step], self.title)
+		end
 		if not self.marked then self.waypoint:clear() end
 	end
 	local motion = self.player:GetAttribute("MenuMotion") ~= false and not Gui.ReducedMotionEnabled
@@ -249,7 +257,8 @@ function Guide:update(head, inMine, depth, mobile, full, aimed)
 				local capacity = self.player:GetAttribute("PackSlots") or Upgrades.items.Capacity.values[1]
 				local worth = (self.player:GetAttribute("BagValue") or 0) * Rebirth.saleMultiplier(self.player)
 				local headline = if full then string.format("Backpack full · %d/%d", used, capacity) else "Your rocks are ready to sell"
-				self.spotlight:show(control, headline, action .. " to go up.\nSell your rocks for " .. W.goldAmount(worth) .. " gold.", motion)
+				self.spotlight:show(control, headline, action .. " to go up.\nSell your rocks for " .. W.goldAmount(worth) .. " gold.", motion,
+					nil, if packed then 1 else nil)
 			end
 		else
 			self.spotlight:show(nil)
@@ -259,6 +268,7 @@ function Guide:update(head, inMine, depth, mobile, full, aimed)
 		control = self.hud.mine
 	end
 	self.button:point(control, motion, if spotlight then "Spotlight" elseif self.hud and control == self.hud.surface then "Right" else "Left")
+	if packed then return nil end
 	return self.title, self.help
 end
 

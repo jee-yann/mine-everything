@@ -125,7 +125,8 @@ end
 function Roster:layout(scale, top, compact, availableHeight, touch)
 	local room = (availableHeight / scale - 73) / rowHeight
 	local roomForRows = math.floor(room)
-	local maxRows = if touch then 3 else math.clamp(roomForRows, 1, if compact then 2 else 4)
+	-- Touch screens open the board in the middle of the screen, as many rows as fit (3 to 8).
+	local maxRows = if touch then math.clamp(roomForRows, 3, 8) else math.clamp(roomForRows, 1, if compact then 2 else 4)
 	local expanded = if self.override == nil then not touch else self.override
 	self.expanded = expanded
 	self.scale.Scale = scale
@@ -133,14 +134,18 @@ function Roster:layout(scale, top, compact, availableHeight, touch)
 	if self.count > maxRows then
 		-- With more miners than rows, half of the next row shows at the bottom, so the list plainly
 		-- scrolls: 4½ rows on a computer. Where there isn't room for the half, half a row less shows.
-		rows = math.max(1, if touch or room >= maxRows + 0.5 then maxRows + 0.5 else maxRows - 0.5)
+		rows = math.max(1, if room >= maxRows + 0.5 then maxRows + 0.5 else maxRows - 0.5)
 	end
 	local height = if expanded then 73 + rows * rowHeight else 44
 	self.panel.Size = UDim2.fromOffset(width, height)
 	self.list.Size = UDim2.fromOffset(width - 10, rows * rowHeight)
 	self.list.Visible, self.headers.Visible = expanded, expanded
-	self.caption.Text = self.count .. (if expanded then "   ▲" else "   ▼")
-	W.anchor(self.panel, 1, 0, UDim2.new(1, -12, 0, top))
+	self.caption.Text = self.count .. (if touch then "   ×" elseif expanded then "   ▲" else "   ▼")
+	if touch then
+		W.anchor(self.panel, 0.5, 0.5, UDim2.fromScale(0.5, 0.5))
+	else
+		W.anchor(self.panel, 1, 0, UDim2.new(1, -12, 0, top))
+	end
 	return height * scale, expanded and (touch or (not compact and roomForRows < 1))
 end
 return Roster

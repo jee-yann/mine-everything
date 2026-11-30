@@ -632,6 +632,7 @@ require(script.TrollFling).start(hud, net)
 require(script.FallGuard).start(player)
 require(script.MineGuards).start(origin)
 require(script.JoinLogPanel).start(hud, net)
+require(script.FeedbackForm).start(hud, net)
 require(script.FirstPersonPick)(player)
 require(script.BoostChips)(hud)
 local lastDepth, lastRegion
