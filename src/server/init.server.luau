@@ -1089,6 +1089,7 @@ Mining.start(world, net, sessions, sync, {
 FriendsHere.start()
 require(script.Standings).start(site.court)
 require(script.JoinLog).start(net, { PIXELII_USER_ID })
+require(script.Feedback).start(net, site.spawn)
 -- A keeper behind each counter, in a chosen miner's avatar (the owner keeps the Upgrades stall).
 require(script.StallKeepers).start(site.stations, PIXELII_USER_ID)
 -- Studio only: /test commands in chat that skip the grind (server/StudioTest lists them).

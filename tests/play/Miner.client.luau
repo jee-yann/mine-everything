@@ -477,6 +477,39 @@ local function test()
 	end, 5, "open the Ore Index at its stall")
 	r:FireServer("closePage")
 	waitFor(function() return not overlay.Visible end, 5, "leave the Ore Index stall")
+	-- The feedback post beside spawn: its prompt opens the form, a message goes, and the owner's
+	-- reader (anyone, in Studio) has it.
+	do
+		r:FireServer("feedbackPost")
+		local post = workspace:FindFirstChild("Feedback post", true)
+		assert(post, "a feedback post beside spawn")
+		waitFor(function() return (p.Character.HumanoidRootPart.Position - post.Board.Position).Magnitude < 7 end, 5, "walk to the feedback post")
+		task.wait(0.3)
+		local prompt = post.Board.Feedback
+		prompt:InputHoldBegin()
+		task.wait(0.1)
+		prompt:InputHoldEnd()
+		local form = waitFor(function()
+			local g = p.PlayerGui:FindFirstChild("Feedback form")
+			return g and g.Enabled and g
+		end, 4, "the post opens the feedback form")
+		local message = "Playtest note from " .. p.Name
+		n.FeedbackPost:FireServer("send", "Idea", message)
+		waitFor(function() return string.find(form.Card.Status.Text, "Thank you", 1, true) end, 4, "the message is sent")
+		waitFor(function() return not form.Enabled end, 4, "the form closes after sending")
+		task.wait(1.2)
+		n.FeedbackPost:FireServer("page")
+		local reader = waitFor(function()
+			local g = p.PlayerGui:FindFirstChild("Feedback reader")
+			return g and g.Enabled and g
+		end, 5, "the owner's feedback reader opens")
+		local shown = false
+		for _, item in reader:GetDescendants() do
+			if item:IsA("TextLabel") and item.Text == message then shown = true end
+		end
+		assert(shown, "the reader shows the message")
+		reader.Enabled = false
+	end
 	local roster = gui.SafeArea.HUD["Server leaderboard"]
 	assert(not game.StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.PlayerList))
 	if game.UserInputService.PreferredInput == Enum.PreferredInput.Touch then
@@ -781,6 +814,9 @@ local function test()
 		local pos = p.Character.Head.Position - origin
 		return pos.Z < 0 and math.abs(pos.Y - 4) < 3
 	end, 8, "placement at starter seam")
+	-- The Ore Index knows the region the miner is in, for its YOU ARE HERE mark.
+	local IndexPanel = require(p.PlayerScripts.Client.IndexPanel)
+	waitFor(function() return IndexPanel.where.now and IndexPanel.where.index == 1 end, 3, "the Ore Index knows the miner's region")
 	waitFor(function()
 		local gallery = workspace.CitrineCove["Citrine Mine"]:FindFirstChild("Gallery glow")
 		local center = workspace.CitrineCove:FindFirstChild("Working gallery")
@@ -1566,6 +1602,19 @@ local function test()
 	for i = 1, 100 do
 		if p:GetAttribute("Mined") == 40 then break end
 		if p:GetAttribute("Used") == upgradeSlots then
+			-- Past the first expedition a full pack still gets the arrow and its words by Surface, without
+			-- darkening the screen.
+			local step = p:GetAttribute("ExpeditionStep")
+			if step ~= "Dig" and step ~= "Ore" and step ~= "Sell" and step ~= "Upgrade" and step ~= "Return" then
+				waitFor(function()
+					if not spotlight.Visible or spotlight.Top.BackgroundTransparency < 1 then return false end
+					for _, item in spotlight:GetDescendants() do
+						if item:IsA("TextLabel") and string.find(item.Text, "Backpack full", 1, true) then return true end
+					end
+					return false
+				end, 3, "point at Surface when the pack fills after the first expedition")
+				print("MINING_PLAYTEST full pack cue after the expedition: " .. tostring(step))
+			end
 			-- What the sale actually paid (the pack's shown value can lag its last block by a moment).
 			local before = p:GetAttribute("Gold")
 			visit("Sell", true)
