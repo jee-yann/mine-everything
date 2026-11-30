@@ -186,7 +186,15 @@ local function checkCompass()
 	compass.seen += 1
 	local screen = p.PlayerGui:FindFirstChild("Ore compass (first person)")
 	local text = screen and screen.Enabled and screen:FindFirstChildWhichIsA("TextLabel", true)
-	if text and text.Text ~= "" then compass.shown = text.Text end
+	if text and text.Text ~= "" then
+		compass.shown = text.Text
+		-- Over the pick cursor, never on it (the "Mine …" line goes under the cursor).
+		local cursor = p.PlayerGui:FindFirstChild("MiningAim") and p.PlayerGui.MiningAim:FindFirstChild("Mining cursor")
+		local line = text.Parent
+		if cursor and cursor.Visible and line.AbsolutePosition.Y + line.AbsoluteSize.Y > cursor.AbsolutePosition.Y + 1 then
+			compass.overlap = string.format("line bottom %.0f, cursor top %.0f", line.AbsolutePosition.Y + line.AbsoluteSize.Y, cursor.AbsolutePosition.Y)
+		end
+	end
 	if not compass.buried and #workspace:GetPartBoundsInRadius(at, 1, blockParams) == 0 then
 		compass.buried = true
 		print("MINING_DIG_COMPASS buried " .. tostring(p:GetAttribute("OreCompassOre")) .. " at " .. tostring(at))
@@ -226,7 +234,9 @@ end
 input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, false)
 if checks and string.sub(result, 1, 4) == "PASS" then
 	print(string.format("MINING_DIG_COMPASS seen %d, last shown %q", compass.seen, tostring(compass.shown)))
-	if compass.seen == 0 or not compass.shown or not compass.buried then
+	if compass.overlap then
+		result = "FAIL: the first-person compass overlaps the pick cursor: " .. compass.overlap
+	elseif compass.seen == 0 or not compass.shown or not compass.buried then
 		result = "FAIL: ore compass (pointed " .. compass.seen .. " times, shown " .. tostring(compass.shown)
 			.. ", buried " .. tostring(compass.buried) .. ")"
 	else
