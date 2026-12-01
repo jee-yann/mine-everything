@@ -905,6 +905,19 @@ function Profile.buySupply(p, key)
 	p.temper = Materials.temperCharges + Skills.bonus(p.skills, "charges")
 	return true, string.format("Pick tempered for %d hard blocks", p.temper)
 end
+-- Packs one of field supply `key` (a cave cache's reward, Shared.CaveCaches), as crafting it would.
+-- Returns false, packing nothing, if the miner already carries as many as they can.
+function Profile.packSupply(p, key)
+	local item = Materials.supplies[key]
+	if not item then return false end
+	if key == "Flare" then
+		p.flares += 1
+		return true
+	end
+	if not item.max or (p.supplies[key] or 0) >= item.max then return false end
+	p.supplies[key] = (p.supplies[key] or 0) + 1
+	return true
+end
 function Profile.deliver(p, day, requestedDay)
 	if day ~= requestedDay or p.dailyClaim >= day then
 		return false

@@ -20,6 +20,9 @@
         "TideCoast": {
           "$path": "../map/TideCoast.rbxm"
         }
+      },
+      "$attributes": {
+        "TestCaves": false
       }
     },
     "ServerScriptService": {

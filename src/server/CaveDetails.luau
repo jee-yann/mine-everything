@@ -1,9 +1,11 @@
 local Players = game:GetService("Players")
 local Details = {}
+-- A cave's chest (Shared.CaveCaches), as its prompt names it.
+Details.chestName = "Lost miner's chest"
 function Details.place(grid, support, feature)
 	local lava = feature == "Lava"
 	local item = Instance.new("Part")
-	item.Name = if lava then "Lava seam" elseif feature == "Egg" then "Drake egg" else "Survey cache"
+	item.Name = if lava then "Lava seam" elseif feature == "Egg" then "Drake egg" else Details.chestName
 	item.Anchored, item.CanCollide, item.CanQuery, item.CanTouch = true, false, false, lava
 	item.Size = if lava
 		then Vector3.new(support.Size.X - 0.06, 0.20, support.Size.Z - 0.06)
@@ -29,7 +31,7 @@ function Details.place(grid, support, feature)
 		end)
 	else
 		if feature == "Cache" then
-			-- A chunky surveyor's crate in the game's blocky, ink-edged style: flat painted body, a
+			-- A lost miner's chunky chest in the game's blocky, ink-edged style: flat painted body, a
 			-- darker lid, citrine corner caps and a glowing citrine on the lid. Built from plain
 			-- blocks rather than a planked prop.
 			item.Material, item.Color = Enum.Material.SmoothPlastic, Color3.fromRGB(176, 112, 64)

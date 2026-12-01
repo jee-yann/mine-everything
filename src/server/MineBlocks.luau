@@ -5,6 +5,7 @@ local Physics = game:GetService("PhysicsService")
 local Geology = require(script.Parent.Geology)
 local Details = require(script.Parent.CaveDetails)
 local Decor = require(script.Parent.MineDecor)
+local Caves = require(Shared.Caves)
 local Blocks = {}
 Blocks.__index = Blocks
 local edge, cell = Config.Chunk, Config.Cell
@@ -27,12 +28,15 @@ function Blocks.new(origin, parent)
 	return setmetatable({ folder = folder, top = origin + Vector3.yAxis * Config.FloorY, chunks = {} }, Blocks)
 end
 -- `theme` (optional, a MineThemes entry) sets the rock tint, the cave decor and the ore odds.
-function Blocks:reset(seed, theme)
+-- `caves` opens the big caves through the mine (Shared.Caves), in this seed's shapes.
+function Blocks:reset(seed, theme, caves)
 	self.folder:ClearAllChildren()
 	self.chunks = {}
 	self.planted = {}
+	-- Cave air found but not opened yet, too far from any miner (see openNeighbours): cells by chunk.
+	self.waiting = {}
 	self.seed, self.theme = seed, theme
-	self.geology = Geology.new(seed, theme)
+	self.geology = Geology.new(seed, theme, caves)
 end
 -- What a cell is made of: its rock, unless something was planted there.
 function Blocks:material(p)
@@ -169,7 +173,9 @@ local function brick(self, p, material)
 	local face = Enum.SurfaceType.Smooth
 	part.TopSurface, part.BottomSurface, part.LeftSurface, part.RightSurface, part.FrontSurface, part.BackSurface =
 		face, face, face, face, face, face
-	part.Anchored, part.CanTouch, part.CastShadow = true, false, true
+	-- Only the dig floor casts shadows: no sun reaches below it, and every shadow caster costs each
+	-- client a draw in the shadow pass.
+	part.Anchored, part.CanTouch, part.CastShadow = true, false, p.Y >= -1
 	part.CollisionGroup = "MineRock"
 	part.Size, part.Position = Vector3.one * cell, self:center(p)
 	if ore then
@@ -205,7 +211,7 @@ function Blocks:expose(p, face, open)
 	part:SetAttribute("OpenFaces", mask)
 	local ceiling = face == Enum.NormalId.Bottom.Value
 		and (p.X + p.Z) % 3 == 0
-		and self.geology:isCave(p - Vector3.yAxis)
+		and (self.geology:isCave(p - Vector3.yAxis) or self.geology:inBigCave(p - Vector3.yAxis))
 	if ceiling and part.Name == "Stone" then
 		part:SetAttribute("CalciteFaces", bit32.bor(part:GetAttribute("CalciteFaces") or 0, 2^face))
 		if self.theme and Geology.hash((self.seed or 0) + 31, p.X, p.Y, p.Z) % 3 == 0 then
@@ -218,19 +224,88 @@ function Blocks:expose(p, face, open)
 			Details.place(self, part, feature)
 		end
 	end
+	-- The big caves' walls grow glowing crystals, in their stone grade's colour, and their floors rocks
+	-- rising to points and the odd lost miner's chest.
+	if self.geology.caves and p.Y < -3 and face ~= Enum.NormalId.Bottom.Value then
+		local normal = directions[face + 1]
+		local h = Geology.hash((self.seed or 0) + 101, p.X, p.Y, p.Z)
+		if face == Enum.NormalId.Top.Value then
+			if (h // 7) % 90 == 0 and not part:FindFirstChild(Details.chestName) and self.geology:inBigCave(p + normal) then
+				-- Now and then a lost miner's chest on a cave floor (Shared.CaveCaches).
+				Details.place(self, part, "Cache")
+			elseif self.theme and h % 6 == 0 and self.geology:inBigCave(p + normal) then
+				Decor.spire(part, self.theme, h // 6)
+			end
+		elseif h % Caves.crystalEvery == 0 and self.geology:inBigCave(p + normal) then
+			Decor.glow(part, normal, Caves.glow(Config.strength(Config.FloorY + (p.Y + 0.5) * cell)), h // Caves.crystalEvery)
+		end
+	end
 	if not part.Parent then
 		part.Parent = self.folder
 	end
 end
-function Blocks:openNeighbours(open)
+-- Shows what lies round each open cell in `open`: rock gets its faces, and air (a cave) is opened in
+-- turn. The big caves (Shared.Caves) open only as far as Caves.reveal blocks from `near` (the cell just
+-- mined); their air past that waits (Blocks.waiting) until a miner comes near (revealNear). Without
+-- `near` (making the mine) the big caves wait. The small caves of old (Geology:isCave) always open
+-- whole.
+function Blocks:openNeighbours(open, near)
+	local reach = Caves.reveal * Caves.reveal
+	local big = self.geology.caves ~= nil
 	local n = 1
 	while n <= #open do
 		local p = open[n]
-		for j, delta in directions do
-			self:expose(p + delta, (j + 2) % 6, open)
+		local go = true
+		if big then
+			if near then
+				local d = p - near
+				go = d.X * d.X + d.Y * d.Y + d.Z * d.Z <= reach or not self.geology:inBigCave(p)
+			else
+				go = not self.geology:inBigCave(p)
+			end
+		end
+		if go then
+			for j, delta in directions do
+				self:expose(p + delta, (j + 2) % 6, open)
+			end
+		else
+			local key = (p / edge):Floor()
+			local waiting = self.waiting[key]
+			if not waiting then
+				waiting = {}
+				self.waiting[key] = waiting
+			end
+			waiting[p] = true
 		end
 		n += 1
 	end
+end
+-- Opens the cave air waiting within Caves.reveal blocks of cell `center` (a miner's), and on from it as
+-- far. Returns how many waiting cells it opened.
+function Blocks:revealNear(center)
+	local r = Caves.reveal
+	local low, high = ((center - Vector3.one * r) / edge):Floor(), ((center + Vector3.one * r) / edge):Floor()
+	local open, reach = {}, r * r
+	for x = low.X, high.X do
+		for y = low.Y, high.Y do
+			for z = low.Z, high.Z do
+				local key = Vector3.new(x, y, z)
+				local waiting = self.waiting[key]
+				if waiting then
+					for p in waiting do
+						local d = p - center
+						if d.X * d.X + d.Y * d.Y + d.Z * d.Z <= reach then
+							waiting[p] = nil
+							table.insert(open, p)
+						end
+					end
+					if next(waiting) == nil then self.waiting[key] = nil end
+				end
+			end
+		end
+	end
+	if #open > 0 then self:openNeighbours(open, center) end
+	return #open
 end
 function Blocks:openHall()
 	local open = {}
@@ -239,6 +314,7 @@ function Blocks:openHall()
 			self:expose(Vector3.new(x, -1, z), Enum.NormalId.Top.Value, open)
 		end
 	end
+	self:openNeighbours(open)
 end
 function Blocks:take(p)
 	local chunk, i = self:slot(p, false)
@@ -250,7 +326,7 @@ function Blocks:take(p)
 	chunk[i] = false
 	if self.planted then self.planted[p] = nil end
 	part:Destroy()
-	self:openNeighbours({ p })
+	self:openNeighbours({ p }, p)
 	return ore
 end
 -- Opens one buried (or shown) cell, as if it had been mined out, without giving its ore. Used to
@@ -263,7 +339,7 @@ function Blocks:hollow(p)
 	if part then part:Destroy() end
 	chunk[i] = false
 	if self.planted then self.planted[p] = nil end
-	self:openNeighbours({ p })
+	self:openNeighbours({ p }, p)
 end
 -- Opens many cells at once (an enchant power's blast), buried ones too, without giving their ore:
 -- the caller has already read what each held. The cells all go before any neighbour is shown, so
@@ -282,7 +358,7 @@ function Blocks:hollowMany(cells)
 			end
 		end
 	end
-	self:openNeighbours(open)
+	self:openNeighbours(open, open[1])
 	return #open
 end
 return Blocks

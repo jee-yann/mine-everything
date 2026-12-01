@@ -9,6 +9,7 @@ local RunService = game:GetService("RunService")
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Art, Looks = require(Shared.MineralRelief), require(Shared.OreLooks)
 local Config = require(Shared.GameConfig)
+local Ores = require(Shared.Ores)
 local InkFrame = require(script.Parent.InkFrame)
 local Drawn = require(script.Parent.DrawnFaces)
 local normals = Enum.NormalId:GetEnumItems()
@@ -57,6 +58,15 @@ local function wanted(block, face, mask, calcite, drawn)
 	return nil
 end
 
+-- How strongly ore `name` glows (Looks.oreGlow), 0 to 1, by its rarity.
+local function strength(name)
+	local ore = Ores.byName[name]
+	return if ore and not ore.host then Looks.oreGlow.strength[ore.rarity] or 0.12 else nil
+end
+local function between(pair, t)
+	return pair[1] + (pair[2] - pair[1]) * t
+end
+
 -- An ore's pieces raised off one face: thin clear layers just above the face, each showing
 -- the pieces (DrawnFaces), darker underneath, so from an angle they read as standing out.
 -- The layers keep the block's orientation so their pieces line up with the face's drawing.
@@ -92,6 +102,20 @@ local function raise(block, face)
 		local k = if top then 1 else shade[1] + (shade[2] - shade[1]) * (i - 1) / (settings.layers - 2)
 		decal.Color3 = Color3.new(k, k, k)
 		decal.Parent = part
+		if top then
+			-- The top layer's pieces are lit from within, more the rarer the ore.
+			local t = strength(block.Name) or 0
+			local lit = Looks.oreGlow.raised
+			local gui = Instance.new("SurfaceGui")
+			gui.Name, gui.Face, gui.LightInfluence, gui.Brightness = "Ore light", face, 0, between(lit.brightness, t)
+			gui.SizingMode, gui.CanvasSize = Enum.SurfaceGuiSizingMode.FixedSize, Vector2.new(128, 128)
+			local image = Instance.new("ImageLabel")
+			image.Size, image.BackgroundTransparency, image.ImageTransparency = UDim2.fromScale(1, 1), 1, between(lit.transparency, t)
+			-- On top and bottom faces a SurfaceGui sits a quarter turn from a Decal; turn it back.
+			image.Rotation = if face == Enum.NormalId.Top or face == Enum.NormalId.Bottom then 270 else 0
+			image.ImageContent = pieces
+			image.Parent, gui.Parent = gui, part
+		end
 		part.Parent = model
 	end
 	return model
@@ -113,6 +137,20 @@ end
 
 return function()
 	local folders, glowing, reliefs, shiny = {}, {}, {}, {}
+	-- Raised pieces only near the camera (Looks.raised.range): which blocks want them, and which are
+	-- near enough to have them.
+	local wishes, near = {}, {}
+	-- Each ore's far glow (Looks.oreGlow): its billboard and where on the block it stands.
+	local beacons = {}
+	local eye = Vector3.new(0, 1e6, 0)
+	local function isNear(block)
+		local was = near[block]
+		if was == nil then
+			was = (eye - block.Position).Magnitude < Looks.raised.range
+			near[block] = was
+		end
+		return was
+	end
 	local ink = Color3.fromHex(Looks.ink)
 	local outlineFolder = Instance.new("Folder")
 	outlineFolder.Name = "Ink outlines"
@@ -264,6 +302,10 @@ return function()
 						skins[face], skin = nil, nil
 					end
 					local kind = if open then wanted(block, face, mask, calcite, skin.drawn) else nil
+					if kind == "raised" then
+						wishes[block] = refresh
+						if not isNear(block) then kind = nil end
+					end
 					local art = arts[face]
 					if art and art.kind ~= kind then
 						removeArt(art)
@@ -280,6 +322,37 @@ return function()
 								shiny[model] = { block = block, face = face, top = model:FindFirstChild("Top") }
 							end
 						end
+					end
+				end
+				-- Seen from afar, the ore's pieces glow out of its open face (the crown face, as its light).
+				local t = strength(block.Name)
+				if t then
+					local face = crownFace(mask)
+					local image = face and (Drawn.glow(block.Name) or Drawn.pieces(block.Name))
+					local beacon = beacons[block]
+					if not image then
+						if beacon then
+							beacon.gui:Destroy()
+							beacons[block] = nil
+						end
+					else
+						if not beacon then
+							local g = Looks.oreGlow
+							local gui = Instance.new("BillboardGui")
+							gui.Name, gui.LightInfluence, gui.AlwaysOnTop, gui.Enabled = "Ore beacon", 0, false, false
+							gui.Brightness, gui.MaxDistance = between(g.brightness, t), g.far
+							local studs, px = between(g.size, t), between(g.pixels, t)
+							gui.Size = UDim2.new(studs, px, studs, px)
+							local label = Instance.new("ImageLabel")
+							label.Size, label.BackgroundTransparency = UDim2.fromScale(1, 1), 1
+							label.ImageTransparency, label.ImageContent = between(g.transparency, t), image
+							label.Parent, gui.Adornee, gui.Parent = gui, block, block
+							beacon = { gui = gui }
+							beacons[block] = beacon
+						end
+						local normal = Vector3.FromNormalId(face)
+						beacon.gui.StudsOffsetWorldSpace = normal * (block.Size.Y * 0.5 + 0.35)
+						beacon.at = block.Position + normal * block.Size.Y * 0.5
 					end
 				end
 				if color and shine then
@@ -313,6 +386,11 @@ return function()
 				exposed:Disconnect()
 				marked:Disconnect()
 				glowing[block] = nil
+				wishes[block], near[block] = nil, nil
+				if beacons[block] then
+					beacons[block].gui:Destroy()
+					beacons[block] = nil
+				end
 				release(block)
 				for _, art in arts do
 					removeArt(art)
@@ -458,6 +536,24 @@ return function()
 		local camera = workspace.CurrentCamera
 		if not camera then
 			continue
+		end
+		-- Raised pieces come and go as the camera nears and leaves each ore.
+		eye = camera.CFrame.Position
+		-- Far glows show from Looks.oreGlow.near out to its far.
+		local glowNear, glowFar = Looks.oreGlow.near, Looks.oreGlow.far
+		for _, beacon in beacons do
+			local d = (eye - beacon.at).Magnitude
+			local on = d > glowNear and d < glowFar
+			if beacon.gui.Enabled ~= on then beacon.gui.Enabled = on end
+		end
+		local reach, release = Looks.raised.range, Looks.raised.release
+		for block, again in wishes do
+			local d = (eye - block.Position).Magnitude
+			local now = if near[block] then d < release else d < reach
+			if now ~= near[block] then
+				near[block] = now
+				again()
+			end
 		end
 		-- A scene that hides the real mine (the depths, client/DepthsCutscene) pauses the outlines, ore
 		-- lights and glints, so none of them is left showing on a block it has hidden.

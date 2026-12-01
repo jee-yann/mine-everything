@@ -264,6 +264,21 @@ function Hud.new(player, net, mobile)
 	-- in a column beside them.
 	local rewardRail = clearFrame(root, "Reward buttons", 0, 0, tileStep + SideButtons.size + 18, 3 * tileStep)
 	self.rewardRail = rewardRail
+	-- Tabs that fold each side of the screen away and bring it back: the menu rail on the left; on the
+	-- right the miners board, the job card, the haul and the reward rail. The gold, the stats and the
+	-- region stay. Each sits beside what it folds, and at the screen's edge once that is folded away
+	-- (placeSideTabs). For this visit only.
+	self.folded = { left = false, right = false }
+	local function sideTab(side)
+		local tab = W.button(root, if side == "left" then "Fold left" else "Fold right", 0, 0, 26, 58, W.navy, "", "Open")
+		tab.AnchorPoint, tab.ZIndex, tab.TextSize, tab.Visible = Vector2.new(if side == "left" then 0 else 1, 0.5), 20, 30, false
+		tab.Activated:Connect(function()
+			self.folded[side] = not self.folded[side]
+			self.layout()
+		end)
+		return tab
+	end
+	self.sideTabs = { left = sideTab("left"), right = sideTab("right") }
 	self.sideKeys = {}
 	local settingsButton = SideButtons.round(menuRail, "Settings", shortcutLetters.Settings)
 	settingsButton.button.Activated:Connect(function()
@@ -573,7 +588,9 @@ function Hud.new(player, net, mobile)
 		wallet.Size = UDim2.fromOffset(walletWidth, 52)
 		local rosterRoom = if rosterOnDemand then height * 0.8 elseif edge then height * 0.45 else height - 18 - self.haul.Size.Y.Offset * s
 		local rosterHeight, browsing = self.roster:layout(s, margin, edge, rosterRoom, rosterOnDemand)
-		self.roster.panel.Visible = playing and (not rosterOnDemand or browsing)
+		-- A new miner's HUD comes in bit by bit over the first trip (Hud:revealStage).
+		local reveal = self:revealStage()
+		self.roster.panel.Visible = playing and (not rosterOnDemand or browsing) and not self.folded.right and reveal >= 3
 		-- Touch screens keep the side buttons (smaller); only small keyboard windows fall back to the
 		-- Pack and Menu shortcuts.
 		local railsOnEdge = edge and rosterOnDemand
@@ -584,14 +601,23 @@ function Hud.new(player, net, mobile)
 			cap.Visible = not rosterOnDemand
 		end
 		menuButton.Visible = not railsOnEdge
-		shortcuts.Visible = playing and edge and not typing and not (browsing and narrow)
-		menuRail.Visible = playing and (not edge or (railsOnEdge and not typing))
-		rewardRail.Visible = playing and (not edge or (railsOnEdge and not typing and not (browsing and narrow)))
-		taskCard.Visible = playing and not edge and not browsing
-		haul.Visible = playing and (not edge or railsOnEdge) and not browsing
-		wallet.Visible = playing and not (edge and (typing or (browsing and narrow)))
-		loc.Visible = playing and not (edge and browsing)
-		tools.Visible = wallet.Visible
+		shortcuts.Visible = playing and edge and not typing and not (browsing and narrow) and reveal >= 3
+		local leftShown = playing and (not edge or (railsOnEdge and not typing)) and reveal >= 3
+		local rewardsShown = playing and (not edge or (railsOnEdge and not typing and not (browsing and narrow))) and reveal >= 3
+		local taskShown = playing and not edge and not browsing and reveal >= 3
+		local haulShown = playing and (not edge or railsOnEdge) and not browsing and reveal >= 1
+		menuRail.Visible = leftShown and not self.folded.left
+		rewardRail.Visible = rewardsShown and not self.folded.right
+		taskCard.Visible = taskShown and not self.folded.right
+		haul.Visible = haulShown and not self.folded.right
+		self.sideTabs.left.Visible = leftShown
+		self.sideTabs.right.Visible = rewardsShown or taskShown or haulShown
+		self.leftEdgeAt, self.rightEdgeAt = (if edge then leftEdge else margin) + 2, width - margin - 2
+		wallet.Visible = playing and not (edge and (typing or (browsing and narrow))) and reveal >= 2
+		loc.Visible = playing and not (edge and browsing) and reveal >= 1
+		-- The stats (Power, Speed, Bag and the level ring) fold with the side they sit on: the right on
+		-- touch screens, under the haul; the left on desktop, by the gold.
+		tools.Visible = wallet.Visible and not (if railsOnEdge then self.folded.right else self.folded.left)
 		local toolsBottom = 0
 		if edge then
 			local chatRects = {}
@@ -957,6 +983,48 @@ function Hud.new(player, net, mobile)
 	end)
 	self:refresh()
 	require(script.Parent.MenuCursor)(self)
+	-- The fold tabs follow what they fold (see sideTabs).
+	local tabY = {}
+	game:GetService("RunService").RenderStepped:Connect(function()
+		local k = self.hudScale or 1
+		local at = root.AbsolutePosition
+		local left, right = self.sideTabs.left, self.sideTabs.right
+		if left.Visible then
+			local rail = root:FindFirstChild("Menu buttons")
+			if not self.folded.left and rail and rail.AbsoluteSize.X > 0 then
+				local lo, hi = (rail.AbsolutePosition - at) / k, (rail.AbsolutePosition + rail.AbsoluteSize - at) / k
+				tabY.left = (lo.Y + hi.Y) / 2
+				left.Position = UDim2.fromOffset(hi.X + 6, tabY.left)
+			else
+				left.Position = UDim2.fromOffset(self.leftEdgeAt or 12, tabY.left or root.AbsoluteSize.Y / k / 2)
+			end
+			left.Text = if self.folded.left then "›" else "‹"
+		end
+		if right.Visible then
+			local lowX, lowY, highY
+			local column = { self.rewardRail, root:FindFirstChild("Haul"), root:FindFirstChild("Current job"), self.roster.panel }
+			if self.railsOnEdge then table.insert(column, root:FindFirstChild("Equipment and level")) end
+			for _, item in column do
+				if item and item.Visible and item.AbsoluteSize.X > 0 then
+					local lo, hi = (item.AbsolutePosition - at) / k, (item.AbsolutePosition + item.AbsoluteSize - at) / k
+					lowX = math.min(lowX or lo.X, lo.X)
+					lowY, highY = math.min(lowY or lo.Y, lo.Y), math.max(highY or hi.Y, hi.Y)
+				end
+			end
+			if not self.folded.right and lowX and self.railsOnEdge then
+				-- Touch screens: the column is a short stack in the top corner, with buttons all along its
+				-- left; the tab goes under it, at the screen's edge.
+				tabY.right = highY + 8 + right.Size.Y.Offset / 2
+				right.Position = UDim2.fromOffset(self.rightEdgeAt or lowX, tabY.right)
+			elseif not self.folded.right and lowX then
+				tabY.right = (lowY + highY) / 2
+				right.Position = UDim2.fromOffset(lowX - 6, tabY.right)
+			else
+				right.Position = UDim2.fromOffset(self.rightEdgeAt or root.AbsoluteSize.X / k - 12, tabY.right or root.AbsoluteSize.Y / k / 2)
+			end
+			right.Text = if self.folded.right then "‹" else "›"
+		end
+	end)
 	game:GetService("RunService").RenderStepped:Connect(function()
 		if not self.blocked.Visible or not self.aimScreen then return end
 		-- Follow the mouse every frame, not only when the aim is sampled.
@@ -968,7 +1036,22 @@ function Hud.new(player, net, mobile)
 			self:refreshRewards()
 		end
 	end)
+	-- More of the HUD comes in as the first trip goes on (revealStage).
+	player:GetAttributeChangedSignal("ExpeditionStep"):Connect(function()
+		if self.layout then self.layout() end
+	end)
 	return self
+end
+-- How much of the HUD a miner sees, by how far through the first trip they are: 0, only the guide's
+-- words (and Mine on touch screens); 1, once they have mined, the haul and the region with ↑ Surface;
+-- 2, once they have sold, the gold and the stats too; 3, once they have bought an upgrade (or skipped
+-- the guide, or finished it long ago), everything. The automated play tests see it all unless they
+-- set TestReveal.
+local stages = { Dig = 0, Ore = 1, Sell = 1, Upgrade = 2 }
+function Hud:revealStage()
+	local rep = game:GetService("ReplicatedStorage")
+	if rep:GetAttribute("MiningTestMode") and not rep:GetAttribute("TestReveal") then return 3 end
+	return stages[self.player:GetAttribute("ExpeditionStep")] or 3
 end
 function Hud:placePanels(touch)
 	self.mobile = touch

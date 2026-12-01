@@ -1,6 +1,8 @@
 -- Studio CLI RunScript test. Run in the local build. All changes are in memory.
 local Server = game:GetService("ServerScriptService").Server
 local Shared = game:GetService("ReplicatedStorage").Shared
+-- These checks dig a plain mine: the big caves (Shared.Caves) stay shut.
+game:GetService("ReplicatedStorage"):SetAttribute("TestCaves", false)
 local Config, Ores = require(Shared.GameConfig), require(Shared.Ores)
 local Geology, World = require(Server.Geology), require(Server.MineWorld)
 local Pattern = require(Shared.BlockPattern)

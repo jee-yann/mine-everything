@@ -30,40 +30,151 @@ local function waitFor(check, seconds, what)
 end
 local input = game:GetService("UserInputService"):CreateVirtualInput()
 if rep:GetAttribute("DigFirstVisit") then
-	-- A first visit: the loading card, then the film, skipped with Enter as a player can.
-	waitFor(function() return p.PlayerGui:FindFirstChild("Mine origins") end, 60, "the film started")
-	step("film started; loading card " .. tostring(p.PlayerGui:FindFirstChild("Island loading") ~= nil))
-	-- DigWatchFilm: watch that many seconds first, counting how much of the island has streamed in.
-	local watch = tonumber(rep:GetAttribute("DigWatchFilm")) or 0
+	-- A first visit: no film now (Settings plays it). The miner loads in and goes straight to the mine.
+	waitFor(function() return p:GetAttribute("IntroSeen") end, 60, "a first visit says IntroSeen on loading in")
 	local watched = os.clock()
-	while os.clock() - watched < watch do
-		local island, parts = workspace:FindFirstChild("CitrineCove"), 0
-		if island then
-			for _, item in island:GetDescendants() do
-				if item:IsA("BasePart") and not (island:FindFirstChild("MineBlocks") and item:IsDescendantOf(island.MineBlocks)) then parts += 1 end
-			end
+	while os.clock() - watched < 3 do
+		if p.PlayerGui:FindFirstChild("Mine origins") then
+			report:FireServer("FAIL: the film played on joining")
+			return
 		end
-		print(string.format("MINING_DIG_FILM t=%.0f island parts here %d of %s", os.clock() - watched, parts,
-			tostring(rep:GetAttribute("DigIslandParts"))))
-		task.wait(2)
+		task.wait(0.1)
 	end
-	task.wait(3)
-	input:SendKey(true, Enum.KeyCode.Return)
-	task.wait(0.1)
-	input:SendKey(false, Enum.KeyCode.Return)
-	waitFor(function() return not p.PlayerGui:FindFirstChild("Mine origins") end, 60, "the film ended")
-	step("film ended")
-	waitFor(function() return not p.PlayerGui:FindFirstChild("Island loading") end, 5, "the loading card went")
+	step("no film on joining")
 end
 waitFor(function()
 	return p:GetAttribute("ProfileReady") and net:GetAttribute("Ready") and p.Character
 		and p.Character:GetAttribute("MiningViewReady") and p:GetAttribute("IntroSeen")
 end, 60, "miner ready")
 step("miner ready")
+-- A first visit starts with a bare HUD (Hud:revealStage): no menus, haul, gold or region yet.
+if rep:GetAttribute("DigFirstVisit") then
+	task.wait(1)
+	local hudRoot = p.PlayerGui.MiningHUD.SafeArea.HUD
+	for _, name in { "Menu buttons", "Haul", "Wallet", "Location" } do
+		if hudRoot[name].Visible then
+			report:FireServer("FAIL: a new miner sees the " .. name .. " before mining")
+			return
+		end
+	end
+	step("bare HUD before the first block")
+end
 task.wait(1)
 local origin = net:GetAttribute("Origin")
 local char = p.Character
 local root, head = char:WaitForChild("HumanoidRootPart"), char:WaitForChild("Head")
+
+-- DigCaves (run_dig.py --caves): no dig. The big caves (Shared.Caves) are in this mine; the server
+-- checks their rock (Driver). Here: a new miner starts at the mine door with only the guide's words on
+-- screen; a screenshot of the hall; then down to a cave far below, broken into as a miner would, with
+-- screenshots; a lost miner's chest opened there, its reel caught spinning and landed; and the fold tabs.
+if rep:GetAttribute("DigCaves") then
+	local Capture = game:GetService("CaptureService")
+	local camera = workspace.CurrentCamera
+	local notes = {}
+	local function shot(name, wait)
+		task.wait(wait or 2)
+		Capture:CaptureScreenshot(function() end)
+		table.insert(notes, name)
+		step("shot " .. name)
+		task.wait(0.4)
+	end
+	local hudRoot = p.PlayerGui.MiningHUD.SafeArea.HUD
+	-- The miner starts at the mine door (a new miner on their first trip), the HUD all but bare.
+	local entrance = net:GetAttribute("Entrance")
+	local fromDoor = (root.Position - entrance) * Vector3.new(1, 0, 1)
+	if fromDoor.Magnitude > 16 then
+		return report:FireServer(string.format("FAIL: a new miner (step %s) spawned %s from the door",
+			tostring(p:GetAttribute("ExpeditionStep")), tostring(root.Position - entrance)))
+	end
+	task.wait(0.5)
+	for _, name in { "Menu buttons", "Reward buttons", "Haul", "Wallet", "Location" } do
+		local item = hudRoot:FindFirstChild(name)
+		if item and item.Visible then return report:FireServer("FAIL: a new miner sees the " .. name .. " before mining") end
+	end
+	table.insert(notes, "spawned at the door with a bare HUD")
+	camera.CameraType = Enum.CameraType.Scriptable
+	camera.CFrame = CFrame.lookAt(origin + Vector3.new(0, 8, -3), origin + Vector3.new(0, -6, -50))
+	shot("hall", 4)
+	camera.CameraType = Enum.CameraType.Custom
+	-- Skipping the guide brings the whole HUD.
+	net.Action:FireServer("SkipExpedition")
+	local whole = os.clock() + 5
+	while os.clock() < whole and not (hudRoot["Menu buttons"].Visible and hudRoot.Haul.Visible) do task.wait(0.1) end
+	if not (hudRoot["Menu buttons"].Visible and hudRoot.Haul.Visible and hudRoot["Reward buttons"].Visible) then
+		return report:FireServer("FAIL: the HUD didn't come back once the guide was skipped")
+	end
+	table.insert(notes, "the whole HUD once the guide is done")
+	-- Into a cavern far below, broken into as a miner would: the cave round about opens, and the
+	-- miner must stay there (not be sent up as if they were outside the mine).
+	local spot = rep:GetAttribute("DigCaveSpot")
+	if typeof(spot) ~= "Vector3" then return report:FireServer("FAIL: no cave to visit") end
+	-- A teleport this far would land before the rock there has streamed in: stream it first, then the
+	-- server moves the miner (a move made here might not reach it before its own checks).
+	pcall(p.RequestStreamAroundAsync, p, spot, 8)
+	if not rep:WaitForChild("MiningDigVisit"):InvokeServer() then return report:FireServer("FAIL: couldn't visit the cave") end
+	task.wait(3)
+	if (root.Position - spot).Magnitude > 30 then
+		return report:FireServer("FAIL: a miner in a cave was moved to " .. tostring(root.Position - origin))
+	end
+	camera.CameraType = Enum.CameraType.Scriptable
+	camera.CFrame = CFrame.lookAt(root.Position + Vector3.new(0, 3, 0), root.Position + Vector3.new(40, -4, 10))
+	shot("in a cave")
+	camera.CFrame = CFrame.lookAt(root.Position + Vector3.new(0, 3, 0), root.Position + Vector3.new(-30, 8, -30))
+	shot("in a cave, the other way")
+	-- A lost miner's chest at the miner's feet, opened: the reel spins and lands on the reward.
+	local opened = rep:WaitForChild("MiningDigCache"):InvokeServer()
+	if not opened then return report:FireServer("FAIL: the cache didn't open") end
+	local reel = p.PlayerGui:WaitForChild("Cache reel", 5)
+	local began = os.clock()
+	while os.clock() - began < 3 and not (reel and reel.Enabled) do task.wait(0.05) end
+	if not (reel and reel.Enabled) then return report:FireServer("FAIL: no reel for the cache") end
+	shot("cache reel spinning", 1.2)
+	shot("cache reel landed", 2.4)
+	local landed = ""
+	for _, item in reel.Panel:GetChildren() do
+		if item:IsA("TextLabel") and item.Text ~= "LOST MINER'S CHEST" and item.Text ~= "" then landed = item.Text end
+	end
+	if landed == "" then return report:FireServer("FAIL: the cache reel landed on nothing") end
+	table.insert(notes, "cache gave " .. landed)
+	camera.CameraType = Enum.CameraType.Custom
+	-- The fold tabs: each folds its side away and brings it back.
+	local function click(button)
+		local xy = button.AbsolutePosition + button.AbsoluteSize * 0.5 + game:GetService("GuiService"):GetGuiInset()
+		input:SendMousePosition(xy)
+		task.wait(0.07)
+		input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, true)
+		task.wait(0.07)
+		input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, false)
+		task.wait(0.4)
+	end
+	local leftTab, rightTab = hudRoot:FindFirstChild("Fold left"), hudRoot:FindFirstChild("Fold right")
+	if not (leftTab and rightTab and leftTab.Visible and rightTab.Visible) then return report:FireServer("FAIL: no fold tabs") end
+	-- On touch screens the right tab sits under the right-hand column, clear of its buttons.
+	local stats = hudRoot["Equipment and level"]
+	for _, item in { hudRoot["Reward buttons"], hudRoot.Haul, stats } do
+		local a0, a1 = rightTab.AbsolutePosition, rightTab.AbsolutePosition + rightTab.AbsoluteSize
+		local b0, b1 = item.AbsolutePosition, item.AbsolutePosition + item.AbsoluteSize
+		if item.Visible and a0.X < b1.X and a1.X > b0.X and a0.Y < b1.Y and a1.Y > b0.Y then
+			return report:FireServer("FAIL: the right fold tab sits on the " .. item.Name)
+		end
+	end
+	shot("sides out", 0.5)
+	click(leftTab)
+	click(rightTab)
+	if hudRoot["Menu buttons"].Visible or hudRoot["Reward buttons"].Visible or hudRoot.Haul.Visible or stats.Visible then
+		return report:FireServer("FAIL: the fold tabs left a side showing")
+	end
+	shot("sides folded", 0.5)
+	click(leftTab)
+	click(rightTab)
+	if not (hudRoot["Menu buttons"].Visible and hudRoot["Reward buttons"].Visible and hudRoot.Haul.Visible and stats.Visible) then
+		return report:FireServer("FAIL: the fold tabs didn't bring a side back")
+	end
+	table.insert(notes, "sides fold and come back")
+	report:FireServer("PASS caves: " .. table.concat(notes, "; ") .. "; " .. tostring(rep:GetAttribute("DigCaveRock")))
+	return
+end
 
 -- DigDepthShots (run_dig.py --depth-shots): no dig. Plays the first-visit depths scene and takes
 -- screenshots through it (Studio keeps them in tmp-capture-storage).
@@ -440,6 +551,17 @@ while not result do
 	end
 end
 input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, false)
+-- Having mined, a new miner sees their haul and the region (with Surface), but not the menus yet.
+if rep:GetAttribute("DigFirstVisit") and string.sub(result, 1, 4) == "PASS" then
+	task.wait(0.5)
+	local hudRoot = p.PlayerGui.MiningHUD.SafeArea.HUD
+	if not (hudRoot.Haul.Visible and hudRoot.Location.Visible) or hudRoot["Menu buttons"].Visible then
+		result = "FAIL: after mining, haul " .. tostring(hudRoot.Haul.Visible) .. ", region " .. tostring(hudRoot.Location.Visible)
+			.. ", menus " .. tostring(hudRoot["Menu buttons"].Visible)
+	else
+		result ..= "; the HUD came in with the first block"
+	end
+end
 if checks and string.sub(result, 1, 4) == "PASS" then
 	print(string.format("MINING_DIG_COMPASS seen %d, last shown %q", compass.seen, tostring(compass.shown)))
 	if compass.overlap then

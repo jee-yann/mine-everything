@@ -262,12 +262,27 @@ local function land(player, s, travel)
 		net.Feedback:FireClient(player, "arrive", travel.id)
 	end
 end
+-- A miner who has yet to break their first block starts at the mine door, facing in, rather than at
+-- the plaza: the first thing they do is mine. Everyone else starts at the plaza.
+local doorstep = entrance + Vector3.zAxis * 10
+local function spawnSpot(player)
+	local s = sessions[player]
+	if s and Profile.expeditionStep(s.profile) == "Dig" then
+		return CFrame.lookAt(doorstep, doorstep - Vector3.zAxis)
+	end
+	return CFrame.new(landing)
+end
+-- Sends a new character to its spawn spot. A move made just as a character spawns can be lost to its
+-- own client, which moves it, so the client makes sure of the door too (client/init).
+local function placeSpawned(player, character)
+	moveCharacter(character, spawnSpot(player))
+end
 local function onCharacter(player, character)
 	local root = character:WaitForChild("HumanoidRootPart", 10)
 	if not root or player.Character ~= character then
 		return
 	end
-	moveCharacter(character, CFrame.new(landing))
+	placeSpawned(player, character)
 	-- Avatar appearance can replace the head after spawn. Keep the light on the rig.
 	if not root:FindFirstChild("Lamp mount") then
 		local mount = Instance.new("Attachment")
@@ -336,6 +351,13 @@ local function join(player)
 	sync(player, session.profile)
 	applySkills(player, session.profile)
 	player:SetAttribute("IntroSeen", session.profile.introSeen)
+	-- The character usually spawns before the save has loaded, at the plaza: a miner who has yet to
+	-- mine goes on to the mine door now.
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root and (root.Position - landing).Magnitude < 12 and Profile.expeditionStep(session.profile) == "Dig" then
+		placeSpawned(player, char)
+	end
 	player:SetAttribute("ProfileReady", true)
 	-- Skills that stopped connecting after a tree update came back as points (Skills.prune).
 	local refunded = session.profile.refunded
@@ -346,6 +368,8 @@ local function join(player)
 		end)
 	end
 end
+local CaveCaches = require(game:GetService("ReplicatedStorage").Shared.CaveCaches)
+local cacheRng = Random.new()
 world.grid.onFeature = function(player, kind, item)
 	local s, char = sessions[player], player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -391,15 +415,27 @@ world.grid.onFeature = function(player, kind, item)
 		return false
 	end
 	local depth = Config.depthInBlocks(world.origin.Y - item.Position.Y)
-	local gold = 25 + 5 * math.floor(depth / 10)
-	s.profile.gold += gold
-	-- A drake egg deep in the mine holds a Starfall Crate.
-	local egg = kind == "Egg"
-	if egg then
+	if kind == "Egg" then
+		-- A drake egg deep in the mine holds a Starfall Crate, and some gold.
+		local gold = 25 + 5 * math.floor(depth / 10)
+		s.profile.gold += gold
 		s.profile.col.items.StarfallGeode = (s.profile.col.items.StarfallGeode or 0) + 1
+		sync(player, s.profile)
+		net.Feedback:FireClient(player, "caveCache", gold, true)
+		return true
+	end
+	-- A lost miner's chest: a reel spins (client/CacheReel) to what is rolled here (Shared.CaveCaches): gold,
+	-- XP or a field supply. A supply the miner can't carry another of comes as gold instead.
+	local entry = CaveCaches.roll(depth, cacheRng)
+	if entry.kind == "supply" and not Profile.packSupply(s.profile, entry.id) then entry = CaveCaches.pool[1] end
+	local amount = CaveCaches.amount(entry, depth)
+	if entry.kind == "gold" then
+		s.profile.gold += amount
+	elseif entry.kind == "xp" then
+		s.profile.xp += amount
 	end
 	sync(player, s.profile)
-	net.Feedback:FireClient(player, "caveCache", gold, egg)
+	net.Feedback:FireClient(player, "caveReel", entry.index, amount, depth)
 	return true
 end
 local function leave(player)
@@ -1325,9 +1361,26 @@ task.spawn(function()
 				or localPos.Z > Config.SurfaceMax.Z + 12
 				or localPos.Z < Config.SiteMin.Z - 25
 			then
+				if Rep:GetAttribute("MiningTrace") then
+					print("MINING_TRACE_SERVER", string.format("%.2f", os.clock()), "outside the mine at", tostring(localPos))
+				end
 				mineFit(player.Character, false)
 				applySkills(player, s.profile)
 				moveCharacter(player.Character, CFrame.new(landing))
+			end
+		end
+	end
+end)
+-- The big caves (Shared.Caves) open only near miners: four times a second, whatever waits within reach
+-- of each miner underground opens (server/MineBlocks revealNear). A fall is caught well before it can
+-- outrun this (client/FallGuard caps it at 110 studs a second).
+task.spawn(function()
+	while task.wait(0.25) do
+		if not world.ready then continue end
+		for _, player in Players:GetPlayers() do
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			if root and root.Position.Y < world.origin.Y + Config.FloorY + 12 then
+				world.grid:revealNear(world.grid:cellAt(root.Position))
 			end
 		end
 	end

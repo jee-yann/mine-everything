@@ -3,6 +3,7 @@ local Lighting = game:GetService("Lighting")
 local Config = require(game.ReplicatedStorage.Shared.GameConfig)
 local TunnelVisibility = require(script.Parent.TunnelVisibility)
 local MineThemes = require(game.ReplicatedStorage.Shared.MineThemes)
+local Caves = require(game.ReplicatedStorage.Shared.Caves)
 local View = {}
 local galleryBounce = Color3.fromRGB(100, 88, 73)
 local palettes = {
@@ -170,8 +171,16 @@ function View.start(player, origin, hud)
 			camera.CFrame = view.Rotation + point
 		end
 		if depth > 0 then
+			-- In a big cave (Shared.Caves) the eye sees farther, as far as the cave is built round a miner.
+			local at = ((point - origin) / Config.Cell):Floor()
+			local rep = game.ReplicatedStorage
+			local sight = nil
+			if rep:GetAttribute("Caves") == true
+				and Caves.shape(rep:GetAttribute("MineThemeSeed")):cavern(at.X, -1 - at.Y, at.Z) then
+				sight = TunnelVisibility.caveSight
+			end
 			tunnel:update(depth, (point - head.Position).Magnitude, if headlamp then headlamp.Range else 25,
-				char:GetAttribute("PickReach") or Config.Reach)
+				char:GetAttribute("PickReach") or Config.Reach, sight)
 		end
 		local opacity = math.clamp((4.4 - (point - head.Position).Magnitude) / 2.8, 0, 1)
 		if opacity > 0 then

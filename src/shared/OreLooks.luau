@@ -53,6 +53,19 @@ Looks.glow = {
 	light = { brightness = { 0.35, 1.4 }, reach = { 6, 14 }, angle = 80, offset = 0.6 }, -- light thrown outward
 }
 
+-- Every ore's pieces glow, the more the rarer it is (`strength` by rarity, 0 to 1; each value below
+-- is a pair, weakest to strongest). Close up its raised pieces are lit from within. From `near` studs
+-- to `far` a lit copy of its pieces stands on its open face instead, `size` studs across but never
+-- smaller on screen than `pixels`, so ores show across a cave as far as the eye can see.
+Looks.oreGlow = {
+	strength = { Common = 0.12, Uncommon = 0.25, Rare = 0.4, Epic = 0.55, Legendary = 0.7, Mythic = 0.85, Divine = 1, Celestial = 1 },
+	near = 40, far = 420,
+	size = { 2.6, 4.6 }, pixels = { 3, 9 },
+	brightness = { 1.1, 3.2 }, transparency = { 0.5, 0 },
+	-- Close up, the raised pieces' own light.
+	raised = { brightness = { 1, 2.4 }, transparency = { 0.75, 0.15 } },
+}
+
 -- Glints: tiny sparkles on the raised pieces of the nearest ores. Each spot (picked from the
 -- drawing's highlights) is tilted a little differently and lights up only when it faces the
 -- camera, where the miner's lamp is, so glints wink on and off as you move. `window` is how
@@ -65,7 +78,9 @@ Looks.glints = { faces = 16, range = 40, size = 0.09, window = 10, tilt = 0.9, t
 -- out of the rock. `height` is in studs, `layers` is at least 3, and `shade` darkens the lower
 -- layers (the lowest sits on the face and hides the flat drawn pieces). Without drawings, ores
 -- show a 3D relief instead, and gems grow 3D crystals from their `crown`.
-Looks.raised = { height = 0.3, layers = 6, shade = { 0.1, 0.32 } }
+-- Each raised face is `layers` parts, so only ores within `range` studs of the camera get them (they go
+-- again past `release`); farther off the flat drawing looks the same.
+Looks.raised = { height = 0.3, layers = 6, shade = { 0.1, 0.32 }, range = 54, release = 72 }
 
 -- Every open face gets an ink frame. The client draws the image itself when the
 -- experience allows EditableImage. Otherwise it uses `image` (an uploaded asset id)

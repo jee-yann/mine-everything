@@ -33,6 +33,9 @@ def make_project():
     from_here(tree)
     tree["ServerScriptService"]["Server"]["TrailerStage"] = {"$path": "server"}
     tree["StarterPlayer"]["StarterPlayerScripts"]["Client"]["TrailerStage"] = {"$path": "client"}
+    # The scenes were staged in the plain mine, before the big caves (src/shared/Caves.luau): the
+    # trailer's mine keeps them shut.
+    tree["ReplicatedStorage"].setdefault("$attributes", {})["TestCaves"] = False
     return project
 
 
