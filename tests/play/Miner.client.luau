@@ -100,18 +100,22 @@ local function test()
 	assert(not p.Character.HumanoidRootPart.Anchored, "free to move at spawn")
 	do
 		local returning = not r:GetAttribute("CheckSwing") and p.UserId % 2 == 0
-		assert(p:GetAttribute("IntroSeen") == returning, "the join loaded the expected viewing history")
+		-- Nobody gets the film on joining, a first visit included: the miner goes straight into play
+		-- (and a first visit says IntroSeen at once). Settings plays it.
+		local opened = p.PlayerGui:FindFirstChild("Mine origins") ~= nil
+		local watch = p.PlayerGui.ChildAdded:Connect(function(child)
+			if child.Name == "Mine origins" then opened = true end
+		end)
+		waitFor(function() return p:GetAttribute("IntroSeen") end, 10, (if returning then "a returning" else "a first-time") .. " miner goes straight in")
+		task.wait(3)
+		watch:Disconnect()
+		assert(not opened and gui.SafeArea.Visible and workspace.CurrentCamera.CameraType == Enum.CameraType.Custom,
+			"a miner joins without the film")
+		-- Both have yet to mine, so both start at the mine door, not the plaza.
+		local door = (p.Character.HumanoidRootPart.Position - n:GetAttribute("Entrance")) * Vector3.new(1, 0, 1)
+		assert(door.Magnitude < 16, "a miner who has yet to mine starts at the mine door, not " .. tostring(door))
 		if returning then
-			-- A returning miner goes straight into play: the film is for the first visit, and Settings replays it.
-			local opened = p.PlayerGui:FindFirstChild("Mine origins") ~= nil
-			local watch = p.PlayerGui.ChildAdded:Connect(function(child)
-				if child.Name == "Mine origins" then opened = true end
-			end)
-			task.wait(6)
-			watch:Disconnect()
-			assert(not opened and gui.SafeArea.Visible and workspace.CurrentCamera.CameraType == Enum.CameraType.Custom,
-				"a returning miner joins without the film")
-			-- The first-time miner beside them still watches theirs to the end.
+			-- The first-time miner beside them goes straight in too.
 			local peer
 			waitFor(function()
 				for _, miner in game.Players:GetPlayers() do
@@ -119,17 +123,40 @@ local function test()
 				end
 				return peer and peer:GetAttribute("ProfileReady")
 			end, 20, "the other first-time miner joined")
-			assert(not peer:GetAttribute("IntroSeen"), "the first-time miner is still watching")
 			kit = waitFor(equippedKit, 8, "miner equipment")
-			waitFor(function() return peer:GetAttribute("IntroSeen") end, 90, "the other miner finishes their film")
+			waitFor(function() return peer:GetAttribute("IntroSeen") end, 10, "the other miner goes straight in too")
+			-- They then watch the film from Settings; wait for them, so the two stay in step.
+			waitFor(function() return peer:GetAttribute("FilmWatched") end, 120, "the other miner finishes the film")
 		else
-			local opening = p.PlayerGui:WaitForChild("Mine origins", 6)
+			-- Settings' Watch intro plays the film.
+			local function watchFromSettings()
+				local input = game.UserInputService:CreateVirtualInput()
+				input:SendKey(true, Enum.KeyCode.P)
+				task.wait(0.08)
+				input:SendKey(false, Enum.KeyCode.P)
+				local menu = gui.SafeArea.ShopOverlay["Harbor menu"]
+				local listing = waitFor(function()
+					return menu.Visible and menu.Listings:FindFirstChild("Where the Stars Took Root")
+				end, 4, "Settings opens")
+				menu.Listings.CanvasPosition = Vector2.new(0, menu.Listings.AbsoluteCanvasSize.Y)
+				task.wait(0.3)
+				local watchButton = listing.Action
+				assert(watchButton.Interactable and watchButton.Text == "Watch intro", "Settings offers the film")
+				local xy = watchButton.AbsolutePosition + watchButton.AbsoluteSize * 0.5 + game.GuiService:GetGuiInset()
+				input:SendMousePosition(xy)
+				task.wait(0.07)
+				input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, true)
+				task.wait(0.07)
+				input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, false)
+				return p.PlayerGui:WaitForChild("Mine origins", 6)
+			end
+			local opening = watchFromSettings()
 			local top = opening:WaitForChild("Top matte", 2)
 			local bottom = opening:WaitForChild("Bottom matte", 2)
 			assert(top.Size == bottom.Size and top.Size.Y.Scale >= 0.04 and top.Size.Y.Scale <= 0.09)
 			assert(top.BackgroundColor3 == Color3.new() and bottom.AnchorPoint.Y == 1 and bottom.Position.Y.Scale == 1)
 			local titles = p.PlayerGui:WaitForChild("Mine subtitles", 2)
-			assert(opening and titles and titles.Skip and not gui.SafeArea.Visible, "automatic skippable film on join")
+			assert(opening and titles and titles.Skip and not gui.SafeArea.Visible, "a skippable film from Settings")
 			local camera = workspace.CurrentCamera
 			local stage = camera:WaitForChild("Mine origins set", 4)
 			local resonance = opening:WaitForChild("Star harmonics", 4)
@@ -162,13 +189,16 @@ local function test()
 				waitFor(function()
 					return not opening.Parent and not stage.Parent and not acousticRig.Parent and p.Character and p.Character ~= firstCharacter
 				end, 14, "respawn releases the interrupted film")
-				opening = p.PlayerGui:WaitForChild("Mine origins", 12)
+				kit = waitFor(equippedKit, 8, "replacement miner equipment")
+				-- A film from Settings doesn't come back after a respawn: play does, with its music.
+				waitFor(function() return song.IsPlaying end, 4, "music comes back with play after a respawn")
+				assert(not p.PlayerGui:FindFirstChild("Mine origins") and harborStarts == 1, "the film stays gone after a respawn")
+				opening = watchFromSettings()
 				titles = p.PlayerGui:WaitForChild("Mine subtitles", 3)
 				camera = workspace.CurrentCamera
 				stage = camera:WaitForChild("Mine origins set", 4)
-				assert(opening and opening:WaitForChild("Landfall", 4) and titles.Skip and not p:GetAttribute("IntroSeen"))
-				kit = waitFor(equippedKit, 8, "replacement miner equipment")
-				assert(harborStarts == 0 and not song.IsPlaying, "harbor music interrupted the replacement screening")
+				assert(opening and opening:WaitForChild("Landfall", 4) and titles.Skip)
+				waitFor(function() return not song.IsPlaying end, 2, "the film stops the harbor music")
 				-- During a respawn the Scriptable camera can retain the retired Humanoid.
 				local retired = Instance.new("Model")
 				local subject = Instance.new("Humanoid")
@@ -188,7 +218,7 @@ local function test()
 				waitFor(function()
 					return song.IsPlaying and song.Volume > 0.06
 				end, 3, "music fades up after skip")
-				assert(harborStarts == 1 and song.SoundGroup.Volume == 0, "Skip handed music over exactly once")
+				assert(harborStarts == 2 and song.SoundGroup.Volume == 0, "Skip handed music over exactly once")
 				trackStarts:Disconnect()
 				rep:SetAttribute("MuteTestMusic", true)
 				song:Stop()
@@ -244,7 +274,9 @@ local function test()
 					end
 					return actor
 				end, 22, "the player walks in with their own pick")
-				assert(actor.Head.Anchored and p.Character.Head.Transparency == 1)
+				-- The miner watches from the mine door, away from the plaza where the film's miner walks
+				-- in, so the film leaves their own character as it is (Starfall/Arrival's remote showing).
+				assert(actor.Head.Anchored and p.Character.Head.Transparency < 1, "the film masked a miner watching from the door")
 				assert(not actor:FindFirstChildWhichIsA("Animator", true), "gameplay animation entered the shot")
 				for _, body in actor:GetDescendants() do
 					if body:IsA("BasePart") then assert(not body.CanCollide, "the performance rig can push the real miner") end
@@ -312,7 +344,7 @@ local function test()
 					end
 				end
 				assert((p.Character.HumanoidRootPart.Position - spawnAt).Magnitude < 8, "the private film moved the miner")
-				assert((spawnAt - n:GetAttribute("Landing")).Magnitude < 22)
+				assert(((spawnAt - n:GetAttribute("Entrance")) * Vector3.new(1, 0, 1)).Magnitude < 16, "the miner watched from the mine door")
 			end
 			waitFor(function()
 				return not opening.Parent
@@ -326,13 +358,16 @@ local function test()
 					and not camera:FindFirstChild("Cinematic sound sources")
 			end, 16, "opening returns camera and HUD")
 			waitFor(function() return math.abs(gameplayEffects.Volume - effects.Volume) < 0.001 end, 2, "gameplay sound restored after film")
+			-- The other miner waits for this, so the two stay in step.
+			r:FireServer("filmWatched")
 		end
 	end
 	do
 		local marker = workspace.Terrain:WaitForChild("First expedition waypoint", 4)
-		waitFor(function() return marker.Destination.Enabled end, 4, "mine waypoint after the opening")
-		assert(p:GetAttribute("ExpeditionStep") == "Dig" and marker.Destination.TextLabel.Text:find("Mine"))
-		assert((marker.WorldPosition - n:GetAttribute("Entrance")).Magnitude < 6)
+		waitFor(function() return marker.Destination.Enabled end, 4, "dig floor waypoint on joining")
+		-- From the mine door, where a new miner starts, the marker is already on the floor inside.
+		assert(p:GetAttribute("ExpeditionStep") == "Dig" and marker.Destination.TextLabel.Text:find("Dig floor"))
+		assert((marker.WorldPosition - (n:GetAttribute("DigFloor") + Vector3.yAxis * 3)).Magnitude < 6)
 		if r:GetAttribute("CheckSwing") then
 			local guide = require(p.PlayerScripts.Client.FirstExpedition).new(p, n)
 			checkOreFaces()
@@ -1147,7 +1182,17 @@ local function test()
 				for _, block in floor do
 					if block:IsA("BasePart") and (block.Position - at).Magnitude < 0.02 then material = ores.byName[block.Name]; break end
 				end
-				assert(material, "visible block to drill in the starter shafts")
+				if not material then
+					local nearest, distance = nil, math.huge
+					for _, block in floor do
+						if block:IsA("BasePart") and (block.Position - at).Magnitude < distance then
+							nearest, distance = block, (block.Position - at).Magnitude
+						end
+					end
+					error(string.format("visible block to drill in the starter shafts at %s (%d blocks shown; nearest %s %.1f studs off; mined %s, used %s)",
+						tostring((at - origin) / config.Cell), #floor, if nearest then nearest.Name else "none", distance,
+						tostring(p:GetAttribute("Mined")), tostring(used)))
+				end
 				n.Swing:FireServer(true, at, Vector3.yAxis)
 				task.wait(ores.cutTime(require(game.ReplicatedStorage.Shared.Upgrades).items.Speed.values[1], material) + 0.18)
 				n.Mine:FireServer(at, Vector3.yAxis, 1, 1)
@@ -1529,6 +1574,7 @@ local function test()
 	arrowTo("Sell", "the arrow to Sell stays up in the mine")
 	for _, side in { "Top", "Bottom", "Left", "Right" } do
 		assert(not spotlight[side].Active, "the shade must leave Surface usable")
+		assert(spotlight[side].BackgroundTransparency <= 0.15, "on the first trip all but Surface goes nearly black")
 	end
 	assert(spotlight["Return arrow"].Visible and safe.HUD.Location.Surface.Interactable)
 	local value = p:GetAttribute("BagValue")

@@ -95,8 +95,10 @@ player:GetAttributeChangedSignal("ExpeditionStep"):Connect(function()
 	previousStep = step
 end)
 local receipt = require(script.SaleReceipt).new(hud)
+local cacheReel = require(script.CacheReel).new(player)
 task.spawn(require(script.Tramway).run, origin)
 local restoreSurfaceLight = require(script.MineView).start(player, origin, hud)
+require(script.UndergroundShell).start(origin)
 require(script.MineDressing).start(origin)
 task.spawn(require(script.OreFaces))
 local function cancelStroke()
@@ -137,6 +139,24 @@ net:GetAttributeChangedSignal("Ready"):Connect(function()
 		fx:clearOreLights()
 	end
 end)
+-- A miner who has yet to break their first block starts at the mine door, facing in, not at the
+-- plaza. The server moves them there (server/init), but a move made just as a character spawns can
+-- be lost, so this client, which moves its own character, makes sure while it is still at the plaza.
+local door = entrance + Vector3.zAxis * 10
+local function toDoorIfNew(character)
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root and player:GetAttribute("ExpeditionStep") == "Dig" and (root.Position - landing).Magnitude < 12 then
+		character:PivotTo(CFrame.lookAt(door, door - Vector3.zAxis))
+	end
+end
+-- On joining, the save (and with it the step) usually arrives after the character: check then too,
+-- once. (A progress reset sends a miner to the plaza on purpose.)
+local stepKnown = player:GetAttribute("ExpeditionStep") ~= nil
+player:GetAttributeChangedSignal("ExpeditionStep"):Connect(function()
+	if stepKnown then return end
+	stepKnown = true
+	toDoorIfNew(player.Character)
+end)
 local function gotCharacter(character)
 	release()
 	if rig then
@@ -148,11 +168,12 @@ local function gotCharacter(character)
 	local root = character:WaitForChild("HumanoidRootPart", 10)
 	if root then
 		for _ = 1, 100 do
-			if (root.Position - landing).Magnitude < 18 then
+			if (root.Position - landing).Magnitude < 18 or (root.Position - door).Magnitude < 18 then
 				break
 			end
 			task.wait(0.05)
 		end
+		toDoorIfNew(character)
 		while player.Character == character and not workspace.CurrentCamera do
 			RunService.PreRender:Wait()
 		end
@@ -286,6 +307,11 @@ hud.mine:GetPropertyChangedSignal("Visible"):Connect(function()
 		release()
 	end
 end)
+-- The automated tests can ask for the touch screen layout (TestTouchLayout) on a desktop.
+if game.ReplicatedStorage:GetAttribute("MiningTestMode") and game.ReplicatedStorage:GetAttribute("TestTouchLayout") then
+	mobile = true
+	hud:placePanels(true)
+end
 UIS:GetPropertyChangedSignal("PreferredInput"):Connect(function()
 	-- The first trigger press can itself switch a hybrid device to gamepad.
 	local trigger = if UIS.PreferredInput == Enum.PreferredInput.Gamepad and held and held.KeyCode == Enum.KeyCode.ButtonR2 then held else nil
@@ -363,10 +389,13 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		-- piece, the more the cut gleams (Effects:gleam).
 		fx:assay(a, point, spread, finds)
 		fx:gleam(point, expedition.lastCut)
+	elseif kind == "caveReel" then
+		-- A lost miner's chest: a = the reward (Shared.CaveCaches), point = how much, spread = its depth.
+		cacheReel:play(a, point, spread, chime)
 	elseif kind == "caveCache" then
 		fx:chime(1.65)
 		hud:notice(
-			if point then "Drake egg cracked: a Starfall Crate!" else "Survey cache found",
+			if point then "Drake egg cracked: a Starfall Crate!" else "Lost miner's chest opened",
 			"+" .. a .. " G" .. (if point then "   ·   open the crate from your Inventory" else ""),
 			W.gold
 		)
@@ -1173,25 +1202,12 @@ hud.menu.replayOpening = function()
 	if playOpening() then Audio.startHarborMusic() end
 end
 task.spawn(function()
-	repeat
-		repeat task.wait(.1) until player:GetAttribute("ProfileReady") and net:GetAttribute("Ready")
-			and player.Character and player.Character:GetAttribute("MiningViewReady")
-		local character = player.Character
-		-- The film plays on a miner's first visit only. Settings can replay it any time.
-		if player:GetAttribute("IntroSeen") then
-			joinOpeningPending = false
-			Audio.startHarborMusic()
-			return
-		end
-		-- The film flies over the whole island: a loading card holds it until the island is in.
-		local done = require(script.IslandLoad).prepare(player, net)
-		task.delay(0.6, done)
-		playOpening()
-		done()
-		if player.Character == character and character:IsDescendantOf(workspace) then
-			joinOpeningPending = false
-			Audio.startHarborMusic()
-			return
-		end
-	until not player.Parent
+	repeat task.wait(.1) until player:GetAttribute("ProfileReady") and net:GetAttribute("Ready")
+		and player.Character and player.Character:GetAttribute("MiningViewReady")
+	-- Nobody gets the film on joining, not even on a first visit: a new miner starts at the mine door
+	-- and goes straight in. Settings plays it any time. A first visit still says "IntroSeen", which is
+	-- the onboarding funnel's second step (the miner has loaded in).
+	if not player:GetAttribute("IntroSeen") then net.Action:FireServer("IntroSeen") end
+	joinOpeningPending = false
+	Audio.startHarborMusic()
 end)

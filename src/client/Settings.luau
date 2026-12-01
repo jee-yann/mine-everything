@@ -162,7 +162,7 @@ function Settings:build(menu)
 		if skip.Interactable then self.net.Action:FireServer("SkipExpedition") end
 	end)
 	local _, filmDetail, replay = menu:row(index + 1, "Where the Stars Took Root", "Book", W.violet)
-	filmDetail.Text, replay.Text = "How Citrine Cove became a mining island.", "Replay intro"
+	filmDetail.Text, replay.Text = "How Citrine Cove became a mining island.", "Watch intro"
 	table.insert(menu.updates, function()
 		replay.Interactable = self.player:GetAttribute("IntroSeen") == true and not self.resetPending
 	end)

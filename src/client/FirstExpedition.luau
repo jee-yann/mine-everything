@@ -14,6 +14,9 @@ local Guide = {}
 Guide.__index = Guide
 local steps = { Dig = 1, Ore = 2, Sell = 3, Upgrade = 4, Return = 5 }
 local normals = { Vector3.yAxis, Vector3.xAxis, -Vector3.xAxis, Vector3.zAxis, -Vector3.zAxis, -Vector3.yAxis }
+-- On the first trip, when it's time to go up, everything but Surface goes almost black (a shade's
+-- transparency: 0 is black). New miners with a full pack were staying down rather than going up.
+Guide.surfaceDim = 0.1
 
 function Guide.new(player, net, hud)
 	local waypoint = Waypoint.new(hud and hud.root)
@@ -253,17 +256,18 @@ function Guide:update(head, inMine, depth, mobile, full, aimed)
 				action = "Press " .. (if label == "" then "Y" else label)
 			end
 			if self.tooDeep then
-				self.spotlight:show(control, "Too deep for your pick", action .. " to go up.\nYour first blocks are near the top.", motion)
+				self.spotlight:show(control, "Too deep for your pick", action .. " to go up.\nYour first blocks are near the top.", motion,
+					nil, Guide.surfaceDim)
 			elseif self.surfaceShop and self.offer then
 				self.spotlight:show(control, "Your upgrade is ready", string.format("%s to go up.\nBuy %s at Upgrades for %s gold.",
-					action, self.offer.name, W.goldAmount(self.offer.price)), motion)
+					action, self.offer.name, W.goldAmount(self.offer.price)), motion, nil, Guide.surfaceDim)
 			else
 				local used = self.player:GetAttribute("Used") or 0
 				local capacity = self.player:GetAttribute("PackSlots") or Upgrades.items.Capacity.values[1]
 				local worth = (self.player:GetAttribute("BagValue") or 0) * Rebirth.saleMultiplier(self.player)
 				local headline = if full then string.format("Backpack full · %d/%d", used, capacity) else "Your rocks are ready to sell"
 				self.spotlight:show(control, headline, action .. " to go up.\nSell your rocks for " .. W.goldAmount(worth) .. " gold.", motion,
-					nil, if packed then 1 else nil)
+					nil, if packed then 1 else Guide.surfaceDim)
 			end
 		else
 			self.spotlight:show(nil)

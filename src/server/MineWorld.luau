@@ -68,7 +68,12 @@ function World:generate()
 	local shared = game:GetService("ReplicatedStorage")
 	shared:SetAttribute("MineThemeSeed", self.seed % 1000003)
 	shared:SetAttribute("MineTheme", self.theme.id)
-	self.grid:reset(self.seed, self.theme)
+	-- The big caves (Shared.Caves) are in every mine but the automated tests', which dig a fixed seed's
+	-- rock. A test's TestCaves (true or false) decides it outright.
+	local switch = shared:GetAttribute("TestCaves")
+	self.caves = if switch ~= nil then switch == true else not shared:GetAttribute("MiningTestMode")
+	shared:SetAttribute("Caves", self.caves)
+	self.grid:reset(self.seed, self.theme, self.caves)
 	if self.practiceStarfall then self:plantStarfall() end
 	-- Studio only: the ore range (Server.OreRange) lays every block out on the dig floor.
 	if self.range then self.range.plant(self.grid) end

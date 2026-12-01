@@ -1,6 +1,6 @@
 """Dig straight down in a solo Studio session with simulated lag, and keep the step-by-step trace.
 
-    python tests/run_dig.py <Studio exe> [--lag 0.2] [--top-gear] [--first-visit] [--cell=0,-6] [--refuse N] [--checks] [--guards] [--shots LEVEL] [--depth-shots] [--surface N]
+    python tests/run_dig.py <Studio exe> [--lag 0.2] [--top-gear] [--first-visit] [--cell=0,-6] [--refuse N] [--checks] [--guards] [--shots LEVEL] [--depth-shots] [--surface N] [--caves] [--touch]
 
 Prints MINING_DIG_RESULT, and writes every MINING_TRACE line (client and server) to dig-trace.log
 in the system temp folder.
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / "tests"
 
 
-def make_project(folder, lag, top, first, cell, refuse, watch, checks, guards, shots, depth_shots, surface=0):
+def make_project(folder, lag, top, first, cell, refuse, checks, guards, shots, depth_shots, surface=0, caves=False, touch=False):
     project = json.loads((ROOT / "default.project.json").read_text(encoding="utf-8"))
     tree = project["tree"]
 
@@ -34,8 +34,9 @@ def make_project(folder, lag, top, first, cell, refuse, watch, checks, guards, s
     resolve_paths(tree)
     tree["ReplicatedStorage"].setdefault("$attributes", {}).update(
         MuteTestMusic=True, MiningTestMode="Dig", MiningTestRun=folder.name, MiningTrace=True,
-        DigLag=lag, DigTopGear=top, DigFirstVisit=first, DigCell=cell, TestRefuseEvery=refuse, DigWatchFilm=watch,
+        DigLag=lag, DigTopGear=top, DigFirstVisit=first, DigCell=cell, TestRefuseEvery=refuse,
         DigChecks=checks, DigGuards=guards, DigShots=shots, DigDepthShots=depth_shots, DigSurface=surface,
+        DigCaves=caves, TestReveal=first, TestTouchLayout=touch,
     )
     server = tree["ServerScriptService"]["Server"]
     server.setdefault("$attributes", {})["StudioMineSeed"] = 74109
@@ -90,7 +91,7 @@ def main():
     args.add_argument("studio", type=Path)
     args.add_argument("--lag", type=float, default=0.2)
     args.add_argument("--top-gear", action="store_true")
-    args.add_argument("--first-visit", action="store_true", help="a new miner: loading card and film first")
+    args.add_argument("--first-visit", action="store_true", help="a new miner: no film, then the first trip's analytics")
     args.add_argument("--cell", default="0,-6", help="dig-floor cell x,z to dig down from (write --cell=-3,-4)")
     args.add_argument("--refuse", type=int, default=0, help="the server refuses every Nth finished cut")
     args.add_argument("--checks", action="store_true",
@@ -103,13 +104,15 @@ def main():
                       help="no dig: play the first-visit depths scene and take screenshots (tmp-capture-storage)")
     args.add_argument("--surface", type=int, default=0,
                       help="no dig: this many trips up from the bottom of a shaft with R; each must end outside")
-    args.add_argument("--watch-film", type=float, default=0, help="with --first-visit, seconds of film before skipping")
+    args.add_argument("--touch", action="store_true", help="the touch screen HUD layout, on this desktop")
+    args.add_argument("--caves", action="store_true",
+                      help="no dig: the big caves' rock, a bare HUD at first, a cave visit and a cache reel (screenshots in tmp-capture-storage), the fold tabs")
     parsed = args.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     studio = parsed.studio.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="endless-mining-dig-") as temp:
         folder = Path(temp)
-        project = make_project(folder, parsed.lag, parsed.top_gear, parsed.first_visit, parsed.cell, parsed.refuse, parsed.watch_film, parsed.checks, parsed.guards, parsed.shots, parsed.depth_shots, parsed.surface)
+        project = make_project(folder, parsed.lag, parsed.top_gear, parsed.first_visit, parsed.cell, parsed.refuse, parsed.checks, parsed.guards, parsed.shots, parsed.depth_shots, parsed.surface, parsed.caves, parsed.touch)
         place = folder / "Dig.rbxlx"
         log = folder / "Dig.log"
         subprocess.run(["rojo", "build", project, "-o", place], check=True)

@@ -68,4 +68,49 @@ function Decor.ceiling(block, theme, h)
 	end
 end
 
+-- A rock rising to a point from a big cave's floor (Shared.Caves): three stepped blocks, each narrower,
+-- in the theme's rock, sometimes with a smaller one beside it.
+function Decor.spire(block, theme, h)
+	local top = block.Position + Vector3.yAxis * (cell / 2)
+	local rock = theme.rock[1 + h % #theme.rock]
+	local count = 1 + (h // 7) % 2
+	for i = 1, count do
+		local at = top + Vector3.new(((h // (i * 5)) % 7 / 7 - 0.43) * cell * 0.6, 0, ((h // (i * 11)) % 7 / 7 - 0.43) * cell * 0.6)
+		local spin = CFrame.Angles(0, math.rad((h // (i * 13)) % 360), 0)
+		local tall = (1.6 + ((h // (i * 17)) % 5) * 0.6) / i
+		local wide = (1.5 + ((h // (i * 19)) % 3) * 0.3) / i
+		for step = 0, 2 do
+			local w = wide * (1 - step * 0.3)
+			piece(block, "Spire", Vector3.new(w, tall / 3, w), CFrame.new(at + Vector3.yAxis * (tall / 6 + step * tall / 3)) * spin,
+				rock:Lerp(Color3.new(1, 1, 1), step * 0.05))
+		end
+	end
+end
+
+-- A cluster of glowing crystals growing out of a big cave's wall (Shared.Caves), on the face looking
+-- out along `normal`, in `color`. Some carry a light. Down the chasm they make a trail of lights
+-- that fades into its darkness, which is how its depth reads from the top.
+function Decor.glow(block, normal, color, h)
+	local up = if math.abs(normal.Y) > 0.9 then Vector3.xAxis else Vector3.yAxis
+	local side = normal:Cross(up).Unit
+	local face = block.Position + normal * (cell / 2)
+	local at = face + side * (((h % 5) / 5 - 0.4) * cell * 0.5) + up * ((((h // 5) % 5) / 5 - 0.4) * cell * 0.5)
+	-- Turned so the shards' long side points out of the wall.
+	local out = CFrame.lookAt(at, at + normal) * CFrame.Angles(-math.pi / 2, 0, 0)
+	for shard = 1, 3 do
+		local long = 1.2 + ((h // (shard * 7)) % 4) * 0.45
+		local tilt = CFrame.Angles(math.rad((shard - 2) * 24), math.rad((h // shard) % 360), math.rad(((h // (shard * 3)) % 3 - 1) * 16))
+		piece(block, "Glow crystal", Vector3.new(0.5, long, 0.5), out * tilt * CFrame.new(0, long / 2 - 0.15, 0),
+			color, Enum.Material.Neon, 0.05)
+	end
+	if h % 6 == 0 then
+		local light = Instance.new("PointLight")
+		light.Color, light.Range, light.Brightness, light.Shadows = color, 16, 1.4, false
+		local holder = Instance.new("Attachment")
+		holder.Name, holder.Parent = "Crystal light", block
+		holder.WorldPosition = at + normal * 1.2
+		light.Parent = holder
+	end
+end
+
 return Decor

@@ -118,6 +118,8 @@ report.OnServerEvent:Connect(function(player, stage, detail)
 		n.Feedback:FireClient(player, "close")
 	elseif stage == "readyForPracticeReset" then
 		player:SetAttribute("ReadyForPracticeReset", true)
+	elseif stage == "filmWatched" then
+		player:SetAttribute("FilmWatched", true)
 	elseif stage == "passed" then
 		done[player] = detail
 		local results = {}

@@ -41,16 +41,85 @@ hollow.OnServerInvoke = function(_, cells)
 	world.removed += removed
 	return removed
 end
+-- DigCaves (run_dig.py --caves): the mine is made with the big caves (Shared.Caves). Their rock is
+-- checked here, where the whole grid is known, and a cave is opened for the miner to visit.
+if rep:GetAttribute("DigCaves") then
+	rep:SetAttribute("TestCaves", true)
+	rep:SetAttribute("TestReveal", true)
+	task.spawn(function()
+		while not (world and world.ready) do task.wait(0.1) end
+		local grid = world.grid
+		local caves = grid.geology.caves
+		local function cell(x, row, z) return Vector3.new(x, -1 - row, z) end
+		local problems = {}
+		-- The hall's floor is whole: no cave comes up into it.
+		for x = -5, 4 do
+			for z = -11, -2 do
+				if grid:isOpen(cell(x, 0, z)) then table.insert(problems, "the floor is open at " .. x .. "," .. z) end
+			end
+		end
+		-- How often a straight dig of 30 blocks meets a cave.
+		local rng, rays, hits = Random.new(3), 0, 0
+		local dirs = { Vector3.xAxis, -Vector3.xAxis, Vector3.zAxis, -Vector3.zAxis, Vector3.yAxis, -Vector3.yAxis }
+		while rays < 1200 do
+			local p = Vector3.new(rng:NextInteger(-150, 150), rng:NextInteger(40, 500), rng:NextInteger(-150, 150))
+			if not caves:open(p.X, p.Y, p.Z) then
+				for _, d in dirs do
+					rays += 1
+					for k = 1, 30 do
+						local q = p + d * k
+						if caves:open(q.X, q.Y, q.Z) then hits += 1 break end
+					end
+				end
+			end
+		end
+		if hits / rays < 0.3 then table.insert(problems, string.format("only %.0f%% of digs meet a cave", hits / rays * 100)) end
+		-- A cavern to visit: down a column off to the side, the first cavern cell with rock under it. It is
+		-- opened as a miner breaking in would (and only round about).
+		local spot
+		for row = 110, 600 do
+			if caves:cavern(60, row, -6) and not caves:open(60, row + 1, -6) and caves:cavern(60, row - 1, -6) then
+				spot = cell(60, row, -6)
+				break
+			end
+		end
+		local before = #grid.folder:GetChildren()
+		if spot then
+			grid:hollow(spot)
+			rep:SetAttribute("DigCaveSpot", grid:center(spot))
+		else
+			table.insert(problems, "no cavern down the column at 60, -6")
+		end
+		local opened = #grid.folder:GetChildren() - before
+		-- The visit: the server moves the miner there (as R or a renewal would), once their client has
+		-- streamed the place in.
+		local visit = Instance.new("RemoteFunction")
+		visit.Name, visit.Parent = "MiningDigVisit", rep
+		visit.OnServerInvoke = function(player)
+			local char = player.Character
+			if not (spot and char) then return false end
+			char:PivotTo(CFrame.new(grid:center(spot) + Vector3.new(0, 1, 0)))
+			return true
+		end
+		-- A lost miner's chest at the visitor's feet, opened for them (as its prompt would).
+		local fn = Instance.new("RemoteFunction")
+		fn.Name, fn.Parent = "MiningDigCache", rep
+		fn.OnServerInvoke = function(player)
+			local chunk, i = grid:slot(spot - Vector3.yAxis, false)
+			local under = chunk and chunk[i]
+			if not under then return false end
+			require(server.CaveDetails).place(grid, under, "Cache")
+			local item = under:FindFirstChild(require(server.CaveDetails).chestName)
+			local opened = item ~= nil and grid.onFeature(player, "Cache", item)
+			if opened then item:Destroy() end
+			return opened
+		end
+		rep:SetAttribute("DigCaveRock", if #problems > 0 then "FAIL: " .. table.concat(problems, "; ")
+			else string.format("%.0f%% of 30-block digs meet a cave; breaking into a cave showed %d blocks",
+				hits / rays * 100, opened))
+	end)
+end
 server.Parent = game.ServerScriptService
-task.spawn(function()
-	local island = workspace:WaitForChild("CitrineCove")
-	task.wait(5)
-	local parts = 0
-	for _, item in island:GetDescendants() do
-		if item:IsA("BasePart") and not (island:FindFirstChild("MineBlocks") and item:IsDescendantOf(island.MineBlocks)) then parts += 1 end
-	end
-	rep:SetAttribute("DigIslandParts", parts)
-end)
 
 local completed = false
 local function finish(result)
@@ -63,8 +132,8 @@ task.delay(130, function() finish("FAIL: dig timeout") end)
 local report = Instance.new("RemoteEvent")
 report.Name = "MiningDigReport"
 report.Parent = rep
--- A first visit also checks the first trip's analytics. The opening's funnel step goes when the film
--- is skipped, before the first block (not with it). And a miner who leaves partway through the trip
+-- A first visit also checks the first trip's analytics. The opening's funnel step goes when the miner
+-- loads in (there is no film on joining now), before the first block (not with it). And a miner who leaves partway through the trip
 -- is placed where the server last saw them, though (as on a live server) their character goes first.
 local Analytics = require(server.Analytics)
 local firstSeen = {}
@@ -100,6 +169,8 @@ local function leaveCheck()
 end
 report.OnServerEvent:Connect(function(_, result)
 	result = tostring(result)
+	local rock = rep:GetAttribute("DigCaveRock")
+	if rep:GetAttribute("DigCaves") and type(rock) == "string" and rock:find("^FAIL") then result = rock end
 	if rep:GetAttribute("DigFirstVisit") and result:find("^PASS") then
 		local extra = leaveCheck()
 		result = if extra:find("^FAIL") then extra else result .. extra

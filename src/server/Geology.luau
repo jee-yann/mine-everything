@@ -1,5 +1,6 @@
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Config, Ores = require(Shared.GameConfig), require(Shared.Ores)
+local Caves = require(Shared.Caves)
 local Geology = {}
 Geology.__index = Geology
 -- Each region's ores as cumulative limits on a roll of STEPS * FINE values. The coarse part is the
@@ -81,12 +82,20 @@ function Geology.starfallChance(row)
 	if row < bottom.depthBlocks then return 0 end
 	return bottom.oreChances.Starfall
 end
--- `theme` (optional, a MineThemes entry) boosts its ores' odds and Starfall's.
-function Geology.new(seed, theme)
+-- `theme` (optional, a MineThemes entry) boosts its ores' odds and Starfall's. `caves` opens the big
+-- caves all through the mine (Shared.Caves), in this seed's shapes.
+function Geology.new(seed, theme, caves)
 	-- The automated play tests (tests/run_play.py) mine a fixed seed and expect the same rock whatever
 	-- theme comes up, so they keep the plain odds; the theme's look still applies.
 	if game:GetService("ReplicatedStorage"):GetAttribute("MiningTestMode") then theme = nil end
-	return setmetatable({ seed = seed, thresholds = thresholdsFor(theme), starfallBoost = theme and theme.starfall or 1 }, Geology)
+	return setmetatable({
+		seed = seed, thresholds = thresholdsFor(theme), starfallBoost = theme and theme.starfall or 1,
+		caves = if caves then Caves.shape(seed) else nil,
+	}, Geology)
+end
+-- Whether cell `p` is open in one of the big caves through the mine (Shared.Caves).
+function Geology:inBigCave(p)
+	return self.caves ~= nil and self.caves:open(p.X, -1 - p.Y, p.Z)
 end
 -- Finite winding passages turn through their own rock tile. Their closed ends
 -- keep opening one cave from instantiating a whole underground network.
@@ -178,7 +187,7 @@ function Geology:material(p)
 			then Ores.byName.Dirt.material
 			else Enum.Material.Cobblestone
 	end
-	if self:isCave(p) then
+	if self:isCave(p) or (self.caves and self.caves:open(p.X, -1 - p.Y, p.Z)) then
 		return Enum.Material.Air
 	end
 	local layer = Config.layer((-p.Y - 0.5) * Config.Cell)

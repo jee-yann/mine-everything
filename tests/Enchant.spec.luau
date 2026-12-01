@@ -1,6 +1,8 @@
 -- Studio RunScript: enchanting. The rules and their balance, Essence and rolls in the save, what
 -- each power breaks in a real mine, the altar and the menu card. Prints ENCHANT_TESTS_PASSED.
 local Shared = game.ReplicatedStorage.Shared
+-- These checks dig a plain mine: the big caves (Shared.Caves) stay shut.
+game:GetService("ReplicatedStorage"):SetAttribute("TestCaves", false)
 local Server = game.ServerScriptService.Server
 local Client = game.StarterPlayer.StarterPlayerScripts.Client
 local Config, Ores, Enchants = require(Shared.GameConfig), require(Shared.Ores), require(Shared.Enchants)
