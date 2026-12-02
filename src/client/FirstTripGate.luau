@@ -7,6 +7,7 @@
 -- someone walking out of the mine is past it before it appears behind them. Nothing else changes: a
 -- miner who skipped the guide, or has done it, never meets it.
 local Run = game:GetService("RunService")
+local Config = require(game:GetService("ReplicatedStorage").Shared.GameConfig)
 local rep = game:GetService("ReplicatedStorage")
 local Upgrades = require(rep.Shared.Upgrades)
 local W = require(script.Parent.Widgets)
@@ -15,8 +16,9 @@ local Gate = {}
 -- The doorway, from the mine's origin, as the renewal boards' wall has it (Server.MineBoards): between
 -- the pit props, up to the cap beam.
 Gate.size, Gate.at = Vector3.new(18.4, 11.3, 1.4), Vector3.new(0, 5.45, -1.4)
--- How far in front of the doorway the miner must be (studs, from its middle) for the wall to stand.
-Gate.clear = 2.2
+-- How far in front of the doorway's wall the miner must be (studs) for it to stand: less than the
+-- mine entrance, where Surface lands them, so it's shut behind them the moment they come up.
+Gate.clear = 1
 
 -- Why the mine is shut to this miner now, or nil if it isn't.
 function Gate.reason(player)
@@ -51,7 +53,7 @@ function Gate.start(player, origin, hud)
 	end)
 	-- Which side of the doorway the miner is on: "out" once clearly in front of it, "in" once past it;
 	-- crossing it (or pressed against the wall) keeps the side they came from.
-	local side
+	local side, last
 	local next = 0
 	Run.Heartbeat:Connect(function()
 		local now = os.clock()
@@ -60,8 +62,12 @@ function Gate.start(player, origin, hud)
 		local char = player.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")
 		if not root then return end
-		local z = (root.Position - origin).Z
-		if z > Gate.at.Z + Gate.size.Z / 2 + Gate.clear then
+		local at = root.Position - origin
+		local z = at.Z
+		-- Brought up out of the mine (Surface, R, a renewal): outside at once, wherever they land.
+		local jumped = last ~= nil and (root.Position - last).Magnitude > 15
+		last = root.Position
+		if z > Gate.at.Z + Gate.size.Z / 2 + Gate.clear or (jumped and not Config.inMine(at) and z > Gate.at.Z + Gate.size.Z / 2) then
 			side = "out"
 		elseif z < Gate.at.Z - Gate.size.Z / 2 then
 			side = "in"

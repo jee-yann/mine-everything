@@ -213,19 +213,24 @@ if rep:GetAttribute("DigSale") then
 	local origin, entrance = net:GetAttribute("Origin"), net:GetAttribute("Entrance")
 	local humanoid = char:WaitForChild("Humanoid")
 	local front, hall = entrance + Vector3.zAxis * 6, Vector3.new(origin.X, entrance.Y, origin.Z - 14)
-	local function walk(from, to, seconds)
-		char:PivotTo(CFrame.lookAt(from, Vector3.new(to.X, from.Y, to.Z)))
-		task.wait(0.5)
-		humanoid:MoveTo(to)
-		local deadline = os.clock() + seconds
-		while os.clock() < deadline and ((root.Position - to) * Vector3.new(1, 0, 1)).Magnitude > 3 do task.wait(0.1) end
-		return (root.Position - origin).Z
-	end
 	local function said(text)
 		for _, item in safe:GetDescendants() do
 			if item:IsA("TextLabel") and item.Visible and item.Text == text then return true end
 		end
 		return false
+	end
+	-- What the doorway said while walking (its words last a couple of seconds).
+	local heard = {}
+	local function walk(from, to, seconds)
+		char:PivotTo(CFrame.lookAt(from, Vector3.new(to.X, from.Y, to.Z)))
+		task.wait(0.5)
+		humanoid:MoveTo(to)
+		local deadline = os.clock() + seconds
+		while os.clock() < deadline and ((root.Position - to) * Vector3.new(1, 0, 1)).Magnitude > 3 do
+			if said("Sell your rocks first") then heard.sell = true end
+			task.wait(0.1)
+		end
+		return (root.Position - origin).Z
 	end
 	do
 		char:PivotTo(CFrame.new(front))
@@ -236,11 +241,18 @@ if rep:GetAttribute("DigSale") then
 	end
 	local stopped = walk(front, hall, 4)
 	if stopped < -1.4 then return fail(string.format("a miner with ore to sell walked back into the mine (z %.1f)", stopped)) end
-	if not said("Sell your rocks first") then return fail("bumping the doorway didn't say to sell first") end
+	if not heard.sell then return fail("bumping the doorway didn't say to sell first") end
 	table.insert(notes, string.format("the doorway stops a miner with ore to sell (z %.1f) and says to sell first", stopped))
 	local out = walk(hall, front, 6)
 	if out < 2 then return fail(string.format("a miner in the mine couldn't walk out (z %.1f)", out)) end
 	table.insert(notes, "a miner inside walks out")
+	-- Surfacing lands a miner on the entrance, just in front of the doorway: the wall is already up
+	-- behind them, and walking straight back in is stopped.
+	char:PivotTo(CFrame.new(hall))
+	task.wait(0.6)
+	local back = walk(entrance, hall, 4)
+	if back < -1.4 then return fail(string.format("straight back in from where Surface lands (z %.1f)", back)) end
+	table.insert(notes, "shut behind a miner just come up")
 	if not rep:WaitForChild("MiningDigToSell"):InvokeServer() then return fail("couldn't reach the Sell counter") end
 	task.wait(2)
 	local prompt
