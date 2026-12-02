@@ -67,6 +67,27 @@ local function between(pair, t)
 	return pair[1] + (pair[2] - pair[1]) * t
 end
 
+-- Ore `block`'s pieces lit from within on its open `face`, more the rarer the ore (Looks.oreGlow), or
+-- nil for plain rock. It is on the face itself, so it is the ore's own pieces that glow, from close up
+-- to as far as the eye sees; close up the raised pieces stand over it and glow the same way.
+local function faceLight(block, face)
+	local t = strength(block.Name)
+	local pieces = t and Drawn.pieces(block.Name)
+	if not pieces then return nil end
+	local g = Looks.oreGlow
+	local gui = Instance.new("SurfaceGui")
+	gui.Name, gui.Face, gui.LightInfluence, gui.Brightness = "Ore light", face, 0, between(g.brightness, t)
+	gui.SizingMode, gui.CanvasSize, gui.ZOffset = Enum.SurfaceGuiSizingMode.FixedSize, Vector2.new(96, 96), 0.5
+	gui.MaxDistance = g.far
+	local image = Instance.new("ImageLabel")
+	image.Size, image.BackgroundTransparency, image.ImageTransparency = UDim2.fromScale(1, 1), 1, between(g.transparency, t)
+	-- On top and bottom faces a SurfaceGui sits a quarter turn from a Decal; turn it back.
+	image.Rotation = if face == Enum.NormalId.Top or face == Enum.NormalId.Bottom then 270 else 0
+	image.ImageContent = pieces
+	image.Parent, gui.Parent = gui, block
+	return gui
+end
+
 -- An ore's pieces raised off one face: thin clear layers just above the face, each showing
 -- the pieces (DrawnFaces), darker underneath, so from an angle they read as standing out.
 -- The layers keep the block's orientation so their pieces line up with the face's drawing.
@@ -140,8 +161,6 @@ return function()
 	-- Raised pieces only near the camera (Looks.raised.range): which blocks want them, and which are
 	-- near enough to have them.
 	local wishes, near = {}, {}
-	-- Each ore's far glow (Looks.oreGlow): its billboard and where on the block it stands.
-	local beacons = {}
 	local eye = Vector3.new(0, 1e6, 0)
 	local function isNear(block)
 		local was = near[block]
@@ -279,6 +298,7 @@ return function()
 						local key = Drawn.key(block.Name, cell, face.Value)
 						local decal = key and Drawn.apply(block, face, key)
 						skin = { decal = decal or InkFrame.apply(block, face), drawn = decal ~= nil, key = key }
+						skin.light = faceLight(block, face)
 						skins[face] = skin
 						if key and not decal then
 							-- The drawing couldn't be shown yet; try this face again shortly.
@@ -298,6 +318,9 @@ return function()
 					elseif not open and skin then
 						if skin.decal then
 							skin.decal:Destroy()
+						end
+						if skin.light then
+							skin.light:Destroy()
 						end
 						skins[face], skin = nil, nil
 					end
@@ -322,37 +345,6 @@ return function()
 								shiny[model] = { block = block, face = face, top = model:FindFirstChild("Top") }
 							end
 						end
-					end
-				end
-				-- Seen from afar, the ore's pieces glow out of its open face (the crown face, as its light).
-				local t = strength(block.Name)
-				if t then
-					local face = crownFace(mask)
-					local image = face and (Drawn.glow(block.Name) or Drawn.pieces(block.Name))
-					local beacon = beacons[block]
-					if not image then
-						if beacon then
-							beacon.gui:Destroy()
-							beacons[block] = nil
-						end
-					else
-						if not beacon then
-							local g = Looks.oreGlow
-							local gui = Instance.new("BillboardGui")
-							gui.Name, gui.LightInfluence, gui.AlwaysOnTop, gui.Enabled = "Ore beacon", 0, false, false
-							gui.Brightness, gui.MaxDistance = between(g.brightness, t), g.far
-							local studs, px = between(g.size, t), between(g.pixels, t)
-							gui.Size = UDim2.new(studs, px, studs, px)
-							local label = Instance.new("ImageLabel")
-							label.Size, label.BackgroundTransparency = UDim2.fromScale(1, 1), 1
-							label.ImageTransparency, label.ImageContent = between(g.transparency, t), image
-							label.Parent, gui.Adornee, gui.Parent = gui, block, block
-							beacon = { gui = gui }
-							beacons[block] = beacon
-						end
-						local normal = Vector3.FromNormalId(face)
-						beacon.gui.StudsOffsetWorldSpace = normal * (block.Size.Y * 0.5 + 0.35)
-						beacon.at = block.Position + normal * block.Size.Y * 0.5
 					end
 				end
 				if color and shine then
@@ -387,10 +379,6 @@ return function()
 				marked:Disconnect()
 				glowing[block] = nil
 				wishes[block], near[block] = nil, nil
-				if beacons[block] then
-					beacons[block].gui:Destroy()
-					beacons[block] = nil
-				end
 				release(block)
 				for _, art in arts do
 					removeArt(art)
@@ -398,6 +386,9 @@ return function()
 				for _, skin in skins do
 					if skin.decal then
 						skin.decal:Destroy()
+					end
+					if skin.light then
+						skin.light:Destroy()
 					end
 				end
 			end
@@ -539,13 +530,6 @@ return function()
 		end
 		-- Raised pieces come and go as the camera nears and leaves each ore.
 		eye = camera.CFrame.Position
-		-- Far glows show from Looks.oreGlow.near out to its far.
-		local glowNear, glowFar = Looks.oreGlow.near, Looks.oreGlow.far
-		for _, beacon in beacons do
-			local d = (eye - beacon.at).Magnitude
-			local on = d > glowNear and d < glowFar
-			if beacon.gui.Enabled ~= on then beacon.gui.Enabled = on end
-		end
 		local reach, release = Looks.raised.range, Looks.raised.release
 		for block, again in wishes do
 			local d = (eye - block.Position).Magnitude
