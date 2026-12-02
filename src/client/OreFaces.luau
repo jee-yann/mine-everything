@@ -9,7 +9,6 @@ local RunService = game:GetService("RunService")
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Art, Looks = require(Shared.MineralRelief), require(Shared.OreLooks)
 local Config = require(Shared.GameConfig)
-local Ores = require(Shared.Ores)
 local InkFrame = require(script.Parent.InkFrame)
 local Drawn = require(script.Parent.DrawnFaces)
 local normals = Enum.NormalId:GetEnumItems()
@@ -58,36 +57,6 @@ local function wanted(block, face, mask, calcite, drawn)
 	return nil
 end
 
--- How strongly ore `name` glows (Looks.oreGlow), 0 to 1, by its rarity.
-local function strength(name)
-	local ore = Ores.byName[name]
-	return if ore and not ore.host then Looks.oreGlow.strength[ore.rarity] or 0.12 else nil
-end
-local function between(pair, t)
-	return pair[1] + (pair[2] - pair[1]) * t
-end
-
--- Ore `block`'s pieces lit from within on its open `face`, more the rarer the ore (Looks.oreGlow), or
--- nil for plain rock. It is on the face itself, so it is the ore's own pieces that glow, from close up
--- to as far as the eye sees; close up the raised pieces stand over it and glow the same way.
-local function faceLight(block, face)
-	local t = strength(block.Name)
-	local pieces = t and Drawn.pieces(block.Name)
-	if not pieces then return nil end
-	local g = Looks.oreGlow
-	local gui = Instance.new("SurfaceGui")
-	gui.Name, gui.Face, gui.LightInfluence, gui.Brightness = "Ore light", face, 0, between(g.brightness, t)
-	gui.SizingMode, gui.CanvasSize, gui.ZOffset = Enum.SurfaceGuiSizingMode.FixedSize, Vector2.new(96, 96), 0.5
-	gui.MaxDistance = g.far
-	local image = Instance.new("ImageLabel")
-	image.Size, image.BackgroundTransparency, image.ImageTransparency = UDim2.fromScale(1, 1), 1, between(g.transparency, t)
-	-- On top and bottom faces a SurfaceGui sits a quarter turn from a Decal; turn it back.
-	image.Rotation = if face == Enum.NormalId.Top or face == Enum.NormalId.Bottom then 270 else 0
-	image.ImageContent = pieces
-	image.Parent, gui.Parent = gui, block
-	return gui
-end
-
 -- An ore's pieces raised off one face: thin clear layers just above the face, each showing
 -- the pieces (DrawnFaces), darker underneath, so from an angle they read as standing out.
 -- The layers keep the block's orientation so their pieces line up with the face's drawing.
@@ -123,20 +92,6 @@ local function raise(block, face)
 		local k = if top then 1 else shade[1] + (shade[2] - shade[1]) * (i - 1) / (settings.layers - 2)
 		decal.Color3 = Color3.new(k, k, k)
 		decal.Parent = part
-		if top then
-			-- The top layer's pieces are lit from within, more the rarer the ore.
-			local t = strength(block.Name) or 0
-			local lit = Looks.oreGlow.raised
-			local gui = Instance.new("SurfaceGui")
-			gui.Name, gui.Face, gui.LightInfluence, gui.Brightness = "Ore light", face, 0, between(lit.brightness, t)
-			gui.SizingMode, gui.CanvasSize = Enum.SurfaceGuiSizingMode.FixedSize, Vector2.new(128, 128)
-			local image = Instance.new("ImageLabel")
-			image.Size, image.BackgroundTransparency, image.ImageTransparency = UDim2.fromScale(1, 1), 1, between(lit.transparency, t)
-			-- On top and bottom faces a SurfaceGui sits a quarter turn from a Decal; turn it back.
-			image.Rotation = if face == Enum.NormalId.Top or face == Enum.NormalId.Bottom then 270 else 0
-			image.ImageContent = pieces
-			image.Parent, gui.Parent = gui, part
-		end
 		part.Parent = model
 	end
 	return model
@@ -298,7 +253,6 @@ return function()
 						local key = Drawn.key(block.Name, cell, face.Value)
 						local decal = key and Drawn.apply(block, face, key)
 						skin = { decal = decal or InkFrame.apply(block, face), drawn = decal ~= nil, key = key }
-						skin.light = faceLight(block, face)
 						skins[face] = skin
 						if key and not decal then
 							-- The drawing couldn't be shown yet; try this face again shortly.
@@ -318,9 +272,6 @@ return function()
 					elseif not open and skin then
 						if skin.decal then
 							skin.decal:Destroy()
-						end
-						if skin.light then
-							skin.light:Destroy()
 						end
 						skins[face], skin = nil, nil
 					end
@@ -386,9 +337,6 @@ return function()
 				for _, skin in skins do
 					if skin.decal then
 						skin.decal:Destroy()
-					end
-					if skin.light then
-						skin.light:Destroy()
 					end
 				end
 			end

@@ -1,6 +1,6 @@
 """Dig straight down in a solo Studio session with simulated lag, and keep the step-by-step trace.
 
-    python tests/run_dig.py <Studio exe> [--lag 0.2] [--top-gear] [--first-visit] [--cell=0,-6] [--refuse N] [--checks] [--guards] [--shots LEVEL] [--depth-shots] [--surface N] [--caves] [--touch]
+    python tests/run_dig.py <Studio exe> [--lag 0.2] [--top-gear] [--first-visit] [--cell=0,-6] [--refuse N] [--checks] [--guards] [--shots LEVEL] [--depth-shots] [--surface N] [--caves] [--sale] [--phone-camera] [--first-trip] [--phone] [--touch]
 
 Prints MINING_DIG_RESULT, and writes every MINING_TRACE line (client and server) to dig-trace.log
 in the system temp folder.
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / "tests"
 
 
-def make_project(folder, lag, top, first, cell, refuse, checks, guards, shots, depth_shots, surface=0, caves=False, touch=False):
+def make_project(folder, lag, top, first, cell, refuse, checks, guards, shots, depth_shots, surface=0, caves=False, touch=False, sale=False, phone=False, first_trip=False, phone_layout=False):
     project = json.loads((ROOT / "default.project.json").read_text(encoding="utf-8"))
     tree = project["tree"]
 
@@ -36,7 +36,7 @@ def make_project(folder, lag, top, first, cell, refuse, checks, guards, shots, d
         MuteTestMusic=True, MiningTestMode="Dig", MiningTestRun=folder.name, MiningTrace=True,
         DigLag=lag, DigTopGear=top, DigFirstVisit=first, DigCell=cell, TestRefuseEvery=refuse,
         DigChecks=checks, DigGuards=guards, DigShots=shots, DigDepthShots=depth_shots, DigSurface=surface,
-        DigCaves=caves, TestReveal=first, TestTouchLayout=touch,
+        DigCaves=caves, TestReveal=first, TestTouchLayout=touch, DigSale=sale, DigPhoneCamera=phone, TestPhone=phone or phone_layout, DigFirstTrip=first_trip,
     )
     server = tree["ServerScriptService"]["Server"]
     server.setdefault("$attributes", {})["StudioMineSeed"] = 74109
@@ -107,12 +107,19 @@ def main():
     args.add_argument("--touch", action="store_true", help="the touch screen HUD layout, on this desktop")
     args.add_argument("--caves", action="store_true",
                       help="no dig: the big caves' rock, a bare HUD at first, a cave visit and a cache reel (screenshots in tmp-capture-storage), the fold tabs")
+    args.add_argument("--sale", action="store_true",
+                      help="no dig: a new miner's first sale, one tap at the counter, and its cash-in (screenshots in tmp-capture-storage)")
+    args.add_argument("--phone-camera", action="store_true",
+                      help="no dig: a phone's camera goes into first person down the mine and back out on the surface")
+    args.add_argument("--first-trip", action="store_true",
+                      help="no dig: a new miner's hand on the Mine button, a tap that mines a block, the hand gone after it")
+    args.add_argument("--phone", action="store_true", help="a phone (TestPhone): first person down the mine")
     parsed = args.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     studio = parsed.studio.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="endless-mining-dig-") as temp:
         folder = Path(temp)
-        project = make_project(folder, parsed.lag, parsed.top_gear, parsed.first_visit, parsed.cell, parsed.refuse, parsed.checks, parsed.guards, parsed.shots, parsed.depth_shots, parsed.surface, parsed.caves, parsed.touch)
+        project = make_project(folder, parsed.lag, parsed.top_gear, parsed.first_visit, parsed.cell, parsed.refuse, parsed.checks, parsed.guards, parsed.shots, parsed.depth_shots, parsed.surface, parsed.caves, parsed.touch, parsed.sale, parsed.phone_camera, parsed.first_trip, parsed.phone)
         place = folder / "Dig.rbxlx"
         log = folder / "Dig.log"
         subprocess.run(["rojo", "build", project, "-o", place], check=True)

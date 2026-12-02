@@ -543,9 +543,14 @@ local function fling(player)
 	if not root then return end
 	local wanted = flingTargets[player]
 	flingTargets[player] = nil
-	local target, best = nil, 22
+	local target, best, spared = nil, 22, false
 	for _, other in Players:GetPlayers() do
 		local there = other ~= player and other.Character and other.Character:FindFirstChild("HumanoidRootPart")
+		-- Nobody at the counters is flung (Config.FlingFreeRadius).
+		if there and Config.atCounters(there.Position) then
+			spared = spared or (there.Position - root.Position).Magnitude <= 22
+			there = nil
+		end
 		if there then
 			local gap = (there.Position - root.Position).Magnitude
 			-- The miner they chose, if still close; otherwise whoever is nearest.
@@ -554,7 +559,7 @@ local function fling(player)
 		end
 	end
 	if not target then
-		net.Feedback:FireClient(player, "hint", "Nobody close enough to fling")
+		net.Feedback:FireClient(player, "hint", if spared then "Miners at the counters can't be flung" else "Nobody close enough to fling")
 		return
 	end
 	local away = (target.Character.HumanoidRootPart.Position - root.Position) * Vector3.new(1, 0, 1)

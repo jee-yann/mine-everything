@@ -9,6 +9,18 @@ function data.open(player)
 	local session = open(player)
 	local saved = data.snapshot(session.profile)
 	saved.introSeen = not rep:GetAttribute("DigFirstVisit")
+	-- DigSale: a new miner partway through the first trip, the starter pack full and not yet sold.
+	if rep:GetAttribute("DigSale") then
+		saved.introSeen = true
+		session.profile = data.claim({ profile = saved }, session.token, os.time()).profile
+		local p = session.profile
+		p.bag = { Dirt = 4, Stone = 2, Coal = 1, Copper = 1 }
+		for name, count in p.bag do
+			p.discoveries[name], p.counts[name] = true, count
+		end
+		p.mined, p.xp = 8, 20
+		return session
+	end
 	if rep:GetAttribute("DigChecks") then saved.oreCompass = true end
 	-- The best levels a miner without rebirths may hold (as /test pick gives).
 	local function top(key)
@@ -118,6 +130,38 @@ if rep:GetAttribute("DigCaves") then
 			else string.format("%.0f%% of 30-block digs meet a cave; breaking into a cave showed %d blocks",
 				hits / rays * 100, opened))
 	end)
+end
+-- DigSale: the miner is taken to the Sell counter (the client taps its prompt), with the first trip's
+-- step-by-step HUD.
+if rep:GetAttribute("DigSale") then
+	rep:SetAttribute("TestReveal", true)
+	local toSell = Instance.new("RemoteFunction")
+	toSell.Name, toSell.Parent = "MiningDigToSell", rep
+	toSell.OnServerInvoke = function(player)
+		local net = rep:WaitForChild("EndlessMiningNet")
+		local at, char = net:GetAttribute("SellPosition"), player.Character
+		if typeof(at) ~= "Vector3" or not char then return false end
+		local landing = net:GetAttribute("Landing")
+		local from = if typeof(landing) == "Vector3" then Vector3.new(landing.X, at.Y, landing.Z) else at + Vector3.new(0, 0, 12)
+		local stand = at + Vector3.new(0, 3.2, 0)
+		-- Facing the counter from the landing's side, so the camera behind the miner sees it.
+		char:PivotTo(CFrame.lookAt(stand + (from - at).Unit * 3, at + Vector3.new(0, 3.2, 0)))
+		return true
+	end
+end
+-- DigPhoneCamera, DigFirstTrip: the miner is moved between the surface and the mine's dig floor (as a
+-- trip down and Surface would), for the client to watch its camera or start mining.
+if rep:GetAttribute("DigPhoneCamera") or rep:GetAttribute("DigFirstTrip") then
+	local move = Instance.new("RemoteFunction")
+	move.Name, move.Parent = "MiningDigMove", rep
+	move.OnServerInvoke = function(player, where)
+		local net = rep:WaitForChild("EndlessMiningNet")
+		local char = player.Character
+		local to = net:GetAttribute(if where == "mine" then "DigFloor" else "Landing")
+		if not char or typeof(to) ~= "Vector3" then return false end
+		char:PivotTo(CFrame.new(to + Vector3.new(0, 4, 0)))
+		return true
+	end
 end
 server.Parent = game.ServerScriptService
 

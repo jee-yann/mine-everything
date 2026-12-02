@@ -48,14 +48,128 @@ function TouchActions:hit(point)
 end
 
 function TouchActions:setPressed(pressed)
+	self.pressed = pressed
 	self.disc.BackgroundTransparency = if pressed then 0.3 else 0.5
+	self:paintRing()
+end
+
+-- The disc's edge: green with auto mine on; gold and thicker while it's held (by a thumb, or by the
+-- coaching hand); white otherwise.
+function TouchActions:paintRing()
+	if not self.ring then return end
+	local held = self.pressed or self.coachHeld
+	self.ring.Color = if self.enabled then W.green elseif held then W.gold else Color3.new(1, 1, 1)
+	self.ring.Thickness = if held then 5 else 3
+end
+
+-- Whether `obj` is on screen: it and everything it sits in visible, in a ScreenGui that's on.
+local function onScreen(obj)
+	while obj do
+		if obj:IsA("GuiObject") and not obj.Visible then return false end
+		if obj:IsA("LayerCollector") then return obj.Enabled end
+		obj = obj.Parent
+	end
+	return false
+end
+
+-- A hand presses the disc and holds it, again and again, under "HOLD"; while it's held the disc's
+-- edge stays gold and a gold ring swells out of it. New players tapped the pickaxe pin in the middle
+-- of the screen instead. It shows for a new miner's first block, and later in the first trip when they
+-- have the marked block in their sights but aren't mining (in place of an arrow at the button); it
+-- goes once they press the disc themselves. It's drawn on its own layer over everything else on
+-- screen (the HUD, the guide, the pick held in first person), following the disc, and only while the
+-- disc itself is showing.
+function TouchActions:coach(on)
+	on = on == true
+	if on == (self.coaching == true) then return end
+	self.coaching = on
+	if not self.hand then
+		local layer = Instance.new("ScreenGui")
+		layer.Name, layer.DisplayOrder, layer.ResetOnSpawn, layer.ScreenInsets = "Mine coach", 26, false, Enum.ScreenInsets.None
+		layer.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+		-- Sits exactly over the disc; everything in it is placed in the disc's own proportions.
+		local over = W.frame(layer, "Over the Mine button", 0, 0, 0, 0, W.navy)
+		over.BackgroundTransparency, over.Visible = 1, false
+		-- The hand rides on a dark round badge, so it shows against the yellow pick held in first
+		-- person as well as the rock.
+		local hand = W.frame(over, "Coach hand", 0, 0, 0, 0, W.navy)
+		hand.Size, hand.AnchorPoint, hand.ZIndex = UDim2.fromScale(0.78, 0.78), Vector2.new(0.5, 1), 3
+		hand.BackgroundTransparency = 0.15
+		local round = Instance.new("UICorner")
+		round.CornerRadius, round.Parent = UDim.new(0.5, 0), hand
+		W.stroke(hand, W.white, 2.5)
+		local finger = W.text(hand, "\u{1F447}", 0, 0, 0, 0, 40, W.white)
+		finger.Name, finger.TextScaled, finger.ZIndex = "Finger", true, 4
+		finger.Size, finger.Position = UDim2.fromScale(0.8, 0.8), UDim2.fromScale(0.1, 0.12)
+		local tag = W.title(over, "HOLD", 0, 0, 0, 0, 20, W.gold)
+		tag.Name, tag.TextScaled, tag.ZIndex = "Coach word", true, 3
+		tag.Size, tag.AnchorPoint, tag.Position = UDim2.fromScale(1.3, 0.38), Vector2.new(0.5, 1), UDim2.fromScale(0.5, -0.62)
+		W.navyText(tag, 2.4)
+		local ring = W.frame(over, "Coach ring", 0, 0, 0, 0, W.gold)
+		ring.Size, ring.AnchorPoint, ring.Position = UDim2.fromScale(1, 1), Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5)
+		ring.BackgroundTransparency, ring.ZIndex = 1, 2
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius, corner.Parent = UDim.new(0.5, 0), ring
+		self.coachLayer, self.coachOver = layer, over
+		self.hand, self.coachWord, self.coachRing = hand, tag, ring
+		self.coachEdge = W.stroke(ring, W.gold, 4)
+	end
+	if self.coachFollow then
+		self.coachFollow:Disconnect()
+		self.coachFollow = nil
+	end
+	if not on then
+		self.coachOver.Visible = false
+		self.coachHeld = false
+		if not self.pressed then self.disc.BackgroundTransparency = 0.5 end
+		self:paintRing()
+		return
+	end
+	-- Over the disc wherever it is, and only while it's on screen.
+	local function follow()
+		local over, layer, disc = self.coachOver, self.coachLayer, self.disc
+		local shown = onScreen(disc) and disc.AbsoluteSize.X > 0
+		over.Visible = shown
+		if shown then
+			local at = disc.AbsolutePosition - layer.AbsolutePosition
+			over.Position, over.Size = UDim2.fromOffset(at.X, at.Y), UDim2.fromOffset(disc.AbsoluteSize.X, disc.AbsoluteSize.Y)
+		end
+	end
+	follow()
+	self.coachFollow = game:GetService("RunService").RenderStepped:Connect(follow)
+	self.coachRun = (self.coachRun or 0) + 1
+	local run = self.coachRun
+	task.spawn(function()
+		local up, down = UDim2.fromScale(0.62, -0.02), UDim2.fromScale(0.62, 0.62)
+		while self.coaching and self.coachRun == run do
+			self.hand.Position = up
+			W.tween(self.hand, 0.28, { Position = down })
+			task.wait(0.3)
+			if not (self.coaching and self.coachRun == run) then break end
+			-- Held: the disc darkens, its edge turns gold for as long as the hand holds it, and a ring
+			-- swells out of it, as when mining.
+			self.coachHeld = true
+			self:paintRing()
+			if not self.pressed then self.disc.BackgroundTransparency = 0.3 end
+			self.coachRing.Size, self.coachEdge.Transparency = UDim2.fromScale(1, 1), 0
+			W.tween(self.coachRing, 0.8, { Size = UDim2.fromScale(1.7, 1.7) })
+			W.tween(self.coachEdge, 0.8, { Transparency = 1 })
+			task.wait(0.85)
+			if not (self.coaching and self.coachRun == run) then break end
+			self.coachHeld = false
+			self:paintRing()
+			if not self.pressed then self.disc.BackgroundTransparency = 0.5 end
+			W.tween(self.hand, 0.25, { Position = up })
+			task.wait(0.55)
+		end
+	end)
 end
 
 function TouchActions:setAuto(enabled)
 	self.enabled = enabled
 	self.label.Text = if enabled then "Auto mine ON" else "Hold to mine"
 	self.label.TextColor3 = if enabled then W.green else W.white
-	if self.ring then self.ring.Color = if enabled then W.green else Color3.new(1, 1, 1) end
+	self:paintRing()
 	self.hint.Text = if enabled then "Double-tap to stop" else "Double-tap for auto"
 end
 

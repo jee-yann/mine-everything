@@ -795,6 +795,23 @@ function Audio.cue(name)
 	if cue.sparkle then layer(sparkle, cue.sparkle) end
 	if cue.tinkle then layer(tinkle, cue.tinkle, 1.3) end
 end
+-- A sale's punch (Client.SaleReceipt): two coins close together (the cha-ching), a bright major
+-- chord rolled upward and a sparkle. A big one (a first sale, a best yet) adds the low boom, a high
+-- note on top and a tinkle.
+local cashChord = { { 0, 0, 0.2, 0.5 }, { 4, 0.04, 0.2, 0.55 }, { 7, 0.08, 0.22, 0.6 }, { 12, 0.12, 0.26, 1.2 } }
+function Audio.cashIn(big)
+	Audio.coin(0.7)
+	task.delay(0.07, Audio.coin, 1)
+	for _, n in cashChord do
+		task.delay(n[2], function() ring(note(n[1]), n[3], n[4]) end)
+	end
+	layer(sparkle, 0.04)
+	if big then
+		layer(boom, 0, 1.1)
+		layer(tinkle, 0.18, 1.45)
+		task.delay(0.2, function() ring(note(19), 0.22, 1.5) end)
+	end
+end
 -- The purity gleam (Purity.gleam level 3 to 5), a beat after the break as the assay lands. High,
 -- quiet glass notes that sit above the ore's own run: a "ting-ting" for Pure, a three-note shimmer
 -- with a breath of sparkle for Flawless, and a five-note rise with sparkle and tinkle for Perfect.

@@ -414,6 +414,16 @@ function Config.inMine(p)
 end
 -- The automated play tests (tests/run_play.py marks their place with MiningTestMode) run with the
 -- playtest switches on, so they still cover the progress reset and wearing every effect.
+-- Nobody is offered a fling (the Fling troll product) within this many studs of a counter's pad, and
+-- nobody standing there can be flung: miners selling and buying are left alone, and a new miner at the
+-- Sell counter never gets a Robux prompt in place of the sale.
+Config.FlingFreeRadius = 28
+function Config.atCounters(position)
+	for _, pad in game:GetService("CollectionService"):GetTagged("MiningInteractionPad") do
+		if (pad.Position - position).Magnitude <= Config.FlingFreeRadius then return true end
+	end
+	return false
+end
 if game:GetService("ReplicatedStorage"):GetAttribute("MiningTestMode") then
 	Config.AllowProgressReset, Config.AllFxForTesting = true, true
 end

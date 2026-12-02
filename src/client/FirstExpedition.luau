@@ -17,6 +17,9 @@ local normals = { Vector3.yAxis, Vector3.xAxis, -Vector3.xAxis, Vector3.zAxis, -
 -- On the first trip, when it's time to go up, everything but Surface goes almost black (a shade's
 -- transparency: 0 is black). New miners with a full pack were staying down rather than going up.
 Guide.surfaceDim = 0.1
+-- Seconds after a sale before the guide turns the camera to the next counter: the sale's total and
+-- coins (Client.SaleReceipt) play out first.
+Guide.afterSale = 2.6
 
 function Guide.new(player, net, hud)
 	local waypoint = Waypoint.new(hud and hud.root)
@@ -201,6 +204,8 @@ function Guide:objective(head, inMine, depth, mobile, full, step)
 		local name = if ore.secret and not p:GetAttribute("Found" .. ore.name) then "Ore" else ore.name
 		self:mark(face + Vector3.yAxis * 1.35, name, if ore.host then W.gold else W.aqua, face, block)
 		self.mineTarget = block
+		-- A tap on the block mines it on a touch screen (Client init: TouchTapInWorld), as does holding Mine.
+		if mobile then return title, "Tap the marked " .. string.lower(name) .. ", or hold Mine" end
 		return title, action .. " on the marked " .. string.lower(name)
 	end
 	if depth > Config.DirtLayers and self.hud and self.hud.surface.Visible then
@@ -218,6 +223,7 @@ function Guide:objective(head, inMine, depth, mobile, full, step)
 end
 
 function Guide:update(head, inMine, depth, mobile, full, aimed)
+	self.wantsMine = false
 	local step = self.player:GetAttribute("ExpeditionStep")
 	-- After the first expedition the guide still steps in for a full pack: the arrow and its words by
 	-- Surface (without darkening the screen), then the arrow to the Sell counter.
@@ -273,9 +279,10 @@ function Guide:update(head, inMine, depth, mobile, full, aimed)
 			self.spotlight:show(nil)
 		end
 	end
-	if not control and self.hud and mobile and aimed and self.mineTarget == aimed and self.hud.mine.Visible then
-		control = self.hud.mine
-	end
+	-- The marked block in their sights on a touch screen: the Mine button gets the coaching hand
+	-- (Client.TouchActions:coach, from Client init), not an arrow.
+	self.wantsMine = not control and self.hud ~= nil and mobile and aimed ~= nil and self.mineTarget == aimed
+		and self.hud.mine.Visible
 	self.button:point(control, motion, if spotlight then "Spotlight" elseif self.hud and control == self.hud.surface then "Right" else "Left")
 	if packed then return nil end
 	return self.title, self.help
@@ -323,6 +330,7 @@ function Guide:watchGoal(inMine, now, motion)
 	end
 	local camera = workspace.CurrentCamera
 	if not camera or camera.CameraType ~= Enum.CameraType.Custom then return end
+	if self.hud and self.hud.soldAt and now - self.hud.soldAt < Guide.afterSale then return end
 	if self.focused ~= goal.name then
 		-- A moment after it appears (the screen is back from black by then).
 		if self.pending ~= goal.name then self.pending, self.pendingSince = goal.name, now end

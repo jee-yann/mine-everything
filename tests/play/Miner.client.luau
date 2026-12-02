@@ -148,7 +148,20 @@ local function test()
 				input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, true)
 				task.wait(0.07)
 				input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, false)
-				return p.PlayerGui:WaitForChild("Mine origins", 6)
+				local film = p.PlayerGui:WaitForChild("Mine origins", 6)
+				if not film then
+					-- No film: say what was under the click. Roblox's touch controls there mean Studio is
+					-- emulating a device, and a mouse click on a button no longer lands.
+					local inset = game.GuiService:GetGuiInset()
+					local under = {}
+					for _, item in p.PlayerGui:GetGuiObjectsAtPosition(xy.X - inset.X, xy.Y - inset.Y) do
+						table.insert(under, (item:GetFullName():gsub("Players%.%w+%.PlayerGui%.", "")))
+					end
+					print("MINING_PLAYTEST_DIAG click " .. tostring(xy) .. " button " .. tostring(watchButton.AbsolutePosition)
+						.. " size " .. tostring(watchButton.AbsoluteSize) .. " interactable " .. tostring(watchButton.Interactable)
+						.. " menu " .. tostring(menu.Visible) .. " under: " .. table.concat(under, " | "))
+				end
+				return film
 			end
 			local opening = watchFromSettings()
 			local top = opening:WaitForChild("Top matte", 2)
@@ -1603,46 +1616,38 @@ local function test()
 	visit("Sell", false)
 	waitFor(function() return not spotlight.Visible end, 3, "release the Surface spotlight at the exchange")
 	local sellPrompt = counters.Sell.Service
+	-- At the counters nobody is offered a fling (GameConfig.FlingFreeRadius).
+	task.wait(0.4)
+	for _, other in game.Players:GetPlayers() do
+		local fling = other ~= p and other.Character and other.Character:FindFirstChild("Fling prompt", true)
+		assert(not (fling and fling.Enabled), "a fling offered at the Sell counter")
+	end
+	-- The first sale is one tap: no hold and no menu, the whole pack sold at once (Client.PadAura).
+	waitFor(function()
+		return sellPrompt.HoldDuration == 0 and sellPrompt.ActionText == "Sell pack"
+			and sellPrompt.ObjectText:find("+" .. value .. " G", 1, true) ~= nil
+	end, 2, "the first sale is one tap")
+	task.wait(0.25)
+	sellPrompt:InputHoldBegin()
+	task.wait(0.08)
+	sellPrompt:InputHoldEnd()
+	local saleGold = value
+	waitFor(function()
+		return p:GetAttribute("Used") == 0 and p:GetAttribute("Gold") == saleGold and safe:FindFirstChild("Sale receipt")
+	end, 4, "one tap sells the whole first pack")
+	assert(not overlay.Visible, "the first sale opens no menu")
+	assert(p:GetAttribute("ExpeditionStep") == "Upgrade", "sale advanced the expedition")
+	-- From then on a tap opens the menu and a hold sells the pack.
+	waitFor(function()
+		return sellPrompt.HoldDuration > 0 and sellPrompt.ActionText == "Tap to choose ores"
+	end, 2, "after the first sale the prompt holds to sell")
 	task.wait(0.25)
 	sellPrompt:InputHoldBegin()
 	task.wait(0.08)
 	sellPrompt:InputHoldEnd()
 	waitFor(function()
-		return overlay.Visible and menu.Status["Sell all"].Interactable and not sellPrompt.Enabled
+		return overlay.Visible and menu.Status:FindFirstChild("Sell all") and not sellPrompt.Enabled
 	end, 4, "tap opens sell menu")
-	assert(p:GetAttribute("Used") == starterSlots and p:GetAttribute("Gold") == 0, "a tap must not sell the pack")
-	expectGuideArrow(menu.Status["Sell all"])
-	local selected
-	for _, ore in ores.list do
-		if ore.host and p:GetAttribute("Held" .. ore.name) > 1 then
-			selected = ore
-			break
-		end
-	end
-	local row = menu.Listings[selected.name]
-	local initial = p:GetAttribute("Held" .. selected.name)
-	assert(row.Visible and row["Sell quantity"].Interactable and row["Select stack"].Interactable)
-	assert(row.Stock.RichText and row.Stock.Text:find("×" .. initial .. "</font>", 1, true))
-	assert(row["Unit price"].Text:lower():find('<font color="#ffd14c">' .. selected.value .. " g each</font>", 1, true))
-	assert(not row["Unit price"].ContentText:find("needs", 1, true), "sell counter reserves ore for gear")
-	local portion = math.min(initial - 1, 3)
-	n.Action:FireServer("Sell", selected.name, portion)
-	waitFor(function()
-		return p:GetAttribute("Used") == starterSlots - portion and p:GetAttribute("Gold") == selected.value * portion
-	end, 3, "sell chosen quantity")
-	task.wait(0.22)
-	n.Action:FireServer("Sell", selected.name, "Stack")
-	waitFor(function()
-		return p:GetAttribute("Used") == starterSlots - initial and not row["Select stack"].Interactable
-	end, 3, "sell one material")
-	assert(p:GetAttribute("Gold") == selected.value * initial and overlay.Visible)
-	local saleGold = value
-	task.wait(0.25)
-	n.Action:FireServer("Sell")
-	waitFor(function()
-		return p:GetAttribute("Used") == 0 and p:GetAttribute("Gold") == saleGold
-	end, 3, "sell the entire remaining haul")
-	assert(p:GetAttribute("ExpeditionStep") == "Upgrade", "sale advanced the expedition")
 	expectGuideArrow(menu.Marquee.Close)
 	r:FireServer("closePage")
 	waitFor(function() return not overlay.Visible and sellPrompt.Enabled end, 3, "return to sell prompt")
@@ -1729,7 +1734,51 @@ local function test()
 			end
 			-- What the sale actually paid (the pack's shown value can lag its last block by a moment).
 			local before = p:GetAttribute("Gold")
-			visit("Sell", true)
+			if secondSale == 0 then
+				-- The first full pack after the first trip goes through the menu: a tap opens it, part
+				-- of a stack sells, then the rest of the stack, then everything.
+				visit("Sell", false)
+				local sellPrompt = counters.Sell.Service
+				task.wait(0.25)
+				sellPrompt:InputHoldBegin()
+				task.wait(0.08)
+				sellPrompt:InputHoldEnd()
+				waitFor(function()
+					return overlay.Visible and menu.Status["Sell all"].Interactable and not sellPrompt.Enabled
+				end, 4, "a tap opens the sell menu")
+				assert(p:GetAttribute("Used") == upgradeSlots and p:GetAttribute("Gold") == before, "a tap must not sell the pack")
+				local selected
+				for _, ore in ores.list do
+					if ore.host and p:GetAttribute("Held" .. ore.name) > 1 then
+						selected = ore
+						break
+					end
+				end
+				local row = menu.Listings[selected.name]
+				local initial = p:GetAttribute("Held" .. selected.name)
+				assert(row.Visible and row["Sell quantity"].Interactable and row["Select stack"].Interactable)
+				assert(row.Stock.RichText and row.Stock.Text:find("×" .. initial .. "</font>", 1, true))
+				assert(row["Unit price"].Text:lower():find('<font color="#ffd14c">' .. selected.value .. " g each</font>", 1, true))
+				assert(not row["Unit price"].ContentText:find("needs", 1, true), "sell counter reserves ore for gear")
+				local portion = math.min(initial - 1, 3)
+				n.Action:FireServer("Sell", selected.name, portion)
+				waitFor(function()
+					return p:GetAttribute("Used") == upgradeSlots - portion and p:GetAttribute("Gold") == before + selected.value * portion
+				end, 3, "sell chosen quantity")
+				task.wait(0.22)
+				n.Action:FireServer("Sell", selected.name, "Stack")
+				waitFor(function()
+					return p:GetAttribute("Used") == upgradeSlots - initial and not row["Select stack"].Interactable
+				end, 3, "sell one material")
+				assert(p:GetAttribute("Gold") == before + selected.value * initial and overlay.Visible)
+				task.wait(0.25)
+				n.Action:FireServer("Sell")
+				waitFor(function() return p:GetAttribute("Used") == 0 end, 3, "sell the entire remaining haul")
+				r:FireServer("closePage")
+				waitFor(function() return not overlay.Visible and sellPrompt.Enabled end, 3, "back to the sell prompt")
+			else
+				visit("Sell", true)
+			end
 			waitFor(function() return p:GetAttribute("Used") == 0 and p:GetAttribute("Gold") > before end, 5, "sell the full upgraded pack")
 			secondSale = p:GetAttribute("Gold") - before
 			r:FireServer("position")
@@ -1810,10 +1859,15 @@ local function test()
 	task.wait(0.55)
 	assert(not p:GetAttribute("SeenAchievementsFirstCrate"), "offscreen achievement incorrectly marked read")
 	local petAward = menu.Listings["Crack It Open"]
-	menu.Listings.CanvasPosition = Vector2.new(
-		0,
-		petAward.AbsolutePosition.Y - menu.Listings.AbsolutePosition.Y - menu.Listings.AbsoluteWindowSize.Y * 0.4
-	)
+	-- From wherever the list already is (it opens scrolled to its first new unlock), in the list's own
+	-- units (on-screen sizes are scaled), as HarborMenu:scrollToNew does.
+	do
+		local list = menu.Listings
+		local scale = math.max(list.AbsoluteSize.Y / math.max(list.Size.Y.Offset, 1), 0.01)
+		if list.Size.Y.Offset <= 0 then scale = 1 end
+		local y = (petAward.AbsolutePosition.Y - list.AbsolutePosition.Y - list.AbsoluteWindowSize.Y * 0.4) / scale + list.CanvasPosition.Y
+		list.CanvasPosition = Vector2.new(0, math.max(0, y))
+	end
 	waitFor(function()
 		return p:GetAttribute("SeenAchievementsFirstCrate")
 	end, 5, "scroll reads new achievement")
