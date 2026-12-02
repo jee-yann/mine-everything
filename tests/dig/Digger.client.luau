@@ -1,6 +1,8 @@
--- tests/run_dig.py: stand on the dig floor, look straight down and hold the button. Fails if the
--- miner ever drops more than two blocks below the blocks the server has given them, or is sent
--- back to the surface; passes after `goal` blocks. With DigChecks (run_dig.py --checks) the miner has an
+-- tests/run_dig.py: stand on the dig floor, look straight down and hold the button. The client mines
+-- at its own speed, ahead of the server (client init, predictBreak). Fails if the miner ever drops
+-- more than two blocks below the blocks broken on their screen, or is sent back to the surface, or a
+-- block broken on screen is put back when the server wasn't told to refuse any; passes after `goal`
+-- blocks given by the server, once it has caught up with every block broken on screen. With DigChecks (run_dig.py --checks) the miner has an
 -- ore compass, whose first-person marker must show while they dig (pointing at buried ore at least
 -- once), and after the dig they drop from the top of the shaft: a short knock-down, a small bounce.
 local rep = game:GetService("ReplicatedStorage")
@@ -242,6 +244,16 @@ if rep:GetAttribute("DigSale") then
 	local stopped = walk(front, hall, 4)
 	if stopped < -1.4 then return fail(string.format("a miner with ore to sell walked back into the mine (z %.1f)", stopped)) end
 	if not heard.sell then return fail("bumping the doorway didn't say to sell first") end
+	-- The camera turns to the Sell counter (FirstTripGate's onBlocked, the guide's turn).
+	task.wait(1.4)
+	do
+		local sell = net:GetAttribute("SellPosition")
+		local look = workspace.CurrentCamera.CFrame.LookVector * Vector3.new(1, 0, 1)
+		local want = typeof(sell) == "Vector3" and (sell - root.Position) * Vector3.new(1, 0, 1)
+		local angle = if want and look.Magnitude > 0.01 then math.deg(math.acos(math.clamp(look.Unit:Dot(want.Unit), -1, 1))) else 180
+		if angle > 45 then return fail(string.format("the doorway didn't turn the camera to Sell (%.0f degrees off)", angle)) end
+		table.insert(notes, string.format("the camera turned to Sell (%.0f degrees off)", angle))
+	end
 	table.insert(notes, string.format("the doorway stops a miner with ore to sell (z %.1f) and says to sell first", stopped))
 	local out = walk(hall, front, 6)
 	if out < 2 then return fail(string.format("a miner in the mine couldn't walk out (z %.1f)", out)) end
@@ -725,6 +737,76 @@ if rep:GetAttribute("DigGuards") then
 	print("MINING_DIG_GUARDS barrier says " .. label.Text)
 	return finish(string.format("PASS ledge round the hole (lowest %.1f over the floor), rock under it mined through it, pick floor caught a starter pick at row 27", lowest - floorY))
 end
+-- DigCaveFall (run_dig.py --cave-fall): down a column from the dig floor into a big cave whose blocks
+-- reach this client late (the Driver holds them back). The miner must land in the cave and stay there:
+-- not fall through its floor, nor be sent back up to the surface.
+if rep:GetAttribute("DigCaveFall") then
+	local spot = rep:GetAttribute("DigCaveFallSpot")
+	local deadline = os.clock() + 30
+	while spot == nil and os.clock() < deadline do
+		task.wait(0.1)
+		spot = rep:GetAttribute("DigCaveFallSpot")
+	end
+	local x, z, caveRow, tall = string.match(tostring(spot), "^(-?%d+),(-?%d+),(%d+),(%d+)$")
+	if not x then return report:FireServer("FAIL: no cave under the dig floor (" .. tostring(spot) .. ")") end
+	x, z, caveRow, tall = tonumber(x), tonumber(z), tonumber(caveRow), tonumber(tall)
+	local guard = { asked = 0, stood = 0, timedOut = 0 }
+	game:GetService("LogService").MessageOut:Connect(function(message)
+		if string.match(message, "^MINING_TRACE [%d%.]+ ground asked") then
+			guard.asked += 1
+		elseif string.match(message, "^MINING_TRACE [%d%.]+ ground stand%-in") then
+			guard.stood += 1
+		elseif string.match(message, "^MINING_TRACE [%d%.]+ ground hold timed out") then
+			guard.timedOut += 1
+		end
+	end)
+	char:PivotTo(CFrame.new(origin + Vector3.new((x + 0.5) * Config.Cell, 3.5, (z + 0.5) * Config.Cell)))
+	task.wait(1.5)
+	local camera = workspace.CurrentCamera
+	camera.CameraType = Enum.CameraType.Scriptable
+	RunService:BindToRenderStep("Dig camera", Enum.RenderPriority.Camera.Value + 1, function()
+		local eye = head.Position + Vector3.yAxis * 0.5
+		camera.CFrame = CFrame.lookAt(eye, eye - Vector3.yAxis, Vector3.zAxis)
+	end)
+	local xy = camera.ViewportSize * 0.5
+	input:SendMousePosition(xy)
+	task.wait(0.2)
+	input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, true)
+	local floorY = origin.Y + Config.FloorY
+	local function feetRow() return math.floor((floorY - (root.Position.Y - 3)) / Config.Cell) end
+	local started, wasDeep, problem = os.clock(), false, nil
+	-- Down to the cave's roof, then through it.
+	while feetRow() < caveRow and not problem do
+		RunService.Heartbeat:Wait()
+		if feetRow() >= 2 then wasDeep = true end
+		if wasDeep and root.Position.Y - 3 > floorY - 1 then problem = "sent back to the surface while digging" end
+		if os.clock() - started > 45 then problem = string.format("only got to row %d of %d in 45s", feetRow(), caveRow) end
+	end
+	input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, false)
+	if problem then return report:FireServer("FAIL: " .. problem) end
+	local brokeIn = os.clock() - started
+	-- In the cave: where they end up over the next few seconds.
+	local human = char:FindFirstChildOfClass("Humanoid")
+	local lowest, watchUntil = feetRow(), os.clock() + 6
+	while os.clock() < watchUntil do
+		RunService.Heartbeat:Wait()
+		lowest = math.max(lowest, feetRow())
+		if root.Position.Y - 3 > floorY - 1 then
+			return report:FireServer(string.format("FAIL: fell into the cave and was sent back to the surface (lowest row %d, cave rows %d-%d; ground asked %d, stood in %d)",
+				lowest, caveRow, caveRow + tall - 1, guard.asked, guard.stood))
+		end
+	end
+	local row = feetRow()
+	local floorRow = caveRow + tall
+	if lowest > floorRow + 1 then
+		return report:FireServer(string.format("FAIL: fell through the cave floor to row %d (cave rows %d-%d)", lowest, caveRow, floorRow - 1))
+	end
+	if row < caveRow or human.FloorMaterial == Enum.Material.Air then
+		return report:FireServer(string.format("FAIL: not standing in the cave after 6s (row %d, cave rows %d-%d, on %s)", row, caveRow, floorRow - 1, human.FloorMaterial.Name))
+	end
+	return report:FireServer(string.format("PASS broke into a cave %d blocks tall at row %d in %.1fs and stood on its floor (row %d); ground asked %d, %d stand-ins, %d holds timed out",
+		tall, caveRow, brokeIn, row, guard.asked, guard.stood, guard.timedOut))
+end
 -- A dig-floor cell (DigCell "x,z"; the middle of the floor, where /test depth digs, by default).
 local cx, cz = string.match(tostring(rep:GetAttribute("DigCell") or "0,-6"), "(-?%d+),(-?%d+)")
 char:PivotTo(CFrame.new(origin + Vector3.new((tonumber(cx) + 0.5) * Config.Cell, 3.5, (tonumber(cz) + 0.5) * Config.Cell)))
@@ -764,11 +846,30 @@ local function checkCompass()
 		print("MINING_DIG_COMPASS buried " .. tostring(p:GetAttribute("OreCompassOre")) .. " at " .. tostring(at))
 	end
 end
+-- Blocks broken on this screen, put back, and found already gone on the server (air there: a power
+-- broke it first, as DigBore's does), from the client's own trace (MiningTrace is on here).
+local broken, undone, gone = 0, 0, 0
+game:GetService("LogService").MessageOut:Connect(function(message)
+	if string.match(message, "^MINING_TRACE [%d%.]+ break ") then
+		broken += 1
+	elseif string.match(message, "^MINING_TRACE [%d%.]+ undone ") then
+		undone += 1
+	elseif string.match(message, "^MINING_TRACE [%d%.]+ gone ") then
+		gone += 1
+	end
+end)
+local refusing = (tonumber(rep:GetAttribute("TestRefuseEvery")) or 0) > 0
 local started, startUsed = os.clock(), p:GetAttribute("Used") or 0
-local wasDeep, result = false, nil
+local wasDeep, result, took = false, nil, nil
 local nextNote, lastGot, lastGain = 0, 0, os.clock()
 while not result do
 	RunService.Heartbeat:Wait()
+	-- The view can change size after the test starts (Studio's saved window size): the pointer stays in
+	-- its middle, off the HUD.
+	if (camera.ViewportSize * 0.5 - xy).Magnitude > 1 then
+		xy = camera.ViewportSize * 0.5
+		input:SendMousePosition(xy)
+	end
 	local got = (p:GetAttribute("Used") or 0) - startUsed
 	if checks then checkCompass() end
 	local feet = root.Position.Y - 3
@@ -776,10 +877,13 @@ while not result do
 	if row >= 2 then wasDeep = true end
 	if os.clock() >= nextNote then
 		nextNote = os.clock() + 1
-		print(string.format("MINING_DIG_PROGRESS t=%.1f got=%d row=%d", os.clock() - started, got, row))
+		print(string.format("MINING_DIG_PROGRESS t=%.1f got=%d broken=%d row=%d", os.clock() - started, got, broken, row))
 	end
-	if row > got + 2 then
-		result = string.format("FAIL: fell to row %d with %d blocks given (%.1fs)", row, got, os.clock() - started)
+	-- (With DigBore every cut drops the miner four rows, not one.)
+	if row > broken * (if rep:GetAttribute("DigBore") then 4 else 1) + 2 then
+		result = string.format("FAIL: fell to row %d with %d blocks broken (%.1fs)", row, broken, os.clock() - started)
+	elseif undone > 0 and not refusing then
+		result = string.format("FAIL: %d blocks broken on screen were put back (%d broken, %d given)", undone, broken, got)
 	elseif wasDeep and feet > origin.Y + Config.FloorY - 1 then
 		result = string.format("FAIL: sent back to the surface with %d blocks given (%.1fs)", got, os.clock() - started)
 	elseif got > lastGot then
@@ -790,12 +894,26 @@ while not result do
 	if result then
 		-- decided above
 	elseif got >= goal then
-		result = string.format("PASS %d blocks in %.1fs at %s s lag", got, os.clock() - started, tostring(rep:GetAttribute("DigLag")))
+		result, took = "settle", os.clock() - started
 	elseif os.clock() - started > limit then
 		result = string.format("FAIL: only %d blocks in %ds (row %d)", got, limit, row)
 	end
 end
 input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, false)
+if result == "settle" then
+	-- The server catches up: it makes every cut shown on screen.
+	local settleBy = os.clock() + 6
+	while (p:GetAttribute("Used") or 0) - startUsed < broken - undone - gone and os.clock() < settleBy do
+		RunService.Heartbeat:Wait()
+	end
+	local given = (p:GetAttribute("Used") or 0) - startUsed
+	if given < broken - undone - gone then
+		result = string.format("FAIL: %d blocks broken on screen, only %d given by the server", broken - undone - gone, given)
+	else
+		result = string.format("PASS %d blocks in %.1fs (%.2fs a block) at %s s lag; %d broken on screen, %d given, %d put back, %d already gone",
+			goal, took, took / goal, tostring(rep:GetAttribute("DigLag")), broken, given, undone, gone)
+	end
+end
 -- Having mined, a new miner sees their haul and the region (with Surface), but not the menus yet.
 if rep:GetAttribute("DigFirstVisit") and string.sub(result, 1, 4) == "PASS" then
 	task.wait(0.5)

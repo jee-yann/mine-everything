@@ -421,13 +421,14 @@ end
 
 -- The forge (client/ForgeCutscene): a hammer on the anvil. Each blow is a metal clank and a ring,
 -- a little higher than the last, with a bell note climbing the chord (C, E, G); the last blow, the
--- new pick, lands an octave up, heavier and longer.
-local anvilClank = sound("Anvil clank", "rbxassetid://" .. Audio.bodies.clank, 0.34, 0.86)
-local anvilRing = sound("Anvil ring", "rbxassetid://" .. Audio.bodies.ring, 0.2, 1.1)
+-- new pick, lands an octave up, heavier and longer. The clank and ring sit under the music: at
+-- 0.34 and 0.2 the hammer was too loud.
+local anvilClank = sound("Anvil clank", "rbxassetid://" .. Audio.bodies.clank, 0.18, 0.86)
+local anvilRing = sound("Anvil ring", "rbxassetid://" .. Audio.bodies.ring, 0.11, 1.1)
 anvilClank.SoundGroup, anvilRing.SoundGroup = mix.cues, mix.cues
 function Audio.anvil(strike, last)
 	anvilClank.PlaybackSpeed = if last then 0.74 else 0.84 + strike * 0.05
-	anvilClank.Volume = if last then 0.5 else 0.34
+	anvilClank.Volume = if last then 0.27 else 0.18
 	anvilClank.TimePosition = 0
 	anvilClank:Play()
 	anvilRing.PlaybackSpeed = if last then 1.5 else 1.05 + strike * 0.08

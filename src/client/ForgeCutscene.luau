@@ -346,12 +346,14 @@ end
 
 -- Forges the pick for Power `level` (the one just bought). Returns false when the scene can't play
 -- (another scene is on, no camera, or motion is turned off); `done` is called when it has finished.
-function Forge.play(level, done)
+-- `gold`: the gold left after buying it, when the scene starts before the server has said (the
+-- Gold attribute still holds the price then).
+function Forge.play(level, done, gold)
 	local camera = workspace.CurrentCamera
 	if not hud or not player or playing or hud.inOpening or not camera or not Burst.allowed(player) then
 		return false
 	end
-	local state = { ended = false }
+	local state = { ended = false, gold = gold }
 	playing = state
 	task.spawn(function()
 		local ok, problem = pcall(Forge.run, state, level, camera)
@@ -363,7 +365,7 @@ function Forge.play(level, done)
 end
 
 function Forge.run(state, level, camera)
-	local info = Forge.details(level, player:GetAttribute("Rebirths") or 0, player:GetAttribute("Gold") or 0)
+	local info = Forge.details(level, player:GetAttribute("Rebirths") or 0, state.gold or player:GetAttribute("Gold") or 0)
 	hud.inOpening = true
 	local hudVisible, promptsOn = hud.root.Visible, Prompts.Enabled
 	hud.root.Visible, Prompts.Enabled = false, false
