@@ -2,8 +2,12 @@
 -- few studs. Press T, or tap it on a phone, to buy a fling for that miner; when the purchase goes
 -- through, the server tells them, and their own client throws them (Fling.throw), as only it can
 -- move its character.
+-- Never at the counters: nobody within Config.FlingFreeRadius of a counter is offered a fling, nor offered
+-- as one, so a miner selling or buying never meets a Robux prompt (the server skips them too).
 local Players = game:GetService("Players")
+local Run = game:GetService("RunService")
 local S = require(game.ReplicatedStorage.Shared.StoreConfig)
+local Config = require(game.ReplicatedStorage.Shared.GameConfig)
 
 local Fling = {}
 
@@ -55,13 +59,32 @@ function Fling.start(hud, net)
 	-- the counter's.
 	local Prompts = game:GetService("ProximityPromptService")
 	local mine, others = setmetatable({}, { __mode = "k" }), {}
+	local free = true
+	-- A fling prompt shows when no other prompt is showing and neither miner is at the counters.
+	local function allowed(prompt)
+		local target = prompt.Parent
+		local root = me.Character and me.Character:FindFirstChild("HumanoidRootPart")
+		return free and target ~= nil and target:IsA("BasePart") and not Config.atCounters(target.Position)
+			and not (root and Config.atCounters(root.Position))
+	end
 	local function refresh()
 		for prompt in others do
 			if not prompt.Parent or not prompt.Enabled then others[prompt] = nil end
 		end
-		local free = next(others) == nil
-		for prompt in mine do prompt.Enabled = free end
+		free = next(others) == nil
+		for prompt in mine do
+			local show = allowed(prompt)
+			if prompt.Enabled ~= show then prompt.Enabled = show end
+		end
 	end
+	-- Miners move: look again a few times a second.
+	local nextLook = 0
+	Run.Heartbeat:Connect(function()
+		local now = os.clock()
+		if now < nextLook then return end
+		nextLook = now + 0.25
+		refresh()
+	end)
 	Prompts.PromptShown:Connect(function(prompt)
 		if mine[prompt] then return end
 		others[prompt] = true
@@ -82,9 +105,10 @@ function Fling.start(hud, net)
 			prompt.KeyboardKeyCode, prompt.GamepadKeyCode = Enum.KeyCode.T, Enum.KeyCode.DPadRight
 			prompt.HoldDuration, prompt.MaxActivationDistance = 0, 10
 			prompt.RequiresLineOfSight, prompt.Exclusivity = false, Enum.ProximityPromptExclusivity.OneGlobally
-			prompt.Enabled = next(others) == nil
+			prompt.Enabled = false
 			mine[prompt] = true
 			prompt.Parent = root
+			prompt.Enabled = allowed(prompt)
 			prompt.Triggered:Connect(function()
 				if hud.inOpening or not hud.checkout then return end
 				net.Action:FireServer("FlingTarget", other.UserId)

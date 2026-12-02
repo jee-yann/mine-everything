@@ -1,6 +1,6 @@
 -- Big-moment effects in the world, on this client: a level-up rising around your miner, sparks
 -- circling you when you upgrade, a pillar of light where you unearth a Starfall, coins off the Sell
--- counter, a pulse underfoot in a new region, and dust and splinters at the mine doorway when it is
+-- counter and off your miner when you sell, a pulse underfoot in a new region, and dust and splinters at the mine doorway when it is
 -- boarded up for a renewal and when it reopens. Everything is
 -- made on the spot and cleans itself up. With menu motion off or Reduce Motion on, the flashes and
 -- the pillar are left out and only a few sparkles show.
@@ -118,6 +118,27 @@ function Celebrate.sale(at, gold)
 	local ring = emitter(base, textures.ring, ColorSequence.new(Color3.fromRGB(255, 220, 120)))
 	ring.Size, ring.Transparency = nums({ 0, 1 }, { 1, 5 }), nums({ 0, 0.3 }, { 1, 1 })
 	ring.Lifetime, ring.Speed = NumberRange.new(0.45), NumberRange.new(0)
+	ring:Emit(1)
+end
+
+-- Payday: coins burst up off the miner and rain round them, and a gold ring runs out over the
+-- ground (Client.SaleReceipt plays the rest on screen).
+function Celebrate.payday(gold)
+	local r = root()
+	if not r then return end
+	local base = anchor(CFrame.new(r.Position + Vector3.yAxis * 1.5), 2.5)
+	local count = math.clamp(math.floor(8 + 7 * math.log10(math.max(gold or 1, 1))), 8, 40)
+	local coins = emitter(base, textures.glint, ColorSequence.new(Color3.fromRGB(255, 244, 190), Color3.fromRGB(255, 190, 60)))
+	coins.Size, coins.Lifetime, coins.Speed = nums({ 0, 0.6 }, { 1, 0 }), NumberRange.new(0.7, 1.2), NumberRange.new(14, 24)
+	coins.SpreadAngle, coins.Acceleration, coins.RotSpeed = Vector2.new(35, 35), Vector3.new(0, -45, 0), NumberRange.new(-240, 240)
+	coins.EmissionDirection = Enum.NormalId.Top
+	coins:Emit(if motion() then count else math.ceil(count / 3))
+	if not motion() then return end
+	local ground = anchor(CFrame.new(r.Position - Vector3.yAxis * 2.7), 2)
+	local ring = emitter(ground, textures.ring, ColorSequence.new(Color3.fromRGB(255, 214, 90)))
+	ring.Orientation = Enum.ParticleOrientation.VelocityPerpendicular
+	ring.Size, ring.Transparency = nums({ 0, 1 }, { 1, 13 }), nums({ 0, 0.2 }, { 1, 1 })
+	ring.Lifetime, ring.Speed, ring.EmissionDirection = NumberRange.new(0.6), NumberRange.new(0.01), Enum.NormalId.Top
 	ring:Emit(1)
 end
 

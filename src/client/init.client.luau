@@ -54,6 +54,10 @@ local Depths = require(script.DepthsCutscene)
 require(script.PadAura).start(player, hud)
 local Swing = require(script.PickSwing)
 local held, rig
+-- A block tapped on a touch screen, mined as if Mine were held until it breaks (see TouchTapInWorld).
+local tapMine
+-- When the pick last worked a block (for the coaching hand on the Mine button).
+local lastWorking = 0
 local lastMineTap
 local doubleTapWindow = 0.38
 local target, targetSide, strokeStart
@@ -99,6 +103,8 @@ local cacheReel = require(script.CacheReel).new(player)
 task.spawn(require(script.Tramway).run, origin)
 local restoreSurfaceLight = require(script.MineView).start(player, origin, hud)
 require(script.UndergroundShell).start(origin)
+require(script.MineCamera).start(player)
+require(script.FirstTripGate).start(player, origin, hud)
 require(script.MineDressing).start(origin)
 task.spawn(require(script.OreFaces))
 local function cancelStroke()
@@ -118,7 +124,7 @@ local function stopMining()
 	if (held or hud.touchActions.enabled) and not swinging then
 		net.Swing:FireServer(false)
 	end
-	held = nil
+	held, tapMine = nil, nil
 	if hud.touchActions.enabled then
 		hud.touchActions:setAuto(false)
 	end
@@ -791,6 +797,14 @@ local function sampleAim()
 		local layer = hud.reticle.Parent
 		screen = layer.AbsoluteSize * 0.5
 		local at = layer.AbsolutePosition + screen
+		-- A tapped block is aimed at itself until it breaks, wherever the dot is (see tapInWorld).
+		if tapMine and tapMine.part.Parent then
+			local point, seen = camera:WorldToScreenPoint(tapMine.face)
+			if seen then
+				at = Vector2.new(point.X, point.Y)
+				screen = at - layer.AbsolutePosition
+			end
+		end
 		ray = camera:ScreenPointToRay(at.X, at.Y)
 	else
 		screen = UIS:GetMouseLocation()
@@ -835,6 +849,11 @@ local function sampleAim()
 		hud:cantMine(packed)
 	end
 	hud.reticle.Visible = centerAim and not hud.cursor.Visible
+	-- On a touch screen a hand shows the Mine button being held: for a new miner's first block, and
+	-- later in the first trip when the guide's marked block is in their sights but they've stopped mining.
+	local wantsHand = player:GetAttribute("ExpeditionStep") == "Dig" or (expedition.wantsMine and os.clock() - lastWorking > 3)
+	hud.touchActions:coach(mobile and inMine and ready and wantsHand
+		and hud.mine.Visible and not held and not hud.touchActions.enabled and tapMine == nil)
 	if centerAim then
 		hud.reticle.BackgroundColor3 = if valid then W.aqua else W.white
 	end
@@ -874,6 +893,31 @@ local function sampleAim()
 	end
 end
 
+-- A tap on a block within reach mines it, as if Mine were held until it breaks: the pick works the
+-- tapped face, wherever the aim dot is. New miners tapped the guide's pickaxe pin on the marked block
+-- and nothing happened.
+local function tapInWorld(screen, processed)
+	if processed or not mobile or hud.inOpening or hud.overlay.Visible or passage.active or held or hud.touchActions.enabled then return end
+	if hud.touchActions:hit(screen) or not player:GetAttribute("ProfileReady") or not net:GetAttribute("Ready") then return end
+	local camera, char = workspace.CurrentCamera, player.Character
+	local head = char and char:FindFirstChild("Head")
+	if not camera or not head then return end
+	local ray = camera:ViewportPointToRay(screen.X, screen.Y)
+	local hit = workspace:Raycast(ray.Origin, ray.Direction * 200, params)
+	local block = hit and hit.Instance
+	if not (block and block.Parent and block.Parent:HasTag(Config.MineBlockTag)) then return end
+	local reach = char:GetAttribute("PickReach") or Config.Reach
+	if (block.Position - head.Position).Magnitude > reach + Config.Cell then return end
+	-- Aimed at the middle of the tapped face, just inside it.
+	tapMine = { part = block, at = os.clock(), face = block.Position + hit.Normal * (Config.Cell / 2 - 0.3) }
+end
+UIS.TouchTapInWorld:Connect(tapInWorld)
+-- The automated tests tap the world through this (a script can't make a real touch).
+if game.ReplicatedStorage:GetAttribute("MiningTestMode") then
+	local hook = Instance.new("BindableEvent")
+	hook.Name, hook.Parent = "MiningTestTap", script
+	hook.Event:Connect(function(screen) tapInWorld(screen, false) end)
+end
 UIS.TouchTapInWorld:Connect(function(screen, processed)
 	if processed or not mobile or hud.inOpening or hud.overlay.Visible or passage.active or not minerFocus.underground then return end
 	-- A tap on the Mine disc is for mining, not for picking out a block behind it.
@@ -1064,8 +1108,21 @@ RunService.RenderStepped:Connect(function(dt)
 		sampleAim()
 	end
 	expedition:draw(dt)
+	-- A tapped block: mined once the view is on it, until it breaks (or the view leaves it, or a while).
+	local tapping = false
+	if tapMine then
+		local age = os.clock() - tapMine.at
+		if not tapMine.part.Parent or held or hud.touchActions.enabled or hud.overlay.Visible or passage.active
+			or age > 8 or (age > 0.25 and aimPart ~= tapMine.part)
+		then
+			tapMine = nil
+			if not held and not hud.touchActions.enabled then stopMining() end
+		else
+			tapping = aimPart == tapMine.part
+		end
+	end
 	if
-		(not held and not hud.touchActions.enabled)
+		(not held and not hud.touchActions.enabled and not tapping)
 		or not aimPoint
 		or not aimPart.Parent
 		or hud.overlay.Visible
@@ -1076,6 +1133,7 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 		return
 	end
+	lastWorking = os.clock()
 	local now = os.clock()
 	if finishedCell == aimPoint and now < retryAt then
 		if swinging then

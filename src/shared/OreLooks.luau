@@ -53,17 +53,6 @@ Looks.glow = {
 	light = { brightness = { 0.35, 1.4 }, reach = { 6, 14 }, angle = 80, offset = 0.6 }, -- light thrown outward
 }
 
--- Every ore's pieces glow on its open faces, the more the rarer it is (`strength` by rarity, 0 to 1;
--- each value below is a pair, weakest to strongest), as far as `far` studs. Close up its raised pieces
--- stand over them and are lit from within the same way.
-Looks.oreGlow = {
-	strength = { Common = 0.12, Uncommon = 0.25, Rare = 0.4, Epic = 0.55, Legendary = 0.7, Mythic = 0.85, Divine = 1, Celestial = 1 },
-	far = 420,
-	brightness = { 1.1, 3.2 }, transparency = { 0.5, 0 },
-	-- Close up, the raised pieces' own light.
-	raised = { brightness = { 1, 2.4 }, transparency = { 0.75, 0.15 } },
-}
-
 -- Glints: tiny sparkles on the raised pieces of the nearest ores. Each spot (picked from the
 -- drawing's highlights) is tilted a little differently and lights up only when it faces the
 -- camera, where the miner's lamp is, so glints wink on and off as you move. `window` is how

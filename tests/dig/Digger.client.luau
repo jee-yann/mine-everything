@@ -64,6 +64,239 @@ local origin = net:GetAttribute("Origin")
 local char = p.Character
 local root, head = char:WaitForChild("HumanoidRootPart"), char:WaitForChild("Head")
 
+-- DigPhoneCamera (run_dig.py --phone-camera): no dig. A touch screen (TestPhone) is in first person on the
+-- surface and down the mine; Settings offers Third person camera, which lets the camera out (a little
+-- way, at once) and back in when it's switched off. Screenshots in first and third person.
+if rep:GetAttribute("DigPhoneCamera") then
+	local camera = workspace.CurrentCamera
+	local move = rep:WaitForChild("MiningDigMove")
+	local Capture = game:GetService("CaptureService")
+	local notes = {}
+	local function fail(what) report:FireServer("FAIL: " .. what) end
+	local function away() return (camera.CFrame.Position - camera.Focus.Position).Magnitude end
+	local function go(where)
+		if not move:InvokeServer(where) then error("couldn't move to the " .. where) end
+		task.wait(2)
+	end
+	local function shot(name)
+		Capture:CaptureScreenshot(function() end)
+		step("shot " .. name)
+		task.wait(0.5)
+	end
+	go("surface")
+	if p.CameraMode ~= Enum.CameraMode.LockFirstPerson or away() > 1.5 then
+		return fail(string.format("a touch screen isn't in first person on the surface (%s, %.1f)", tostring(p.CameraMode), away()))
+	end
+	shot("first person on the surface")
+	go("mine")
+	if away() > 1.5 then return fail(string.format("a touch screen isn't in first person down the mine (%.1f)", away())) end
+	shot("first person in the mine")
+	table.insert(notes, "first person on the surface and down the mine")
+	-- Settings has the switch (P opens Settings).
+	input:SendKey(true, Enum.KeyCode.P)
+	task.wait(0.08)
+	input:SendKey(false, Enum.KeyCode.P)
+	local deadline = os.clock() + 4
+	local row
+	while os.clock() < deadline and not row do
+		row = p.PlayerGui.MiningHUD:FindFirstChild("Third person camera", true)
+		task.wait(0.1)
+	end
+	if not row then return fail("Settings has no Third person camera switch") end
+	input:SendKey(true, Enum.KeyCode.P)
+	task.wait(0.08)
+	input:SendKey(false, Enum.KeyCode.P)
+	table.insert(notes, "Settings offers Third person camera")
+	net.Action:FireServer("Preference", "ThirdPerson", true)
+	deadline = os.clock() + 4
+	while os.clock() < deadline and p:GetAttribute("ThirdPerson") ~= true do task.wait(0.1) end
+	task.wait(1.5)
+	if p.CameraMode ~= Enum.CameraMode.Classic or away() < 5 then
+		return fail(string.format("third person didn't let the camera out (%s, %.1f)", tostring(p.CameraMode), away()))
+	end
+	shot("third person in the mine")
+	table.insert(notes, string.format("third person: out to %.1f", away()))
+	net.Action:FireServer("Preference", "ThirdPerson", false)
+	deadline = os.clock() + 4
+	while os.clock() < deadline and p:GetAttribute("ThirdPerson") ~= false do task.wait(0.1) end
+	task.wait(1)
+	if p.CameraMode ~= Enum.CameraMode.LockFirstPerson or away() > 1.5 then
+		return fail(string.format("first person didn't come back (%.1f)", away()))
+	end
+	table.insert(notes, "and back to first person")
+	report:FireServer("PASS phone camera: " .. table.concat(notes, "; "))
+	return
+end
+
+-- DigFirstTrip (run_dig.py --first-trip, with --touch): no dig. A new miner on the dig floor sees a hand
+-- holding the Mine button; a tap on a block (Client init: tapInWorld, through the test hook) turns the
+-- view onto it and mines it; with the first block broken the hand goes. --phone runs it in first person.
+if rep:GetAttribute("DigFirstTrip") then
+	local notes = {}
+	local function fail(what) report:FireServer("FAIL: " .. what) end
+	if p:GetAttribute("ExpeditionStep") ~= "Dig" then return fail("not a new miner (step " .. tostring(p:GetAttribute("ExpeditionStep")) .. ")") end
+	if not rep:WaitForChild("MiningDigMove"):InvokeServer("mine") then return fail("couldn't go down the mine") end
+	task.wait(2.5)
+	local hand = p.PlayerGui:FindFirstChild("Coach hand", true)
+	local layer = p.PlayerGui:FindFirstChild("Mine coach")
+	if hand and not (layer and hand:IsDescendantOf(layer) and layer.DisplayOrder > p.PlayerGui.MiningHUD.DisplayOrder) then
+		return fail("the hand isn't on its own layer over the HUD")
+	end
+	if hand and not hand.Parent.Visible then hand = nil end
+	if not (hand and hand.Visible) then return fail("no hand on the Mine button for the first block") end
+	table.insert(notes, "a hand holds the Mine button")
+	-- While the hand holds it, the button's edge stays gold (and thicker), as when a thumb holds it.
+	local edge = p.PlayerGui.MiningHUD:FindFirstChild("Mine", true):FindFirstChild("Disc"):FindFirstChildOfClass("UIStroke")
+	local gold, deadline = false, os.clock() + 4
+	while os.clock() < deadline and not gold do
+		gold = edge ~= nil and edge.Thickness > 4 and edge.Color.R > 0.9 and edge.Color.B < 0.5
+		task.wait(0.03)
+	end
+	if not gold then return fail("the Mine button's edge never turned gold while the hand held it") end
+	task.wait(0.2)
+	if not (edge.Thickness > 4 and edge.Color.B < 0.5) then return fail("the gold edge didn't stay while the hand held") end
+	table.insert(notes, "its edge stays gold while held")
+	game:GetService("CaptureService"):CaptureScreenshot(function() end)
+	step("shot the hand on Mine")
+	task.wait(0.6)
+	-- A block to tap: within reach, its top in view and not hidden behind anything.
+	local camera = workspace.CurrentCamera
+	local sight = RaycastParams.new()
+	sight.FilterDescendantsInstances = { char }
+	local best, bestAt, bestDistance
+	for _, folder in game:GetService("CollectionService"):GetTagged(Config.MineBlockTag) do
+		for _, block in folder:GetChildren() do
+			if not block:IsA("BasePart") then continue end
+			local top = block.Position + Vector3.yAxis * (block.Size.Y / 2)
+			local distance = (top - head.Position).Magnitude
+			if distance < 6 or distance > 20 or (bestDistance and distance >= bestDistance) then continue end
+			local at, seen = camera:WorldToViewportPoint(top)
+			if not seen then continue end
+			local ray = camera:ViewportPointToRay(at.X, at.Y)
+			local hit = workspace:Raycast(ray.Origin, ray.Direction * 200, sight)
+			if hit and hit.Instance == block then best, bestAt, bestDistance = block, Vector2.new(at.X, at.Y), distance end
+		end
+	end
+	if not best then return fail("no block in view to tap") end
+	local mined = p:GetAttribute("Mined") or 0
+	p.PlayerScripts:WaitForChild("Client"):WaitForChild("MiningTestTap"):Fire(bestAt)
+	step(string.format("tap %s at %s, camera %.1f from its focus", best.Name, tostring(best.Position - origin),
+		(camera.CFrame.Position - camera.Focus.Position).Magnitude))
+	local deadline = os.clock() + 6
+	while os.clock() < deadline and not (best.Parent == nil and (p:GetAttribute("Mined") or 0) > mined) do task.wait(0.1) end
+	if best.Parent ~= nil or (p:GetAttribute("Mined") or 0) <= mined then return fail("a tap on a " .. best.Name .. " didn't mine it") end
+	table.insert(notes, string.format("a tap mined the %s %.0f studs off", best.Name, bestDistance))
+	task.wait(1)
+	if hand.Parent.Visible then return fail("the hand stayed after the first block") end
+	table.insert(notes, "the hand goes after the first block")
+	report:FireServer("PASS first trip: " .. table.concat(notes, "; "))
+	return
+end
+
+-- DigSale (run_dig.py --sale): no dig. A new miner with a full starter pack (the HUD still part way in,
+-- no wallet yet) is taken to the Sell counter. The first sale is one tap: the prompt sells at once, with
+-- no hold and no menu. The cash-in plays (screenshots through it, in tmp-capture-storage): gems out
+-- of the miner, the total counting up, the punch with its FIRST SALE! stamp, then the coins into the
+-- wallet, which comes in with them. After it, a tap opens the menu again.
+if rep:GetAttribute("DigSale") then
+	local Capture = game:GetService("CaptureService")
+	local notes = {}
+	local safe = p.PlayerGui.MiningHUD.SafeArea
+	local hudRoot = safe.HUD
+	local function fail(what) report:FireServer("FAIL: " .. what) end
+	if p:GetAttribute("ExpeditionStep") ~= "Sell" or (p:GetAttribute("Used") or 0) == 0 then
+		return fail("not a first-trip miner with a full pack (step " .. tostring(p:GetAttribute("ExpeditionStep")) .. ")")
+	end
+	if hudRoot.Wallet.Visible then return fail("the wallet shows before the first sale") end
+	-- The first trip's wall in the mine doorway (Client.FirstTripGate): with ore to sell, a miner out in
+	-- front can't walk back in, and is told why; one inside walks straight out.
+	local origin, entrance = net:GetAttribute("Origin"), net:GetAttribute("Entrance")
+	local humanoid = char:WaitForChild("Humanoid")
+	local front, hall = entrance + Vector3.zAxis * 6, Vector3.new(origin.X, entrance.Y, origin.Z - 14)
+	local function walk(from, to, seconds)
+		char:PivotTo(CFrame.lookAt(from, Vector3.new(to.X, from.Y, to.Z)))
+		task.wait(0.5)
+		humanoid:MoveTo(to)
+		local deadline = os.clock() + seconds
+		while os.clock() < deadline and ((root.Position - to) * Vector3.new(1, 0, 1)).Magnitude > 3 do task.wait(0.1) end
+		return (root.Position - origin).Z
+	end
+	local function said(text)
+		for _, item in safe:GetDescendants() do
+			if item:IsA("TextLabel") and item.Visible and item.Text == text then return true end
+		end
+		return false
+	end
+	do
+		char:PivotTo(CFrame.new(front))
+		task.wait(0.5)
+		local gate = workspace:FindFirstChild("First trip gate")
+		step(string.format("gate: entrance %s from the origin, front z %.1f, wall %s shut %s", tostring(entrance - origin),
+			(front - origin).Z, if gate then tostring(gate.Position - origin) else "none", tostring(gate and gate.CanCollide)))
+	end
+	local stopped = walk(front, hall, 4)
+	if stopped < -1.4 then return fail(string.format("a miner with ore to sell walked back into the mine (z %.1f)", stopped)) end
+	if not said("Sell your rocks first") then return fail("bumping the doorway didn't say to sell first") end
+	table.insert(notes, string.format("the doorway stops a miner with ore to sell (z %.1f) and says to sell first", stopped))
+	local out = walk(hall, front, 6)
+	if out < 2 then return fail(string.format("a miner in the mine couldn't walk out (z %.1f)", out)) end
+	table.insert(notes, "a miner inside walks out")
+	if not rep:WaitForChild("MiningDigToSell"):InvokeServer() then return fail("couldn't reach the Sell counter") end
+	task.wait(2)
+	local prompt
+	for _, item in game:GetService("CollectionService"):GetTagged("OreSellPrompt") do prompt = item end
+	if not prompt then return fail("no Sell prompt") end
+	if prompt.HoldDuration ~= 0 or prompt.ActionText ~= "Sell pack" then
+		return fail(string.format("the first sale isn't one tap (hold %s, %q)", tostring(prompt.HoldDuration), prompt.ActionText))
+	end
+	table.insert(notes, "one-tap prompt reads " .. prompt.ObjectText)
+	local value = p:GetAttribute("BagValue")
+	local started = os.clock()
+	prompt:InputHoldBegin()
+	task.wait(0.05)
+	prompt:InputHoldEnd()
+	local seen = {}
+	local function look()
+		if safe:FindFirstChild("Sale gem") then seen.gems = true end
+		local receipt = safe:FindFirstChild("Sale receipt")
+		if receipt then
+			seen.receipt = true
+			local ribbon = receipt:FindFirstChild("Stamp")
+			if ribbon then seen.stamp = ribbon:FindFirstChildOfClass("TextLabel").Text end
+		end
+		if hudRoot.Wallet.Visible then seen.wallet = seen.wallet or os.clock() - started end
+		if safe.ShopOverlay.Visible then seen.menu = true end
+	end
+	for _, moment in { { "gems flying", 0.45 }, { "counting up", 0.85 }, { "the punch", 1.3 }, { "coins to the wallet", 2 }, { "after", 3.4 } } do
+		while os.clock() - started < moment[2] do
+			look()
+			task.wait()
+		end
+		Capture:CaptureScreenshot(function() end)
+		step("shot " .. moment[1])
+		table.insert(notes, "shot " .. moment[1])
+	end
+	look()
+	if (p:GetAttribute("Used") or 0) ~= 0 or (p:GetAttribute("Gold") or 0) < value then
+		return fail(string.format("one tap didn't sell the pack (used %s, gold %s of %s)", tostring(p:GetAttribute("Used")), tostring(p:GetAttribute("Gold")), tostring(value)))
+	end
+	if p:GetAttribute("ExpeditionStep") ~= "Upgrade" then return fail("the sale didn't move the trip on") end
+	if seen.menu then return fail("the first sale opened the menu") end
+	if not (seen.receipt and seen.gems) then return fail("no cash-in (receipt " .. tostring(seen.receipt) .. ", gems " .. tostring(seen.gems) .. ")") end
+	if seen.stamp ~= "FIRST SALE!" then return fail("no FIRST SALE! stamp (" .. tostring(seen.stamp) .. ")") end
+	if not seen.wallet then return fail("the wallet never came in") end
+	table.insert(notes, string.format("sold %d G in one tap; gems, the FIRST SALE! stamp; the wallet in at %.1fs", p:GetAttribute("Gold"), seen.wallet))
+	if prompt.HoldDuration == 0 or prompt.ActionText ~= "Tap to choose ores" then
+		return fail(string.format("after the first sale the prompt stayed one tap (hold %s, %q)", tostring(prompt.HoldDuration), prompt.ActionText))
+	end
+	table.insert(notes, "then the prompt holds to sell and taps for the menu")
+	local gate = workspace:FindFirstChild("First trip gate")
+	if not (gate and gate.CanCollide) then return fail("the doorway opened before the first upgrade was bought") end
+	table.insert(notes, "the doorway stays shut until the upgrade is bought")
+	report:FireServer("PASS sale: " .. table.concat(notes, "; "))
+	return
+end
+
 -- DigCaves (run_dig.py --caves): no dig. The big caves (Shared.Caves) are in this mine; the server
 -- checks their rock (Driver). Here: a new miner starts at the mine door with only the guide's words on
 -- screen; a screenshot of the hall; then down to a cave far below, broken into as a miner would, with

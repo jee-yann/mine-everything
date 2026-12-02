@@ -70,14 +70,22 @@ function Aura.start(player, hud)
 	local function cancelTap()
 		pendingTap = nil
 	end
+	-- The first trip's first sale is one tap (or E): no hold and no menu, the whole pack sold at once.
+	-- After it, a tap opens the menu and a hold sells the pack. The server's own hold and words are kept.
+	local firstSale = { Dig = true, Ore = true, Sell = true }
+	local served = {}
 	local function updateSellPrompt(prompt)
+		served[prompt] = served[prompt] or { hold = prompt.HoldDuration, action = prompt.ActionText }
+		local quick = firstSale[player:GetAttribute("ExpeditionStep")] == true
+		prompt.HoldDuration = if quick then 0 else served[prompt].hold
+		prompt.ActionText = if quick then "Sell pack" else served[prompt].action
 		prompt.Enabled = not hud.overlay.Visible
 		local blocks = player:GetAttribute("Used") or 0
 		local value = (player:GetAttribute("BagValue") or 0) * Rebirth.saleMultiplier(player)
 		prompt.ObjectText = if blocks == 0
 			then "Pack empty"
 			else string.format(
-				"Hold to sell %s %s · +%s G",
+				if quick then "%s %s · +%s G" else "Hold to sell %s %s · +%s G",
 				W.goldAmount(blocks),
 				if blocks == 1 then "block" else "blocks",
 				W.goldAmount(value)
@@ -89,7 +97,7 @@ function Aura.start(player, hud)
 			updateSellPrompt(prompt)
 		end
 	end
-	for _, attribute in { "Used", "BagValue", "DoubleGold", "Rebirths" } do
+	for _, attribute in { "Used", "BagValue", "DoubleGold", "Rebirths", "ExpeditionStep" } do
 		player:GetAttributeChangedSignal(attribute):Connect(refreshSellPrompts)
 	end
 	refreshSellPrompts()
