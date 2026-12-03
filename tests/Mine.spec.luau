@@ -45,6 +45,10 @@ do
 	local quote = Purity.quote(gold, 3, stock, 2, false)
 	assert(quote == 200 and Profile.value(miner.bag, miner.grades) == quote + 160)
 	assert(Profile.sell(miner, 2, "Gold", 2) == quote * 2 and miner.bag.Gold == 1)
+	-- A second tap asking for more than is left sells nothing, and says nothing was kept either
+	-- (the server compares that count, so it must be a number).
+	local none, noAward, noneSold, noneKept = Profile.sell(miner, 2, "Gold", 2)
+	assert(none == 0 and noAward == nil and noneSold == 0 and noneKept == 0 and miner.bag.Gold == 1)
 	assert(not miner.grades.Gold["98"] and saved.grades.Gold["98"] == 1)
 	local restored = Data.claim({profile = saved}, "rejoin-assay", 1050).profile
 	assert(Profile.used(restored) == 3 and restored.bestPurity.Gold == 100)
