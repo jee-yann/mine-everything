@@ -131,6 +131,76 @@ if rep:GetAttribute("DigCaves") then
 				hits / rays * 100, opened))
 	end)
 end
+-- DigBore (run_dig.py --bore): every cut also empties the three cells under it, two to four blocks
+-- down, as a Bore enchant does: rock a fast miner's screen is already showing as stand-ins.
+if rep:GetAttribute("DigBore") then
+	task.spawn(function()
+		while not (world and world.ready) do task.wait(0.1) end
+		local excavate = world.excavate
+		function world.excavate(self, selected)
+			local loot, finds = excavate(self, selected)
+			for _, point in selected do
+				local cell = self.grid:cellAt(point)
+				self.removed += self.grid:hollowMany({ cell - Vector3.yAxis * 2, cell - Vector3.yAxis * 3, cell - Vector3.yAxis * 4 })
+			end
+			return loot, finds
+		end
+	end)
+end
+-- DigCaveFall (run_dig.py --cave-fall): the mine has the big caves, and the miner digs straight down
+-- from the dig floor into one. The cave's blocks reach the miner's device late, as they do on a slow
+-- phone when breaking in builds hundreds at once: every block the server builds below the cave's roof
+-- is held back from them for DigCaveDelay seconds.
+if rep:GetAttribute("DigCaveFall") then
+	rep:SetAttribute("TestCaves", true)
+	task.spawn(function()
+		while not (world and world.ready) do task.wait(0.1) end
+		local grid = world.grid
+		local caves = grid.geology.caves
+		local air = Enum.Material.Air
+		local function cell(x, row, z) return Vector3.new(x, -1 - row, z) end
+		-- A dig-floor column with solid rock down to a cavern at least four blocks tall.
+		local found
+		for row = 8, 60 do
+			for x = -4, 3 do
+				for z = -10, -2 do
+					if not found and caves:cavern(x, row, z) then
+						local solid = true
+						for above = 0, row - 1 do
+							if grid.geology:material(cell(x, above, z)) == air then solid = false break end
+						end
+						local tall = 0
+						while caves:open(x, row + tall, z) do tall += 1 end
+						if solid and tall >= 4 then found = { x = x, z = z, row = row, tall = tall } end
+					end
+				end
+			end
+			if found then break end
+		end
+		if not found then
+			rep:SetAttribute("DigCaveFallSpot", "none")
+			return
+		end
+		-- The cave's own blocks (its roof row and down), not the rock the miner digs to reach it.
+		local roof = grid:center(cell(0, found.row, 0)).Y + 1
+		local holding = Instance.new("Folder")
+		holding.Name, holding.Parent = "Held back", game:GetService("ServerStorage")
+		local held = {}
+		local delay = rep:GetAttribute("DigCaveDelay") or 2.5
+		grid.folder.ChildAdded:Connect(function(part)
+			if not part:IsA("BasePart") or held[part] or part.Position.Y > roof then return end
+			held[part] = true
+			task.defer(function()
+				if part.Parent ~= grid.folder then return end
+				part.Parent = holding
+				task.delay(delay, function()
+					if part.Parent == holding then part.Parent = grid.folder end
+				end)
+			end)
+		end)
+		rep:SetAttribute("DigCaveFallSpot", string.format("%d,%d,%d,%d", found.x, found.z, found.row, found.tall))
+	end)
+end
 -- DigSale: the miner is taken to the Sell counter (the client taps its prompt), with the first trip's
 -- step-by-step HUD.
 if rep:GetAttribute("DigSale") then

@@ -295,6 +295,11 @@ local function inSight(camera, position)
 	return visible and point.Z > 0 and math.abs(point.X / size.X - 0.5) < 0.38 and math.abs(point.Y / size.Y - 0.5) < 0.42
 end
 
+-- Turns the camera to the guide's goal on the surface (the Sell counter, or Upgrades), if it has one.
+function Guide:faceGoal()
+	if self.goal then self:turnTo(self.goal.position, self.motion ~= false) end
+end
+
 -- Turns the camera round the miner to face `position` (its tilt stays), smoothly unless motion is off.
 function Guide:turnTo(position, motion)
 	local camera = workspace.CurrentCamera

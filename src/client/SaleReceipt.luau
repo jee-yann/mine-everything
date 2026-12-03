@@ -5,6 +5,9 @@
 -- wallet (Client.GoldFlow), so the sale reads first. A first sale and a best yet get a stamp, and a
 -- gold bonus (rebirths, Double Gold) a ×2 chip. Coins also burst up off the miner in the world
 -- (Celebrate.payday).
+-- A sale held at the counter starts the moment the hold completes, from the pack's value on this
+-- screen (`early`), without waiting for the server: its word (Receipt:settle) puts the real total in
+-- before the punch, or takes the receipt away if the sale wasn't made.
 -- In an open shop (selling from the menu) it is smaller and sits above the card, without gems or the
 -- kick. With menu motion off the total just shows and goes.
 local Run = game:GetService("RunService")
@@ -223,9 +226,10 @@ function Receipt:gem(ore, start, target, delay, landed)
 	end)
 end
 
-function Receipt:show(amount, quantity, _, ore)
+function Receipt:show(amount, quantity, _, ore, early)
 	self.serial += 1
 	local serial = self.serial
+	self.live = nil
 	local hud = self.hud
 	local player = hud.player
 	if self.panel then self.panel:Destroy() end
@@ -287,6 +291,7 @@ function Receipt:show(amount, quantity, _, ore)
 	end
 	show(if motion then 0 else amount)
 	local bonus = bonusText(player)
+	local punched = false
 
 	-- How long until the punch, and the coins leave for the wallet a moment after it.
 	local gemStart
@@ -318,6 +323,7 @@ function Receipt:show(amount, quantity, _, ore)
 	end
 	local function punch()
 		if self.serial ~= serial or not payout.Parent then return end
+		punched = true
 		show(amount)
 		if not motion then return end
 		payoutScale.Scale = 1.55
@@ -391,6 +397,19 @@ function Receipt:show(amount, quantity, _, ore)
 			end)
 		end
 	end
+	if early then
+		-- The server's word on this sale: the real total (and count) in its place, or no sale at all.
+		self.live = {
+			serial = serial,
+			at = os.clock(),
+			settle = function(real, count)
+				amount, quantity = real, count
+				self.best = math.max(self.best, real)
+				sold.Text = string.upper(string.format("Sold %s %s", W.goldAmount(count), ore or (if count == 1 then "block" else "blocks")))
+				if punched or not motion then show(real) end
+			end,
+		}
+	end
 	-- The receipt stays while its coins are leaving.
 	local stay = punchAt + (if motion then 0.45 + math.max(0.7, seconds * 0.75) else 1.95)
 	task.delay(stay, function()
@@ -405,4 +424,25 @@ function Receipt:show(amount, quantity, _, ore)
 		end)
 	end)
 end
+-- The server's word on a sale this screen started early (show's `early`): `amount` gold for
+-- `quantity` blocks, or nothing sold (amount nil or 0), when the receipt goes. Returns whether there
+-- was such a sale waiting for it.
+function Receipt:settle(amount, quantity)
+	local live = self.live
+	self.live = nil
+	if not live or live.serial ~= self.serial or os.clock() - live.at > 4 then return false end
+	if amount and amount > 0 then
+		live.settle(amount, quantity)
+	else
+		self.serial += 1
+		if self.panel then
+			fadeAll(self.panel, 0.2)
+			local panel = self.panel
+			self.panel = nil
+			task.delay(0.25, function() panel:Destroy() end)
+		end
+	end
+	return true
+end
+
 return Receipt
