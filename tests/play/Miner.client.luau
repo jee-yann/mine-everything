@@ -177,9 +177,10 @@ local function test()
 			local camera = workspace.CurrentCamera
 			local stage = camera:WaitForChild("Mine origins set", 4)
 			local resonance = opening:WaitForChild("Star harmonics", 4)
-			-- The sets arrive behind the opening's black before the film can build its scenes.
 			local acousticRig = camera:WaitForChild("Cinematic sound sources", 25)
-			assert(p.PlayerGui:FindFirstChild("Film sets"), "the film's sets arrived for the film")
+			-- The sets arrive behind the opening's black before the film can build its scenes (the sound
+			-- rig above is made first, so they may still be on their way).
+			assert(p.PlayerGui:WaitForChild("Film sets", 30), "the film's sets arrived for the film")
 			assert(stage and camera.CameraType == Enum.CameraType.Scriptable)
 			assert(
 				resonance.SoundGroup == song.SoundGroup
@@ -647,7 +648,7 @@ local function test()
 			assert(math.abs(equipment.AbsolutePosition.X + equipment.AbsoluteSize.X - right) <= 1, "stats align with Menu")
 		end
 		if rails then
-			-- Phones: Power, Speed, Bag and the level ring share one row.
+			-- Phones: the pick, the Bag and the level ring share one row.
 			assert(math.abs(ring.AbsolutePosition.Y - equipment.AbsolutePosition.Y) <= 2, "level in the stats row")
 		else
 			assert(ring.AbsolutePosition.Y >= equipment.AbsolutePosition.Y + equipment.AbsoluteSize.Y, "separate level row")
@@ -761,21 +762,21 @@ local function test()
 		local close = if page == "Skills" then overlay["Skill map"]["Map header"].Close else (wide or menu).Marquee.Close
 		assert(close.Visible and close.Modal, page .. " must release the first-person pointer")
 		if page == "Gear" and r:GetAttribute("CheckSwing") then
-			for key, price in { Speed = 30, Power = 8, Capacity = 8 } do
+			-- The Workshop sells the Pickaxe and the Backpack (its rows named "Pickaxe" and "Capacity"); a pick's speed comes with the pick.
+			assert(not menu.Listings:FindFirstChild("Speed"), "no Speed upgrade in the Workshop")
+			for key, price in { Pickaxe = 8, Capacity = 8 } do
 				local row = menu.Listings[key]
 				waitFor(function()
 					return row.Requirements.ContentText == "0 / " .. price .. " G" and row.Requirements.TextFits
 						and row.Action.Text == "Need " .. price .. " G" and row.Action.Interactable
 				end, 2, "gold cost of " .. key .. " for a new miner")
 			end
-			local benefit = menu.Listings.Power.Benefit
+			local benefit = menu.Listings.Pickaxe.Benefit
 			assert(benefit.Text:sub(1, 12) == "Mines Copper" and benefit.TextFits, benefit.Text)
-			assert(benefit.AbsolutePosition.X + benefit.AbsoluteSize.X <= menu.Listings.Power.Action.AbsolutePosition.X)
+			assert(benefit.AbsolutePosition.X + benefit.AbsoluteSize.X <= menu.Listings.Pickaxe.Action.AbsolutePosition.X)
 			assert(menu.Marquee.Purse.Visible, "the workshop shows what the miner can spend")
-			-- Speed says how much faster the next level is; the Backpack, how many slots it adds.
-			local speedText, packText = menu.Listings.Speed.Benefit, menu.Listings.Capacity.Benefit
-			assert(speedText.ContentText:find("0.90→", 1, true) and speedText.ContentText:find("s Starfall", 1, true)
-				and speedText.ContentText:find("%", 1, true) and speedText.TextFits, speedText.ContentText)
+			-- The Backpack says how many slots it adds.
+			local packText = menu.Listings.Capacity.Benefit
 			assert(packText.ContentText:find("8 → 16 blocks", 1, true) and packText.ContentText:find("+8", 1, true)
 				and packText.TextFits, packText.ContentText)
 		end
@@ -1643,7 +1644,9 @@ local function test()
 		return p:GetAttribute("Used") == 0 and p:GetAttribute("Gold") == saleGold and safe:FindFirstChild("Sale receipt")
 	end, 4, "one tap sells the whole first pack")
 	assert(not overlay.Visible, "the first sale opens no menu")
-	assert(p:GetAttribute("ExpeditionStep") == "Upgrade", "sale advanced the expedition")
+	-- The step can reach this client a moment after the gold.
+	waitFor(function() return p:GetAttribute("ExpeditionStep") == "Upgrade" end, 2,
+		"sale advanced the expedition")
 	-- From then on a tap opens the menu and a hold sells the pack.
 	waitFor(function()
 		return sellPrompt.HoldDuration > 0 and sellPrompt.ActionText == "Tap to choose ores"
@@ -1683,7 +1686,7 @@ local function test()
 	task.wait(0.3)
 	assert(p:GetAttribute("HeldCoal") == 0 and p:GetAttribute("Gold") == saleGold)
 	visit("Gear", true)
-	for key, price in { Speed = 30, Power = 8, Capacity = 8 } do
+	for key, price in { Pickaxe = 8, Capacity = 8 } do
 		waitFor(function()
 			local gear = menu.Listings:FindFirstChild(key)
 			local affordable = saleGold >= price
@@ -1698,8 +1701,10 @@ local function test()
 			assert(suggested == key and price == upgrades.price(key, 1))
 		end
 		local pick = upgrades.onboardingPick(saleGold)
-		expectGuideArrow(menu.Listings[pick].Action)
-		local other = if pick == "Power" then "Capacity" else "Power"
+		-- The Workshop's rows go by their labels: the Pickaxe (Power) and Capacity.
+		local rows = { Power = "Pickaxe", Capacity = "Capacity" }
+		expectGuideArrow(menu.Listings[rows[pick]].Action)
+		local other = if pick == "Power" then "Capacity" else "Pickaxe"
 		assert(not menu.Listings[other].Action:FindFirstChild("Guide highlight"), "only one upgrade cue at a time")
 	end
 	-- The guide points at the Copper Pick; this miner buys the Backpack instead (the rest of the test
