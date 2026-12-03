@@ -8,7 +8,7 @@ Island.__index = Island
 local V, CF = Vector3.new, CFrame.new
 
 function Island.new(stage, base, live)
-	local set = script.Parent.CoveChronicle:Clone()
+	local set = require(script.Parent.Sets).get("CoveChronicle"):Clone()
 	set.Name = "Ancient Citrine Cove"
 	set:PivotTo(base)
 	local vault = Instance.new("Folder")
@@ -79,7 +79,7 @@ function Island:prepareReplica()
 	if self.replaySite then
 		return
 	end
-	local replica = script.Parent.CoveReplay:Clone()
+	local replica = require(script.Parent.Sets).get("CoveReplay"):Clone()
 	replica:PivotTo(self.base)
 	self.replaySite, self.replayFloor = replica["Present-day cove"], replica.Present_EditFace
 	self.replaySite.Parent, self.replayFloor.Parent = self.vault, self.vault

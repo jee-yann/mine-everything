@@ -31,7 +31,6 @@ function data.open(player)
 	top("Capacity")
 	if rep:GetAttribute("DigTopGear") then
 		top("Power")
-		top("Speed")
 	end
 	session.profile = data.claim({ profile = saved }, session.token, os.time()).profile
 	return session

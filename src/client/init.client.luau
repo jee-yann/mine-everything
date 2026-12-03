@@ -1308,7 +1308,7 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 	local duration = Skills.cutTime(
-		Upgrades.items.Speed.values[player:GetAttribute("Speed") or 1]
+		Upgrades.swing[player:GetAttribute("Power") or 1]
 			* Rebirth.cutMultiplier(player:GetAttribute("Rebirths") or 0),
 		aimOre,
 		Config.strength(target.Y - origin.Y),

@@ -94,7 +94,7 @@ function Col.upgrade(p)
 		return
 	end
 	local col = Col.new()
-	local hadAura = p.levels and (p.levels.Speed > 1 or p.levels.Power > 1 or p.levels.Capacity > 1)
+	local hadAura = p.levels and ((p.levels.Speed or 1) > 1 or p.levels.Power > 1 or p.levels.Capacity > 1)
 	if hadAura then
 		col.cos.Comet = true
 		col.intro = true

@@ -163,6 +163,10 @@ local function test()
 				end
 				return film
 			end
+			-- The film's 17,000-part sets are not in what a miner downloads (src/film, ServerStorage):
+			-- the server sends them only to a miner who plays the film, and takes them back after it.
+			assert(not p.PlayerScripts.Client.Starfall:FindFirstChild("CoveChronicle")
+				and not p.PlayerGui:FindFirstChild("Film sets"), "no film sets before the film")
 			local opening = watchFromSettings()
 			local top = opening:WaitForChild("Top matte", 2)
 			local bottom = opening:WaitForChild("Bottom matte", 2)
@@ -173,7 +177,9 @@ local function test()
 			local camera = workspace.CurrentCamera
 			local stage = camera:WaitForChild("Mine origins set", 4)
 			local resonance = opening:WaitForChild("Star harmonics", 4)
-			local acousticRig = camera:WaitForChild("Cinematic sound sources", 4)
+			-- The sets arrive behind the opening's black before the film can build its scenes.
+			local acousticRig = camera:WaitForChild("Cinematic sound sources", 25)
+			assert(p.PlayerGui:FindFirstChild("Film sets"), "the film's sets arrived for the film")
 			assert(stage and camera.CameraType == Enum.CameraType.Scriptable)
 			assert(
 				resonance.SoundGroup == song.SoundGroup
@@ -370,6 +376,7 @@ local function test()
 					and not camera:FindFirstChild("Light through ash")
 					and not camera:FindFirstChild("Cinematic sound sources")
 			end, 16, "opening returns camera and HUD")
+			waitFor(function() return not p.PlayerGui:FindFirstChild("Film sets") end, 5, "the film's sets go after the film")
 			waitFor(function() return math.abs(gameplayEffects.Volume - effects.Volume) < 0.001 end, 2, "gameplay sound restored after film")
 			-- The other miner waits for this, so the two stay in step.
 			r:FireServer("filmWatched")
@@ -578,7 +585,7 @@ local function test()
 	local ring = controls["Level progress"]
 	assert(ring:IsA("GuiButton") and ring:FindFirstChild("XP segment"), "interactive XP ring")
 	assert(wallet.BackgroundTransparency == 1 and gui.SafeArea.HUD.Location.BackgroundTransparency == 1)
-	for _, key in { "Power", "Speed", "Capacity" } do
+	for _, key in { "Power", "Capacity" } do
 		assert(controls.Equipment[key]:FindFirstChild(key .. " icon"), "equipment icon " .. key)
 	end
 	assert(gui.SafeArea.HUD["Menu buttons"]:FindFirstChild("Achievements") and gui.SafeArea.HUD["Reward buttons"]:FindFirstChild("Playtime"))
@@ -699,7 +706,7 @@ local function test()
 			Bags = "FishBucket",
 			ShopPasses = "Double Gold",
 			Achievements = "Once Is Luck, Twice Is Skill",
-			Gear = "Speed",
+			Gear = "Pickaxe",
 			Jobs = "First strike",
 			Pack = "Stone",
 			Supplies = "Survey flare",
@@ -1207,7 +1214,7 @@ local function test()
 						tostring(p:GetAttribute("Mined")), tostring(used)))
 				end
 				n.Swing:FireServer(true, at, Vector3.yAxis)
-				task.wait(ores.cutTime(require(game.ReplicatedStorage.Shared.Upgrades).items.Speed.values[1], material) + 0.18)
+				task.wait(ores.cutTime(require(game.ReplicatedStorage.Shared.Upgrades).swing[1], material) + 0.18)
 				n.Mine:FireServer(at, Vector3.yAxis, 1, 1)
 				waitFor(function()
 					return p:GetAttribute("Used") == used + 1
@@ -1432,7 +1439,7 @@ local function test()
 		assert(hit and hit.Instance.Position == at and hit.Instance.Name == "Stone", "underground workface")
 		local target = hit.Instance
 		n.Swing:FireServer(true, at, Vector3.zAxis)
-		task.wait(ores.cutTime(require(game.ReplicatedStorage.Shared.Upgrades).items.Speed.values[1], ores.byName[target.Name]) + 0.15)
+		task.wait(ores.cutTime(require(game.ReplicatedStorage.Shared.Upgrades).swing[1], ores.byName[target.Name]) + 0.15)
 		n.Mine:FireServer(at, Vector3.zAxis, 1, 1)
 		waitFor(function()
 			return not target.Parent
@@ -1555,7 +1562,7 @@ local function test()
 			return
 		end
 		n.Swing:FireServer(true, best, side)
-		task.wait(ores.cutTime(require(game.ReplicatedStorage.Shared.Upgrades).items.Speed.values[1], material) + 0.05)
+		task.wait(ores.cutTime(require(game.ReplicatedStorage.Shared.Upgrades).swing[1], material) + 0.05)
 		n.Mine:FireServer(best, side, count, 2 ^ count - 1)
 		n.Swing:FireServer(false)
 	end

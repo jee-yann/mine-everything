@@ -555,7 +555,7 @@ do
 	-- The pick it gives is the best the miner's rebirths allow, and gold is for trying the workshop.
 	local fresh = Profile.new()
 	Test.run(ctx, player, fresh, { "pick" })
-	assert(fresh.levels.Power == Upgrades.starcaller and fresh.levels.Speed == #Upgrades.items.Speed.values, "no deep pick without rebirths")
+	assert(fresh.levels.Power == Upgrades.starcaller and fresh.levels.Speed == nil, "no deep pick without rebirths")
 	Test.run(ctx, player, fresh, { "rebirths", "5" })
 	Test.run(ctx, player, fresh, { "pick" })
 	assert(fresh.levels.Power == Upgrades.starcaller + 2, "Rebirth 5 allows the second deep pick")

@@ -20,7 +20,7 @@ local Profile = {}
 function Profile.new()
 	return {
 		version = 1,
-		progression = 5,
+		progression = 6,
 		crateLevel = 1,
 		introSeen = false,
 		firstTrip = {},
@@ -40,7 +40,7 @@ function Profile.new()
 		hasteCuts = 0,
 		stoneChips = 0,
 		pulses = 0,
-		levels = { Speed = 1, Power = 1, Capacity = 1 },
+		levels = { Power = 1, Capacity = 1 },
 		bag = {},
 		grades = {},
 		bestPurity = {},
@@ -116,6 +116,8 @@ function Profile.used(p)
 end
 
 function Profile.stat(p, key)
+	-- Mining speed comes with the pick: seconds per plain stone for the Power level.
+	if key == "Speed" then return Upgrades.swing[p.levels.Power] end
 	local base = Upgrades.items[key].values[p.levels[key]]
 	-- `bigPack` is set while the miner owns the Bigger Pack pass. It is never saved.
 	return if key == "Capacity" then math.floor(Skills.capacity(base, p.skills) * (if p.bigPack then 1.5 else 1)) else base
@@ -123,7 +125,7 @@ end
 
 function Profile.hasUpgrade(p)
 	-- Rebirths reset the levels. A reborn miner keeps the aura and does not repeat the first expedition.
-	return p.levels.Speed > 1 or p.levels.Power > 1 or p.levels.Capacity > 1 or (p.rebirths or 0) > 0
+	return p.levels.Power > 1 or p.levels.Capacity > 1 or (p.rebirths or 0) > 0
 end
 
 -- What Analytics needs worked out from the profile.
@@ -253,9 +255,15 @@ function Profile.valid(p)
 		return false
 	end
 	for _, k in Upgrades.order do
-		-- Saves from before the 30-level Speed curve (progression 3) may hold up to the old 100.
-		local most = if k == "Speed" and (p.progression or 1) < 3 then 100 else #Upgrades.items[k].values
-		if not integer(p.levels[k], most) or p.levels[k] < 1 then
+		if not integer(p.levels[k], #Upgrades.items[k].values) or p.levels[k] < 1 then
+			return false
+		end
+	end
+	-- The retired Speed upgrade, in saves from before progression 6 (up to the old 100 levels before
+	-- progression 3). Progression 6 refunds it and drops it.
+	if p.levels.Speed ~= nil then
+		local most = if (p.progression or 1) < 3 then 100 else #Upgrades.retiredSpeed
+		if not integer(p.levels.Speed, most) or p.levels.Speed < 1 then
 			return false
 		end
 	end
@@ -454,6 +462,15 @@ function Profile.upgradeSave(p)
 		end
 		p.progression = 5
 	end
+	-- Speed is no longer bought: it comes with the pick (Upgrades.swing). Every Speed level bought
+	-- this run comes back as gold, at the price it was bought for.
+	if p.progression < 6 then
+		for level = 1, (p.levels.Speed or 1) - 1 do
+			p.gold += Upgrades.retiredSpeedPrice(level)
+		end
+		p.levels.Speed = nil
+		p.progression = 6
+	end
 	p.crateLevel = p.crateLevel or 1
 	p.viewed = p.viewed or {}
 	p.skills = p.skills or {}
@@ -650,7 +667,7 @@ function Profile.rebirth(p)
 	local crates = Rebirth.crates(p.rebirths)
 	p.col.items.StarfallGeode = (p.col.items.StarfallGeode or 0) + crates
 	p.bag, p.grades = {}, {}
-	p.levels = { Speed = 1, Power = 1, Capacity = 1 }
+	p.levels = { Power = 1, Capacity = 1 }
 	p.flares, p.temper = 0, 0
 	p.supplies, p.charges = {}, {}
 	-- Bag skins that come with a rebirth count (Collectibles.bags `rebirth`): unlocked and worn.

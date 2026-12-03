@@ -672,6 +672,34 @@ local function action(player, key, option, value)
 		Analytics.shopOpened(player)
 		return
 	end
+	-- The intro film's sets (17,000 parts, src/film) go to one miner, only while they watch it: a
+	-- holder in their PlayerGui replicates to them alone (see src/client/Starfall/Sets.luau).
+	if key == "FilmSets" then
+		local gui = player:FindFirstChildOfClass("PlayerGui")
+		local sets = game:GetService("ServerStorage"):FindFirstChild("FilmSets")
+		-- Cloning 17,000 parts is real work: at most once every 20 seconds a miner.
+		local now = os.clock()
+		if gui and sets and not gui:FindFirstChild("Film sets") and now >= (s.filmSetsAt or 0) then
+			s.filmSetsAt = now + 20
+			local holder = Instance.new("ScreenGui")
+			holder.Name, holder.Enabled, holder.ResetOnSpawn = "Film sets", false, false
+			local count = 0
+			for _, set in sets:GetChildren() do
+				local copy = set:Clone()
+				count += 1 + #copy:GetDescendants()
+				copy.Parent = holder
+			end
+			holder:SetAttribute("Count", count)
+			holder.Parent = gui
+		end
+		return
+	end
+	if key == "FilmSetsDone" then
+		local gui = player:FindFirstChildOfClass("PlayerGui")
+		local holder = gui and gui:FindFirstChild("Film sets")
+		if holder then holder:Destroy() end
+		return
+	end
 	if key == "IntroSeen" then
 		s.profile.introSeen = true
 		player:SetAttribute("IntroSeen", true)

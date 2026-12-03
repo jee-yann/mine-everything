@@ -170,7 +170,7 @@ function Guide:objective(head, inMine, depth, mobile, full, step)
 	local haul = (p:GetAttribute("BagValue") or 0) * Rebirth.saleMultiplier(p)
 	local used, slots = p:GetAttribute("Used") or 0, p:GetAttribute("PackSlots") or Upgrades.items.Capacity.values[1]
 	local key, price = Upgrades.onboardingPick(gold)
-	local upgrade = if key == "Power" then Upgrades.pickNames[2] elseif key == "Speed" then "Speed" else "Backpack"
+	local upgrade = if key == "Power" then Upgrades.pickNames[2] else "Backpack"
 	local gathering = step == "Sell" or (step == "Upgrade" and gold < price)
 	if full or (gathering and haul > 0 and (not inMine or (step == "Upgrade" and gold + haul >= price))) then
 		local title = if inMine and full then "Backpack full!" else "Sell your rocks · " .. W.goldAmount(haul) .. " G"

@@ -304,9 +304,6 @@ function Menu:gear()
 	local function describe(key, level)
 		if key == "Capacity" then
 			return W.number(Skills.capacity(Upgrades.items.Capacity.values[level], owned)) .. " block"
-		elseif key == "Speed" then
-			-- The pick's own speed, the same for everyone (passes, skills and rebirths come on top).
-			return Upgrades.describe("Speed", level)
 		end
 		return Upgrades.describe(key, level)
 	end
@@ -351,20 +348,24 @@ function Menu:gear()
 				elseif key == "Capacity" and price then "Backpack  ·  Lv " .. nextLevel
 				else (item.label or key) .. "  ·  Lv " .. level
 			if key == "Power" then
-				W.fitText(benefit, Upgrades.benefitTexts(nextLevel))
+				-- The next pick: what it mines and how much faster it swings (the pick's own speed, the
+				-- same for everyone; passes, skills and rebirths come on top). Longest first, to fit.
+				local texts = Upgrades.benefitTexts(nextLevel)
+				if price then
+					local faster = " · +" .. Upgrades.speedGain(nextLevel) .. "% speed"
+					local withSpeed = {}
+					for _, text in texts do table.insert(withSpeed, text .. faster) end
+					for _, text in texts do table.insert(withSpeed, text) end
+					texts = withSpeed
+				end
+				W.fitText(benefit, texts)
 			else
-				-- What the next level adds: Speed as how much faster, the Backpack as how many more slots.
+				-- What the next level adds: the Backpack as how many more slots.
 				benefit.RichText = true
 				if key == "Capacity" then
 					local now, after = Skills.capacity(Upgrades.items.Capacity.values[level], owned), Skills.capacity(Upgrades.items.Capacity.values[nextLevel], owned)
 					benefit.Text = if price then W.number(now) .. " → " .. W.number(after) .. " blocks  " .. W.colored("+" .. W.number(after - now), W.green)
 						else W.number(after) .. " blocks"
-				elseif key == "Speed" and price then
-					-- Stone and, as a benchmark, a Starfall in the crater.
-					local values = Upgrades.items.Speed.values
-					benefit.Text = string.format("%.2f→%.2fs stone · %.0f→%.0fs Starfall  ", values[level], values[nextLevel],
-						Upgrades.starfallSeconds(level), Upgrades.starfallSeconds(nextLevel))
-						.. W.colored("+" .. Upgrades.speedGain(nextLevel) .. "%", W.green)
 				else
 					benefit.Text = describe(key, nextLevel)
 				end
@@ -951,7 +952,7 @@ function Menu:guideTrade()
 	local step = self.player:GetAttribute("ExpeditionStep")
 	local gold = self.player:GetAttribute("Gold") or 0
 	local key, price = Upgrades.onboardingPick(gold)
-	local item = if key == "Power" then "the " .. Upgrades.pickNames[2] elseif key == "Capacity" then "Backpack" else "Speed"
+	local item = if key == "Power" then "the " .. Upgrades.pickNames[2] else "Backpack"
 	local target, hint
 	if self.page == "Sell" then
 		local used = self.player:GetAttribute("Used") or 0
@@ -973,7 +974,7 @@ function Menu:guideTrade()
 			if gold >= price and purchase.Interactable then
 				target = purchase
 				hint = if key == "Power" then "Buy the " .. Upgrades.pickNames[2] .. " to dig deeper"
-					elseif key == "Capacity" then "Buy Backpack to carry more" else "Buy Speed to mine faster"
+					else "Buy Backpack to carry more"
 				if self.guideButton.button ~= purchase then
 					-- On short landscape phones the backpack row can start below the fold.
 					revealRow(self.mainList, purchase.Parent)

@@ -22,6 +22,7 @@ from ancestral_cove import CoveKit
 
 ROOT = Path(__file__).resolve().parents[2]
 DEST = ROOT / "src/client/Starfall"
+SETS = ROOT / "src/film"  # the film's sets: ServerStorage.FilmSets, sent only to a miner watching
 with tempfile.TemporaryDirectory() as _folder:
     _xml = Path(_folder) / "cove.rbxmx"
     (Path(_folder) / "p.project.json").write_text(
@@ -670,7 +671,7 @@ def main():
             ET.ElementTree(data).write(tmp / "model.rbxmx", encoding="utf-8")
             project = tmp / "bake.project.json"
             project.write_text(json.dumps({"name": label, "tree": {"$path": "model.rbxmx"}}))
-            subprocess.run(["rojo", "build", project, "-o", DEST / f"{label}.rbxm"], check=True)
+            subprocess.run(["rojo", "build", project, "-o", SETS / f"{label}.rbxm"], check=True)
     # Sample the travelling wave against this exact pre-impact surface, including
     # the cliffs. Each row records radius and height from the crater to open water.
     heights = []

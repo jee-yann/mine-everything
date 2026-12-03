@@ -8,14 +8,23 @@ local Config = require(script.Parent.GameConfig)
 -- game's use for gold, and like the rest of the workshop they start again with every rebirth.
 -- Power prices are listed one by one: each was tuned so a normal player spends a set time in
 -- each region (minutes near the top, an hour or two at the bottom).
--- Speed and Capacity have long curves so the workshop keeps paying out for months: early levels
--- are cheap and frequent, mid levels slow down, and the last levels are a long grind. Prices grow
+-- The workshop sells two things: the Pickaxe (this Power track) and the Backpack. Mining speed
+-- comes with the pick (`swing`): there is no Speed upgrade to buy any more. Every pick cuts about
+-- 11% faster than the one before, from 0.90 s per plain stone with the Field Pick to 0.20 s with
+-- the Starcaller (the old top Speed level, which used to cost millions on its own), and the deep
+-- picks go on getting faster at the same rate, down to 0.11 s with the Eternal Pick.
+-- Capacity has a long curve so the workshop keeps paying out for months: early levels are cheap
+-- and frequent, mid levels slow down, and the last levels are a long grind. Prices grow
 -- geometrically from `base` by `growth`.
--- Speed: 30 levels, each one you can feel: every level cuts about 5% faster than the last, from 0.90 s
--- per plain stone at level 1 to 0.20 s at level 30 (4.5x in all). The start is slower than it was
--- (the old level 1 was 0.80 s) so the first upgrades matter.
+local swing = {}
+local picks, slowest, starcallerSwing, starcallerLevel = 19, 0.9, 0.2, 14
+for level = 1, picks do
+	swing[level] = math.round(1000 * slowest * (starcallerSwing / slowest) ^ ((level - 1) / (starcallerLevel - 1))) / 1000
+end
+-- The retired Speed upgrade's curve (30 levels, 0.90 s to 0.20 s, prices 30 x 1.45^(L-1)): kept only
+-- so old saves can be moved onto it and then refunded (Profile, progression 6).
 local speedValues = {}
-local speedLevels, slowest, fastest = 30, 0.9, 0.2
+local speedLevels, fastest = 30, 0.2
 for level = 1, speedLevels do
 	speedValues[level] = math.round(1000 * slowest * (fastest / slowest) ^ ((level - 1) / (speedLevels - 1))) / 1000
 end
@@ -27,25 +36,24 @@ for level = 1, 40 do
 	capacityValues[level] = math.round(8 + 8 * (level - 1) + 0.35 * (level - 1) ^ 2)
 end
 local upgrades = {
-	Speed = {
-		values = speedValues,
-		base = 30,
-		growth = 1.45,
-		icon = "»",
-		color = rgb(255, 200, 80),
-	},
 	Power = {
+		label = "Pickaxe",
 		values = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19 },
 		-- Tuned with the crater's Starfall odds so a focused free player reaches the Starcaller Pick in
 		-- about an hour and a half and finds their first Starfall in about two (a casual one in about
 		-- three). The top pick was 6.8M before Starfall moved to the crater.
+		-- Since Speed came with the pick and the early picks cost about a haul each, it comes sooner.
 		-- The last five are the deep picks. A layer can't be mined without its pick, so each is priced
 		-- at about what the layer above pays in half an hour to a few hours with no boosts (roughly 5M
 		-- G an hour in the crater at Rebirth 2, up to 25M in the Astral Wastes at Rebirth 10): 201M
 		-- for all five, a little over half of what the rest of the workshop asks of a run.
 		-- The first is the first expedition's upgrade, 8 G: the starter pack's first sale pays for it.
 		-- Hard Stone stops a new miner 27 blocks down, and that wall is where too many gave up.
-		prices = { 8, 400, 450, 750, 1150, 1950, 3300, 5700, 9000, 25500, 48000, 69000, 168000,
+		-- Each early pick costs about one haul with the pick before it (a pack that grows along the way;
+		-- the haul model averages each pick's depths with ores it can't cut left in the wall): 8 G
+		-- (the starter pack's first sale), then ~57 G a 16-slot haul in Iron Shelf, ~184 G a 25-slot
+		-- one in Rustroot, ~500 G, ~1,000 G... From the Platinum Pick on, one or two hauls each.
+		prices = { 8, 50, 160, 400, 900, 1950, 3300, 5700, 9000, 20000, 40000, 60000, 150000,
 			3000000, 8000000, 20000000, 50000000, 120000000 },
 		icon = "◆",
 		color = rgb(255, 147, 100),
@@ -88,8 +96,15 @@ local api = {
 		"Eternal Pick",
 	},
 	items = upgrades,
-	order = { "Speed", "Power", "Capacity" },
+	order = { "Power", "Capacity" },
+	-- Seconds per plain stone for each pick (Power level), before passes, skills and rebirths.
+	swing = swing,
+	-- The retired Speed upgrade: its levels' cut times, and what each level cost.
+	retiredSpeed = speedValues,
 }
+function api.retiredSpeedPrice(level)
+	return math.floor(30 * 1.45 ^ (level - 1) + 0.5)
+end
 -- The Starcaller's Power: the pick that cuts Starfall, and the last one every miner can buy.
 api.starcaller = Ores.byName.Starfall.hardness
 assert(
@@ -208,29 +223,18 @@ function api.benefitTexts(level)
 	return whole
 end
 
--- A benchmark for Speed: seconds to cut a Starfall in the crater (its first row) with the Starcaller,
--- at this Speed level and nothing else, the same for every miner.
-function api.starfallSeconds(level)
-	local crater = Config.Crater.depthBlocks
-	local strength = Config.strength(Config.FloorY - crater * Config.Cell - Config.Cell / 2)
-	return Ores.cutTime(speedValues[level], Ores.byName.Starfall, strength, 0, nil, api.starcaller)
-end
-
--- How much faster Speed level `level` cuts than the level before it, in percent (0 at level 1).
+-- How much faster pick `level` swings than the pick before it, in percent (0 for the first).
 function api.speedGain(level)
 	if level <= 1 then return 0 end
-	return math.round((speedValues[level - 1] / speedValues[level] - 1) * 100)
+	return math.round((swing[level - 1] / swing[level] - 1) * 100)
 end
 
 function api.describe(key, level)
 	local v = upgrades[key].values[level]
-	if key == "Speed" then
-		return string.format("%.2fs / stone", v)
-	end
 	if key == "Capacity" then
 		return v .. " block limit"
 	end
-	return api.unlockTexts(level)[1]
+	return string.format("%.2fs / stone · %s", swing[level], api.unlockTexts(level)[1])
 end
 -- How big the pack on a miner's back is drawn at a Capacity level. It grows with every level, a
 -- little less each time, and never past packScaleTop: there the pack (1.62 studs wide and tall at

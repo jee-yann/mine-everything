@@ -167,7 +167,7 @@ function Moonlight.new(stage, nightLook)
 		part.CastShadow = false
 		table.insert(ripples, { part = part, n = n, side = rand:NextNumber(-1, 1), phase = rand:NextNumber(0, 6.28) })
 	end
-	local relief = script.Parent.MoonlitShelves:Clone()
+	local relief = require(script.Parent.Sets).get("MoonlitShelves"):Clone()
 	local ink = relief:GetChildren()
 	for _, facet in ink do
 		if facet.Name == "Umbra" then
