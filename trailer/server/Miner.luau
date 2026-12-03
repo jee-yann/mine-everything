@@ -76,7 +76,6 @@ function Miner.newBot(ctx, entry, folder, tries)
 	local record = Instance.new("Configuration")
 	record.Name = "Miner record"
 	record:SetAttribute("Power", entry.power or 1)
-	record:SetAttribute("Speed", entry.speed or 1)
 	record:SetAttribute("Capacity", entry.pack or 1)
 	record:SetAttribute("MiningXP", E.levelXP(entry.level or 1))
 	record:SetAttribute("Rebirths", entry.rebirths or 0)
@@ -322,7 +321,7 @@ function Miner:cut(cell, normal)
 		return false
 	end
 	local duration = Skills.cutTime(
-		Upgrades.items.Speed.values[self.record:GetAttribute("Speed")] * Rebirth.cutMultiplier(self.record:GetAttribute("Rebirths")),
+		Upgrades.swing[self.record:GetAttribute("Power")] * Rebirth.cutMultiplier(self.record:GetAttribute("Rebirths")),
 		ore, Config.strength(center.Y - world.origin.Y), 0, {}, 0, 0, power, { row = row, crowd = false, streak = 0 })
 	rig:SetAttribute("MiningTarget", center)
 	rig:SetAttribute("MiningOre", ore.name)

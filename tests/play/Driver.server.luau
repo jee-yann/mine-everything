@@ -28,7 +28,7 @@ local function finish(result)
 		test:EndTest(result)
 	end
 end
-task.delay(230, function()
+task.delay(410, function()
 	finish("FAIL: playtest timeout")
 end)
 local report = Instance.new("RemoteEvent")

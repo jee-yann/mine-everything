@@ -22,7 +22,7 @@ from shapely.ops import unary_union
 
 
 ART = Path(__file__).resolve().parent
-STAGE = ART.parents[1] / "src/client/Starfall"
+STAGE = ART.parents[1] / "src/film"  # the film's sets (ServerStorage.FilmSets)
 BEARING = np.array([-0.959, 0.218, 0.181])
 DRIFT = BEARING[[0, 2]] / BEARING[1]
 BOX = np.array(list(itertools.product((-0.5, 0.5), repeat=3)))

@@ -339,8 +339,12 @@ if rep:GetAttribute("DigSale") then
 		task.wait(0.5)
 		humanoid:MoveTo(to)
 		local deadline = os.clock() + seconds
+		local ticks = 0
 		while os.clock() < deadline and ((root.Position - to) * Vector3.new(1, 0, 1)).Magnitude > 3 do
 			if said("Sell your rocks first") then heard.sell = true end
+			-- A scripted walk can be cancelled under a humanoid (a player's own keys never are): ask again.
+			ticks += 1
+			if ticks % 5 == 0 then humanoid:MoveTo(to) end
 			task.wait(0.1)
 		end
 		return (root.Position - origin).Z

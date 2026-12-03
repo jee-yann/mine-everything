@@ -27,6 +27,12 @@
         "$path": "src/server"
       }
     },
+    "ServerStorage": {
+      "$ignoreUnknownInstances": true,
+      "FilmSets": {
+        "$path": "src/film"
+      }
+    },
     "TextChatService": {
       "$ignoreUnknownInstances": true,
       "$properties": {

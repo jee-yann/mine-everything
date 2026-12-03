@@ -2,7 +2,7 @@
 -- Rebirth: start a new run with permanent bonuses. The server decides everything (see
 -- Profile.rebirth); this module holds the shared rules so the client can show them.
 --
--- A rebirth resets the run: gold, the pack and its purities, workshop levels (Power, Speed,
+-- A rebirth resets the run: gold, the pack and its purities, workshop levels (Pickaxe,
 -- Backpack) and field supplies. Everything earned for the miner stays: XP level and skills, gems,
 -- the Index, achievements and titles, pets, quests and deepest descent.
 --

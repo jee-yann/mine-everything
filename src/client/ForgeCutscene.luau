@@ -1,4 +1,4 @@
--- The forge: buying a Power upgrade forges the new pick. About seven seconds, and it can be skipped.
+-- The forge: buying a Pickaxe upgrade (Power, which brings its speed with it) forges the new pick. About seven seconds, and it can be skipped.
 --
 -- A forge room, built in the sky for the scene and gone after it, in the island's own blocks: a
 -- glowing hearth, an anvil, and the miner's pick lying on it. A hammer comes down three times
@@ -96,68 +96,279 @@ function Forge.details(level, rebirths, goldNow)
 	return { name = name, power = level, lines = lines, nextUp = nextUp, total = #Upgrades.pickNames }
 end
 
--- One block of the room. Plain plastic with studs on top, like the island.
+-- One block of the room. Plain plastic with studs on every face, like the island; metal, glass and
+-- neon stay smooth.
+local studFaces = { "TopSurface", "BottomSurface", "FrontSurface", "BackSurface", "LeftSurface", "RightSurface" }
 local function block(parent, name, size, cf, color, material, class)
 	local p = Instance.new(class or "Part")
 	p.Name, p.Size, p.CFrame, p.Color = name, size, cf, color
 	p.Material = material or Enum.Material.Plastic
 	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch = true, false, false, false
-	p.TopSurface = if p.Material == Enum.Material.Plastic then Enum.SurfaceType.Studs else Enum.SurfaceType.Smooth
-	p.BottomSurface = Enum.SurfaceType.Smooth
+	local studs = p.Material == Enum.Material.Plastic
+	for _, face in studFaces do
+		(p :: any)[face] = if studs then Enum.SurfaceType.Studs else Enum.SurfaceType.Smooth
+	end
 	p.Parent = parent
 	return p
+end
+
+-- An invisible box: a place to hang a light.
+local function emitter(parent, name, size, cf)
+	local box = block(parent, name, size, cf, white)
+	box.Transparency, box.CastShadow = 1, false
+	return box
+end
+
+-- The hearth's fire, built from blocks like everything else (no particle textures): flame tongues of
+-- stacked neon cubes, a see-through orange shell over a solid yellow heart, that flicker, sway and
+-- turn; glowing cube sparks that spit up and fall back; and studded grey cubes of smoke rising into
+-- the hood. `base` is the middle of the fire bed. `step` moves it all every frame; `flare` makes it
+-- leap and spit (the hammer blows).
+local function blockFire(set, base)
+	local model = Instance.new("Model")
+	model.Name, model.Parent = "Block fire", set
+	local fx = { boost = 0, sparkDebt = 0, smokeDebt = 0, rng = Random.new(11) }
+	-- Each layer: width, colour, height (times how tall the tongue burns right now).
+	local shell = { { 1.15, rgb(232, 62, 24), 1 }, { 0.86, rgb(255, 112, 32), 0.85 }, { 0.58, rgb(255, 160, 48), 0.7 } }
+	local heart = { { 0.62, rgb(255, 214, 84), 0.8 }, { 0.38, rgb(255, 246, 190), 0.6 } }
+	-- Where each tongue stands on the bed (x, z) and how tall it burns.
+	local spots = { { -1.9, 0.15, 0.85 }, { -1.15, -0.3, 1.15 }, { -0.35, 0.2, 1.4 }, { 0.45, -0.2, 1.3 },
+		{ 1.25, 0.25, 1.1 }, { 1.95, -0.1, 0.8 }, { -0.75, -0.65, 0.95 }, { 0.85, 0.6, 0.85 } }
+	fx.tongues = {}
+	for i, spot in spots do
+		local tongue = { x = spot[1], z = spot[2], scale = spot[3], phase = i * 1.73, shell = {}, heart = {} }
+		for j, layer in shell do
+			local cube = block(model, "Flame", Vector3.one, base, layer[2], Enum.Material.Neon)
+			cube.Transparency, cube.CastShadow = 0.3, false
+			tongue.shell[j] = cube
+		end
+		for j, layer in heart do
+			local cube = block(model, "Flame heart", Vector3.one, base, layer[2], Enum.Material.Neon)
+			cube.CastShadow = false
+			tongue.heart[j] = cube
+		end
+		fx.tongues[i] = tongue
+	end
+	fx.sparks, fx.smoke = {}, {}
+	for i = 1, 40 do
+		local cube = block(model, "Spark", Vector3.one * 0.2, base, rgb(255, 224, 130), Enum.Material.Neon)
+		cube.Transparency, cube.CastShadow = 1, false
+		fx.sparks[i] = { part = cube, age = 0, life = 0 }
+	end
+	for i = 1, 8 do
+		local cube = block(model, "Smoke", Vector3.one, base, rgb(84, 72, 74))
+		cube.Transparency, cube.CastShadow = 1, false
+		fx.smoke[i] = { part = cube, age = 0, life = 0 }
+	end
+	local hot, cool = rgb(255, 236, 150), rgb(255, 84, 30)
+	local function spark(strong)
+		for _, s in fx.sparks do
+			if s.age >= s.life then
+				local r = fx.rng
+				s.age, s.life = 0, r:NextNumber(0.8, 1.5)
+				s.pos = Vector3.new(r:NextNumber(-2.1, 2.1), 0.6, r:NextNumber(-0.6, 0.6))
+				s.vel = Vector3.new(r:NextNumber(-1.3, 1.3), r:NextNumber(4, 7) * (if strong then 1.35 else 1), r:NextNumber(-0.6, 1.4))
+				s.spin = r:NextNumber(0, 6)
+				s.part.Size = Vector3.one * r:NextNumber(0.13, 0.24)
+				return
+			end
+		end
+	end
+	local function puff()
+		for _, s in fx.smoke do
+			if s.age >= s.life then
+				local r = fx.rng
+				s.age, s.life = 0, r:NextNumber(1.4, 2)
+				s.pos = Vector3.new(r:NextNumber(-1, 1), 2.4, r:NextNumber(-0.5, 0.2))
+				s.spin = r:NextNumber(0, 6)
+				return
+			end
+		end
+	end
+	function fx.step(t, dt)
+		fx.boost = math.max(0, fx.boost - dt * 1.4)
+		local lift = 1 + fx.boost
+		for _, tongue in fx.tongues do
+			local flick = 0.8 + math.noise(t * 2.4, tongue.phase) * 0.8 + 0.1 * math.sin(t * 11 + tongue.phase)
+			local tall = math.clamp(tongue.scale * flick * lift, 0.3, 2)
+			local turn = tongue.phase + t * 0.7
+			local function stack(cubes, layers, bottom)
+				local y = bottom
+				for j, cube in cubes do
+					local width = layers[j][1] * tongue.scale * (0.92 + 0.08 * math.sin(t * 8 + j * 2 + tongue.phase))
+					local height = layers[j][3] * tall
+					local sway = math.sin(t * 4.2 + tongue.phase + j) * 0.09 * j * lift
+					cube.Size = Vector3.new(width, height, width)
+					cube.CFrame = base * CFrame.new(tongue.x + sway, y + height / 2, tongue.z) * CFrame.Angles(0, turn + j * 0.4, sway * 0.6)
+					y += height * 0.82
+				end
+			end
+			stack(tongue.shell, shell, 0)
+			stack(tongue.heart, heart, 0.05)
+		end
+		-- Sparks: a few a second, many when the fire flares; up, then falling, cooling as they go.
+		fx.sparkDebt += dt * (7 + fx.boost * 40)
+		while fx.sparkDebt >= 1 do
+			fx.sparkDebt -= 1
+			spark(fx.boost > 0.2)
+		end
+		for _, s in fx.sparks do
+			if s.age < s.life then
+				s.age += dt
+				s.vel += Vector3.new(0, -5 * dt, 0)
+				s.pos += s.vel * dt
+				local k = math.clamp(s.age / s.life, 0, 1)
+				s.part.CFrame = base * CFrame.new(s.pos) * CFrame.Angles(s.spin + t * 3, s.spin, 0)
+				s.part.Color = hot:Lerp(cool, k)
+				s.part.Transparency = if k < 0.6 then 0 else (k - 0.6) / 0.4
+			else
+				s.part.Transparency = 1
+			end
+		end
+		-- Smoke: a slow drift of studded grey cubes into the hood, growing as they fade.
+		fx.smokeDebt += dt * 2.2
+		while fx.smokeDebt >= 1 do
+			fx.smokeDebt -= 1
+			puff()
+		end
+		for _, s in fx.smoke do
+			if s.age < s.life then
+				s.age += dt
+				local k = math.clamp(s.age / s.life, 0, 1)
+				local size = 0.6 + k * 1.1
+				s.part.Size = Vector3.one * size
+				s.part.CFrame = base * CFrame.new(s.pos + Vector3.new(0, k * 1.6, -k * 0.4)) * CFrame.Angles(s.spin, s.spin + k, 0)
+				s.part.Transparency = 0.35 + 0.65 * k
+			else
+				s.part.Transparency = 1
+			end
+		end
+	end
+	-- The fire leaps (`amount`, up to about 1.5) and spits `sparks` at once.
+	function fx.flare(amount, sparks)
+		fx.boost = math.min(1.5, fx.boost + amount)
+		for _ = 1, sparks do spark(true) end
+	end
+	fx.step(0, 0)
+	return fx
 end
 
 -- The room, the anvil and the hammer, around `stage` (the anvil's foot). Returns the parts the scene moves.
 local function buildRoom(set, stage)
 	local function at(x, y, z) return stage * CFrame.new(x, y, z) end
-	local stone, wall, brick, iron = rgb(58, 47, 46), rgb(44, 37, 50), rgb(132, 64, 46), rgb(74, 78, 92)
+	local stone, wall, iron = rgb(64, 52, 54), rgb(74, 58, 66), rgb(74, 78, 92)
+	local wood, darkWood = rgb(150, 96, 56), rgb(110, 68, 40)
+	local brickA, brickB, brickLight = rgb(158, 72, 48), rgb(128, 56, 40), rgb(186, 98, 62)
 	block(set, "Floor", Vector3.new(30, 1, 30), at(0, -0.5, 0), stone)
 	block(set, "Back wall", Vector3.new(30, 18, 1), at(0, 8.5, -10.5), wall)
 	block(set, "Front wall", Vector3.new(30, 18, 1), at(0, 8.5, 16), wall)
 	block(set, "Left wall", Vector3.new(1, 18, 30), at(-12.5, 8.5, 2), wall)
 	block(set, "Right wall", Vector3.new(1, 18, 30), at(12.5, 8.5, 2), wall)
 	block(set, "Ceiling", Vector3.new(30, 1, 30), at(0, 17.5, 2), wall)
+	-- A darker stone skirting round the walls, and stone pillars in the back corners.
+	local skirt = rgb(54, 44, 50)
+	block(set, "Skirting", Vector3.new(24, 2.4, 0.8), at(0, 1.2, -9.7), skirt)
+	block(set, "Skirting", Vector3.new(0.8, 2.4, 26), at(-11.7, 1.2, 3), skirt)
+	block(set, "Skirting", Vector3.new(0.8, 2.4, 26), at(11.7, 1.2, 3), skirt)
+	for _, x in { -11, 11 } do
+		block(set, "Pillar", Vector3.new(2.2, 17, 2.2), at(x, 8.5, -9.2), rgb(96, 80, 84))
+		block(set, "Pillar cap", Vector3.new(2.8, 1, 2.8), at(x, 16.5, -9.2), rgb(120, 100, 100))
+		block(set, "Pillar foot", Vector3.new(2.8, 1, 2.8), at(x, 0.5, -9.2), rgb(120, 100, 100))
+	end
 	-- Timber beams across the walls, as in the hall.
 	for _, x in { -8, 8 } do
-		block(set, "Beam post", Vector3.new(1, 17, 1), at(x, 8.5, -9.6), rgb(124, 77, 44))
+		block(set, "Beam post", Vector3.new(1, 17, 1), at(x, 8.5, -9.6), darkWood)
 	end
-	block(set, "Beam", Vector3.new(24, 1, 1), at(0, 12.5, -9.6), rgb(160, 104, 60))
-	-- The hearth on the back wall: a brick box of glowing coals under a hood.
-	local hx = -7.2 -- off to the left, so the new pick has plain wall behind it
-	block(set, "Hearth base", Vector3.new(8, 2, 3.4), at(hx, 1, -8.4), brick)
-	block(set, "Hearth side", Vector3.new(1.2, 4, 3.4), at(hx - 3.4, 4, -8.4), brick)
-	block(set, "Hearth side", Vector3.new(1.2, 4, 3.4), at(hx + 3.4, 4, -8.4), brick)
-	block(set, "Hearth hood", Vector3.new(9, 1.6, 4), at(hx, 6.8, -8.2), rgb(96, 50, 40))
-	block(set, "Chimney", Vector3.new(4.5, 9, 3), at(hx, 12, -8.8), rgb(96, 50, 40))
-	local coals = {}
+	block(set, "Beam", Vector3.new(24, 1, 1), at(0, 12.5, -9.6), wood)
+
+	-- The hearth on the back wall, off to the left so the new pick has plain wall behind it: a brick
+	-- firebox laid in courses, an arch with a keystone, a hood and a chimney, and a real fire in it.
+	local hx = -7.2
+	block(set, "Hearth plinth", Vector3.new(9.6, 1.2, 4.4), at(hx, 0.6, -8.2), rgb(100, 92, 96))
+	block(set, "Hearth bed", Vector3.new(6.4, 0.5, 3), at(hx, 1.45, -8.5), rgb(34, 26, 26))
+	block(set, "Firebox back", Vector3.new(6.4, 4.2, 0.5), at(hx, 3.3, -9.75), rgb(32, 22, 22))
+	for course = 0, 3 do
+		for _, side in { -1, 1 } do
+			local color = if (course + (if side < 0 then 0 else 1)) % 2 == 0 then brickA else brickB
+			local nudge = if course % 2 == 0 then 0.06 else -0.06
+			block(set, "Hearth brick", Vector3.new(1.5, 0.96, 3.8), at(hx + side * (3.95 + nudge), 1.7 + course, -8.3), color)
+		end
+	end
+	block(set, "Hearth arch", Vector3.new(9.4, 1.1, 4.1), at(hx, 5.75, -8.3), brickA)
+	block(set, "Keystone", Vector3.new(1.5, 1.5, 4.3), at(hx, 5.85, -8.25), brickLight)
+	block(set, "Hearth hood", Vector3.new(10, 1.2, 4.6), at(hx, 6.9, -8.4), rgb(96, 50, 40))
+	block(set, "Hood step", Vector3.new(8, 1.2, 4), at(hx, 8.1, -8.7), rgb(112, 58, 44))
+	block(set, "Chimney", Vector3.new(4.6, 9, 3), at(hx, 13.2, -8.9), brickB)
+	for y = 9.6, 16.6, 2 do
+		block(set, "Chimney band", Vector3.new(4.9, 0.4, 3.2), at(hx, y, -8.9), brickLight)
+	end
+	-- The fire: two logs, charcoal heaped round them, embers glowing between the lumps.
+	local log1 = block(set, "Log", Vector3.new(5, 0.9, 0.9), at(hx, 2.15, -8.1) * CFrame.Angles(0, math.rad(12), 0), darkWood)
+	log1.Shape = Enum.PartType.Cylinder
+	local log2 = block(set, "Log", Vector3.new(4.4, 0.8, 0.8), at(hx + 0.3, 2.6, -8.7) * CFrame.Angles(0, math.rad(-18), math.rad(6)), wood)
+	log2.Shape = Enum.PartType.Cylinder
 	local rng = Random.new(7)
-	for i = 1, 14 do
-		local size = rng:NextNumber(0.7, 1.3)
-		local coal = block(set, "Coal", Vector3.new(size, size * 0.8, size), at(hx + rng:NextNumber(-2.6, 2.6), 2.3 + rng:NextNumber(0, 0.6), -8.4 + rng:NextNumber(-1, 1))
-			* CFrame.Angles(rng:NextNumber(0, 1), rng:NextNumber(0, 3), 0), if i % 3 == 0 then rgb(255, 210, 120) else ember, Enum.Material.Neon)
+	for _ = 1, 12 do
+		local size = rng:NextNumber(0.6, 1.1)
+		block(set, "Charcoal", Vector3.new(size, size * 0.75, size), at(hx + rng:NextNumber(-2.7, 2.7), 1.9 + rng:NextNumber(0, 0.3), -8.4 + rng:NextNumber(-1.1, 1.1))
+			* CFrame.Angles(rng:NextNumber(0, 1), rng:NextNumber(0, 3), 0), if rng:NextNumber() < 0.5 then rgb(38, 32, 32) else rgb(58, 44, 40))
+	end
+	local coals = {}
+	for i = 1, 10 do
+		local size = rng:NextNumber(0.3, 0.5)
+		local coal = block(set, "Ember", Vector3.new(size, size * 0.8, size), at(hx + rng:NextNumber(-2.4, 2.4), 2.1 + rng:NextNumber(0, 0.35), -8.4 + rng:NextNumber(-0.9, 0.9))
+			* CFrame.Angles(rng:NextNumber(0, 1), rng:NextNumber(0, 3), 0), if i % 3 == 0 then rgb(240, 100, 34) else rgb(210, 60, 22), Enum.Material.Neon)
+		coal.CastShadow = false
 		coal:SetAttribute("Glow", coal.Color)
 		coals[i] = coal
 	end
+	-- The fire itself: blocks, not particles (blockFire).
+	local fireFx = blockFire(set, at(hx, 2.25, -8.4))
+	-- The firelight sits at the mouth of the firebox, without shadows: inside it, the bricks, logs and
+	-- charcoal kept it from the room.
+	local mouth = emitter(set, "Firelight", Vector3.one * 0.2, at(hx, 3.6, -6.4))
 	local fire = Instance.new("PointLight")
-	fire.Color, fire.Range, fire.Brightness, fire.Shadows = ember, 26, 2.6, true
-	fire.Parent = coals[1]
-	local rising = Instance.new("ParticleEmitter")
-	rising.Name, rising.Texture = "Embers", "rbxassetid://4963436775" -- the VFX pack's four-point star
-	rising.Color = ColorSequence.new(rgb(255, 230, 160), ember)
-	rising.LightEmission, rising.Rate, rising.Lifetime = 1, 14, NumberRange.new(1.2, 2.4)
-	rising.Speed, rising.SpreadAngle, rising.Acceleration = NumberRange.new(2, 4), Vector2.new(30, 30), Vector3.new(0, 1.5, 0)
-	rising.Size = NumberSequence.new(0.22, 0)
-	rising.Parent = coals[2]
-	-- A rack of tools and a barrel by the right wall, so the room is a smithy.
-	block(set, "Rack", Vector3.new(0.6, 5, 6), at(11.7, 4.5, -3), rgb(124, 77, 44))
+	fire.Color, fire.Range, fire.Brightness, fire.Shadows = ember, 30, 2.6, false
+	fire.Parent = mouth
+
+	-- Lanterns on the side walls, so the corners of the room glow too.
+	for _, side in { -1, 1 } do
+		local x = side * 11.6
+		block(set, "Lantern bracket", Vector3.new(1.2, 0.3, 0.3), at(x - side * 0.6, 9.4, 4), iron, Enum.Material.Metal)
+		block(set, "Lantern cap", Vector3.new(1.3, 0.4, 1.3), at(x - side * 1.3, 9.1, 4), darkWood)
+		local glass = block(set, "Lantern", Vector3.new(0.9, 1.2, 0.9), at(x - side * 1.3, 8.3, 4), rgb(255, 196, 110), Enum.Material.Neon)
+		glass.CastShadow = false
+		block(set, "Lantern base", Vector3.new(1.3, 0.3, 1.3), at(x - side * 1.3, 7.55, 4), darkWood)
+		local light = Instance.new("PointLight")
+		light.Color, light.Range, light.Brightness = rgb(255, 196, 130), 14, 1.1
+		light.Parent = glass
+	end
+	-- A rack of tools by the right wall, the quench barrel, and a crate of ore by the hearth: the
+	-- miner's finds, waiting to be forged.
+	block(set, "Rack", Vector3.new(0.6, 5, 6), at(11.7, 4.5, -3), darkWood)
 	for i = 0, 2 do
 		block(set, "Tongs", Vector3.new(0.3, 3.4, 0.3), at(11.2, 4.8, -5 + i * 2) * CFrame.Angles(0, 0, math.rad(8)), iron, Enum.Material.Metal)
 	end
-	block(set, "Barrel", Vector3.new(3, 3.2, 3), at(9, 1.6, 5), rgb(150, 96, 56))
-	block(set, "Barrel hoop", Vector3.new(3.2, 0.3, 3.2), at(9, 2.5, 5), iron, Enum.Material.Metal)
-	block(set, "Water", Vector3.new(2.6, 0.2, 2.6), at(9, 3.2, 5), rgb(88, 170, 230), Enum.Material.Glass).Transparency = 0.2
-	-- The anvil: a flared foot, a waist and a wide face, with its horn to the left.
+	local barrel = block(set, "Barrel", Vector3.new(3.2, 3, 3), at(9.2, 1.6, 2) * CFrame.Angles(0, 0, math.rad(90)), wood)
+	barrel.Shape = Enum.PartType.Cylinder
+	for _, y in { 0.7, 2.5 } do
+		local hoop = block(set, "Barrel hoop", Vector3.new(0.3, 3.15, 3.15), at(9.2, y, 2) * CFrame.Angles(0, 0, math.rad(90)), iron, Enum.Material.Metal)
+		hoop.Shape = Enum.PartType.Cylinder
+	end
+	local water = block(set, "Water", Vector3.new(0.12, 2.7, 2.7), at(9.2, 3.12, 2) * CFrame.Angles(0, 0, math.rad(90)), rgb(88, 170, 230), Enum.Material.Glass)
+	water.Shape, water.Transparency = Enum.PartType.Cylinder, 0.2
+	block(set, "Ore crate", Vector3.new(2.8, 1.8, 2.8), at(5.2, 0.9, -7.6), wood)
+	block(set, "Crate rim", Vector3.new(3, 0.3, 3), at(5.2, 1.65, -7.6), darkWood)
+	local oreColors = { rgb(214, 120, 64), rgb(190, 192, 204), rgb(255, 204, 64), rgb(70, 210, 130), rgb(176, 104, 236), rgb(80, 170, 255) }
+	for i, color in oreColors do
+		local size = rng:NextNumber(0.6, 0.9)
+		local chunk = block(set, "Ore", Vector3.one * size, at(5.2 + rng:NextNumber(-0.9, 0.9), 2 + (i % 2) * 0.35, -7.6 + rng:NextNumber(-0.9, 0.9))
+			* CFrame.Angles(rng:NextNumber(0, 1), rng:NextNumber(0, 3), rng:NextNumber(0, 1)), color)
+		chunk.Reflectance = 0.08
+	end
+
+	-- The anvil: a flared foot, a waist and a wide face, with its horn to the left, on a stump.
+	block(set, "Stump", Vector3.new(4.4, 0.6, 3.2), at(0, -0.1, 0), darkWood)
 	block(set, "Anvil foot", Vector3.new(3.8, 0.5, 2.6), at(0, 0.25, 0), iron, Enum.Material.Metal)
 	block(set, "Anvil base", Vector3.new(3, 0.9, 2), at(0, 0.95, 0), iron, Enum.Material.Metal)
 	block(set, "Anvil waist", Vector3.new(1.6, 1.3, 1.3), at(0, 2.05, 0), rgb(64, 68, 80), Enum.Material.Metal)
@@ -181,7 +392,7 @@ local function buildRoom(set, stage)
 	local head = block(hammer, "Head", Vector3.new(1.3, 1.1, 2.2), CFrame.identity, rgb(70, 74, 90), Enum.Material.Metal)
 	local band = block(hammer, "Band", Vector3.new(1.36, 0.32, 2.26), CFrame.identity, gold, Enum.Material.Metal)
 	return {
-		stage = stage, top = top, fire = fire, coals = coals,
+		stage = stage, top = top, fire = fire, coals = coals, fireFx = fireFx,
 		hammer = { shaft = shaft, head = head, band = band },
 	}
 end
@@ -509,7 +720,8 @@ function Forge.run(state, level, camera)
 			local t = os.clock() - start
 			state.t = t
 			-- The hearth breathes.
-			room.fire.Brightness = 2.4 + math.noise(t * 3, flickerSeed) * 0.9
+			room.fire.Brightness = 2.4 + math.noise(t * 3, flickerSeed) * 0.9 + room.fireFx.boost * 1.5
+			room.fireFx.step(t, dt)
 			-- The hammer, until the last blow lands; then it's lifted away.
 			if t < Forge.finale + 0.3 then
 				placeHammer(room, hinge, hammerAngle(t))
@@ -524,6 +736,8 @@ function Forge.run(state, level, camera)
 					Audio.anvil(i, false)
 					sparks:Emit(28 + i * 10)
 					embers(6 + i * 2, 1)
+					-- The fire answers the hammer: a gust of flame and a spray of sparks up the flue.
+					room.fireFx.flare(0.35 + i * 0.15, 6 + i * 3)
 					shake, kick = 0.35 + i * 0.1, 3 + i
 					heat.FillTransparency = 1 - (0.12 + i * 0.11)
 					heat.OutlineTransparency = 1 - (0.3 + i * 0.18)
@@ -547,6 +761,7 @@ function Forge.run(state, level, camera)
 				Audio.anvil(4, true)
 				sparks:Emit(110)
 				embers(24, 1.5)
+				room.fireFx.flare(1.3, 30)
 				shake, kick = 1.1, 9
 				ui.flash.BackgroundColor3, ui.flash.BackgroundTransparency = white, 0
 				tween(ui.flash, 0.45, { BackgroundTransparency = 1 })
@@ -589,7 +804,9 @@ function Forge.run(state, level, camera)
 				done.name = true
 				ui.kicker.Text = "NEW PICK FORGED"
 				ui.title.Text = string.upper(info.name)
-				ui.power.Text = "POWER " .. info.power
+				-- Speed comes with the pick: how much faster this one swings than the last.
+				ui.power.Text = if info.power > 1 then string.format("POWER %d  ·  +%d%% SPEED", info.power, Upgrades.speedGain(info.power))
+					else "POWER " .. info.power
 				local tint = PickLooks.tint(level)
 				ui.shine.Color = ColorSequence.new(white, tint:Lerp(white, 0.2))
 				Burst.pop(W.scale(ui.title), 1, 1.6)

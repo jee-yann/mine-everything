@@ -96,6 +96,24 @@ function Hud.new(player, net, mobile)
 	local goldSize = Instance.new("UITextSizeConstraint")
 	goldSize.MinTextSize, goldSize.MaxTextSize, goldSize.Parent = 17, 52, self.gold
 	W.outlineText(self.gold, 3)
+	-- The next pick, just above the gold: how close the gold is to buying it (solid), and how much
+	-- closer the haul in the pack would bring it once sold (lighter). Full and green when it's
+	-- affordable. It moves with the wallet, so every layout leaves Hud.goalHeight for it.
+	local goal = clearFrame(wallet, "Next pick", 0, -Hud.goalHeight, 220, Hud.goalHeight - 4)
+	self.goal = goal
+	Icons.draw(goal, "Power", -2, 0, 28, Upgrades.items.Power.color)
+	local goalTrack = W.frame(goal, "Track", 30, 14, 188, 12, W.navy, 6)
+	W.stroke(goalTrack, W.ink, 2)
+	self.goalHaul = W.frame(goalTrack, "Haul", 0, 0, 0, 12, Color3.fromRGB(255, 236, 170), 6)
+	self.goalHaul.BackgroundTransparency = 0.45
+	self.goalFill = W.frame(goalTrack, "Gold", 0, 0, 0, 12, W.gold, 6)
+	W.gradient(self.goalFill, Color3.fromRGB(255, 236, 130), Color3.fromRGB(240, 170, 30), 90)
+	self.goalName = W.title(goal, "", 31, -2, 120, 17, 15, W.white, true)
+	W.outlineText(self.goalName, 1.5)
+	self.goalCount = W.title(goal, "", 98, -2, 120, 17, 15, W.gold)
+	self.goalCount.TextXAlignment = Enum.TextXAlignment.Right
+	W.outlineText(self.goalCount, 1.5)
+	self.goalPulse = W.scale(goal)
 	local tools = clearFrame(root, "Equipment and level", 0, 0, 200, 46)
 	self.tools = tools
 	self.levelRing = LevelRing.new(tools, function()
@@ -206,7 +224,8 @@ function Hud.new(player, net, mobile)
 	end)
 	local gear = clearFrame(tools, "Equipment", 0, 0, 150, 46)
 	self.gearChips = {}
-	local gearOrder, gearButtons = { "Power", "Speed", "Capacity" }, {}
+	-- The two things the Workshop sells: the Pickaxe (its Power level, which sets its speed too) and the pack.
+	local gearOrder, gearButtons = { "Power", "Capacity" }, {}
 	for i, key in gearOrder do
 		local chip = W.clearButton(gear, key, (i - 1) * 50, 0, 49, 46, "Select")
 		local tint = Upgrades.items[key].color
@@ -223,7 +242,7 @@ function Hud.new(player, net, mobile)
 		chip.Activated:Connect(function()
 			local level = player:GetAttribute(key) or 1
 			self:notice(
-				(if key == "Capacity" then "Pack" else key) .. " · Lv " .. level,
+				(if key == "Capacity" then "Pack" else Upgrades.pickNames[level]) .. " · Lv " .. level,
 				Upgrades.describe(key, level),
 				tint
 			)
@@ -545,7 +564,7 @@ function Hud.new(player, net, mobile)
 		-- On desktop the gold and the stats in the bottom corner sit a size up from the cards, so they read
 		-- next to the side buttons.
 		local corner = if edge then s else s * 1.05
-		-- Touch screens: Power, Speed, Bag and the level ring a size down, so they don't crowd the
+		-- Touch screens: Pickaxe, Bag and the level ring a size down, so they don't crowd the
 		-- haul card and the right wall (tablets scale them up with the rest of the layer).
 		local statScale = if edge and rosterOnDemand then 0.8 else corner
 		walletScale.Scale, taskScale.Scale, haulScale.Scale = corner, s, s
@@ -626,7 +645,7 @@ function Hud.new(player, net, mobile)
 		self.leftEdgeAt, self.rightEdgeAt = (if edge then leftEdge else margin) + 2, width - margin - 2
 		wallet.Visible = playing and not (edge and (typing or (browsing and narrow))) and reveal >= 2
 		loc.Visible = playing and not (edge and browsing) and reveal >= 1
-		-- The stats (Power, Speed, Bag and the level ring) fold with the side they sit on: the right on
+		-- The stats (Pickaxe, Bag and the level ring) fold with the side they sit on: the right on
 		-- touch screens, under the haul; the left on desktop, by the gold.
 		tools.Visible = wallet.Visible and not (if railsOnEdge then self.folded.right else self.folded.left)
 		local toolsBottom = 0
@@ -690,7 +709,7 @@ function Hud.new(player, net, mobile)
 			local gearY = belowChat(right - 150, rowY + 51, 150, 46)
 			local levelY = belowChat(right - 46, gearY + 48, 46, 46)
 			if railsOnEdge then
-				-- Phones: the haul card under the Shop row, then Power, Speed, Bag and the level ring in
+				-- Phones: the haul card under the Shop row, then Pickaxe, Bag and the level ring in
 				-- one row under it.
 				local haulY = rowY + 54
 				gearY = haulY + math.ceil(haul.Size.Y.Offset * 0.62) + 6
@@ -717,7 +736,7 @@ function Hud.new(player, net, mobile)
 			if not rosterOnDemand then
 				-- Small keyboard windows have room for the roster in the thumbstick corner.
 				W.anchor(self.roster.panel, 0, 1, UDim2.new(0, leftEdge, 1, -margin))
-				local walletHeight = if self.status.Text == "" then 52 else 70
+				local walletHeight = (if self.status.Text == "" then 52 else 70) + self:goalRoom()
 				walletTop = math.min(walletTop, height - margin - rosterHeight - walletHeight - 6)
 			end
 			local walletLeft = if walletTop + 52 > height - 100 then leftEdge + 92 else leftEdge
@@ -729,7 +748,8 @@ function Hud.new(player, net, mobile)
 					walletTop = belowChat(walletLeft, regionBottom + 4, walletWidth, 52)
 				end
 			end
-			W.anchor(wallet, 0, 0, UDim2.fromOffset(walletLeft, math.min(walletTop, height - 56)))
+			-- The next-pick bar sits over the gold, so the gold goes down by its height.
+			W.anchor(wallet, 0, 0, UDim2.fromOffset(walletLeft, math.min(walletTop + self:goalRoom(), height - 56)))
 			shortcuts.Size = UDim2.fromOffset(pairWidth, 48)
 			shortcuts.Position = UDim2.fromOffset(right - pairWidth, rowY)
 			menuButton.Position = UDim2.fromOffset(88, 0)
@@ -791,6 +811,7 @@ function Hud.new(player, net, mobile)
 			end
 			local railScale = math.clamp(math.min(width / 1400, height / 780), 0.78, 1.15)
 			local walletTop = height - margin - (46 + 52) * corner - (if self.status.Text == "" then 0 else 18 * corner)
+				- self:goalRoom() * corner
 			local topLimit = margin + 6
 			if StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.Chat) and chatWindow and chatWindow.Enabled then
 				for _, chat in { chatWindow, chatInput } do
@@ -1213,8 +1234,53 @@ function Hud:refresh()
 	for _, key in Upgrades.order do
 		self.gearChips[key].Text = tostring(level(key))
 	end
+	self:refreshGoal()
 	self.packGear()
 	self.menu:refresh()
+end
+-- How much room the next-pick bar takes over the wallet (0 while it's hidden).
+Hud.goalHeight = 30
+function Hud:goalRoom()
+	return if self.goal and self.goal.Visible then Hud.goalHeight else 0
+end
+-- The next pick: its name, the gold for it (and the haul's worth, lighter), and a full green bar
+-- once it can be bought. Hidden at the top pick and while the next one waits on rebirths.
+function Hud:refreshGoal()
+	local p = self.player
+	local level = p:GetAttribute("Power") or 1
+	local price = Upgrades.price("Power", level)
+	local blocked = price and Upgrades.rebirthsFor("Power", level + 1) > (p:GetAttribute("Rebirths") or 0)
+	local show = price ~= nil and not blocked
+	if self.goal.Visible ~= show then
+		self.goal.Visible = show
+		if self.layout then self.layout() end
+	end
+	if not show then return end
+	local gold = p:GetAttribute("Gold") or 0
+	local haul = (p:GetAttribute("BagValue") or 0) * Rebirth.saleMultiplier(p)
+	local ready = gold >= price
+	local goldShare = math.clamp(gold / price, 0, 1)
+	local haulShare = math.clamp((gold + haul) / price, 0, 1)
+	self.goalName.Text = Upgrades.pickNames[level + 1]
+	self.goalCount.Text = if ready then "Ready!" else W.number(gold) .. " / " .. W.number(price)
+	self.goalCount.TextColor3 = if ready then W.green elseif gold + haul >= price then Color3.fromRGB(255, 236, 170) else W.gold
+	self.goalFill.BackgroundColor3 = W.white
+	local gradient = self.goalFill:FindFirstChildOfClass("UIGradient")
+	if gradient then
+		gradient.Color = if ready then ColorSequence.new(Color3.fromRGB(150, 255, 140), Color3.fromRGB(50, 190, 80))
+			else ColorSequence.new(Color3.fromRGB(255, 236, 130), Color3.fromRGB(240, 170, 30))
+	end
+	if goldShare ~= self.goalShown or haulShare ~= self.goalHaulShown then
+		self.goalShown, self.goalHaulShown = goldShare, haulShare
+		W.tween(self.goalFill, 0.3, { Size = UDim2.fromScale(goldShare, 1) })
+		W.tween(self.goalHaul, 0.3, { Size = UDim2.fromScale(haulShare, 1) })
+	end
+	-- A little bounce the moment the next pick becomes affordable.
+	if ready and self.goalReady == false and p:GetAttribute("MenuMotion") ~= false and not GuiService.ReducedMotionEnabled then
+		self.goalPulse.Scale = 1.15
+		W.tween(self.goalPulse, 0.4, { Scale = 1 })
+	end
+	self.goalReady = ready
 end
 -- Sizes the haul card for its rows, scrolling them past self.haulRoom (the card height the layout
 -- leaves free, in card units). Returns true when the card's height changed.
@@ -1391,7 +1457,7 @@ function Hud:milestone(kind, name, color)
 		end
 	end)
 end
--- One card per run of the same upgrade: buying Speed eight times quickly shows "Lv 20 → Lv 28" once.
+-- One card per run of the same upgrade: buying Backpack eight times quickly shows "Lv 20 → Lv 28" once.
 function Hud:workshop(key, level)
 	self.menu:upgraded(key)
 	self.unlocks:upgrade(key, level, function(from, to)
