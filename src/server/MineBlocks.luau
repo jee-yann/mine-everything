@@ -143,10 +143,13 @@ function Blocks:scanOres(center)
 	return result
 end
 
-local function brick(self, p, material)
+-- Each ore's place in Ores.list, as the look-ahead (Blocks:peek) names it.
+local listIndex = {}
+for index, ore in Ores.list do listIndex[ore.name] = index end
+-- How the block of `material` in cell `p` looks: its name and its colour.
+function Blocks:look(p, material)
 	local ore = Ores.byMaterial[material]
-	local part = Instance.new("Part")
-	part.Name = if ore then ore.name else "Packed earth"
+	local name = if ore then ore.name else "Packed earth"
 	local strength = Config.strength(Config.FloorY + (p.Y + 0.5) * cell)
 	-- Ink & Facet (OreLooks): flat rock in the stone grade's colour. Ores sit in that same rock.
 	local tint = if ore then Art.rockColor(ore.name, Config.StoneGrades[strength].color) else Color3.fromRGB(111, 77, 59)
@@ -161,11 +164,16 @@ local function brick(self, p, material)
 		local h = Geology.hash(self.seed or 0, p.X, p.Y, p.Z)
 		local shade = ((h % 1000) / 1000 - 0.5) * 2 * theme.noise
 		if h % 9 == 0 then shade -= theme.noise * 0.8 end
-		part.Color = tint:Lerp(if shade < 0 then Color3.new(0, 0, 0) else Color3.new(1, 1, 1), math.abs(shade))
-	else
-		local grain = (p.X * 7 + p.Y * 3 + p.Z * 11) % 5
-		part.Color = tint:Lerp(if grain < 2 then Color3.new(0, 0, 0) else Color3.new(1, 1, 1), math.abs(grain - 2) * 0.016)
+		return name, tint:Lerp(if shade < 0 then Color3.new(0, 0, 0) else Color3.new(1, 1, 1), math.abs(shade))
 	end
+	local grain = (p.X * 7 + p.Y * 3 + p.Z * 11) % 5
+	return name, tint:Lerp(if grain < 2 then Color3.new(0, 0, 0) else Color3.new(1, 1, 1), math.abs(grain - 2) * 0.016)
+end
+local function brick(self, p, material)
+	local ore = Ores.byMaterial[material]
+	local part = Instance.new("Part")
+	part.Name, part.Color = self:look(p, material)
+	local strength = Config.strength(Config.FloorY + (p.Y + 0.5) * cell)
 	-- Every block is smooth plastic in its cartoon colour. If the drawn faces are slow to load (or
 	-- can't, on a device short of memory), the client's own ink outline, raised ore pieces and
 	-- crystals carry the look until they do, never Roblox's realistic rock textures.
@@ -307,6 +315,75 @@ function Blocks:revealNear(center)
 	if #open > 0 then self:openNeighbours(open, center) end
 	return #open
 end
+-- The look-ahead (client/StandIns): what the rock not yet built round cell `center` holds, for a
+-- miner's client to show before the server builds it: within `radius` cells of it, and on along `into`
+-- (the way the miner is digging) `reach` cells, three wide. Cells in `sent` (cell -> true, with a
+-- count) are left out, and those sent now are added. Ten bytes a cell: its x, y and z (i16), the
+-- index of its ore in Ores.list (u8; 0 for open air, 255 for the island's packed earth), and its
+-- colour (three u8).
+function Blocks:peek(center, radius, sent, into, reach)
+	local cells, seen = {}, {}
+	local function consider(p)
+		if p.Y < 0 and not sent.cells[p] and not seen[p] then
+			seen[p] = true
+			local chunk, i = self:slot(p, false)
+			if not (chunk and chunk[i] ~= nil) then table.insert(cells, p) end
+		end
+	end
+	for x = -radius, radius do
+		for y = -radius, radius do
+			for z = -radius, radius do
+				consider(center + Vector3.new(x, y, z))
+			end
+		end
+	end
+	if into and reach then
+		-- Two directions square to `into`, for the tunnel's width.
+		local a = if math.abs(into.X) > 0.5 then Vector3.yAxis else Vector3.xAxis
+		local b = into:Cross(a)
+		for d = radius + 1, reach do
+			for u = -1, 1 do
+				for v = -1, 1 do
+					consider(center + into * d + a * u + b * v)
+				end
+			end
+		end
+	end
+	sent.count += #cells
+	for _, p in cells do
+		sent.cells[p] = true
+	end
+	return self:describe(cells)
+end
+-- The look-ahead's ten bytes a cell (see Blocks:peek) for any cells, built or not: what each holds now.
+function Blocks:describe(cells)
+	local data = buffer.create(#cells * 10)
+	for n, p in cells do
+		local at = (n - 1) * 10
+		buffer.writei16(data, at, p.X)
+		buffer.writei16(data, at + 2, p.Y)
+		buffer.writei16(data, at + 4, p.Z)
+		local chunk, i = self:slot(p, false)
+		local value = chunk and chunk[i]
+		local material = if value == nil then self:material(p) else nil
+		if value == false or material == air or p.Y >= 0 then
+			buffer.writeu8(data, at + 6, 0)
+		else
+			local name, color
+			if value then
+				name, color = value.Name, value.Color
+			else
+				name, color = self:look(p, material)
+			end
+			buffer.writeu8(data, at + 6, listIndex[name] or 255)
+			-- As a part keeps its colour: in whole steps of 1/255, rounded down.
+			buffer.writeu8(data, at + 7, math.floor(color.R * 255 + 1e-4))
+			buffer.writeu8(data, at + 8, math.floor(color.G * 255 + 1e-4))
+			buffer.writeu8(data, at + 9, math.floor(color.B * 255 + 1e-4))
+		end
+	end
+	return data
+end
 function Blocks:openHall()
 	local open = {}
 	for x = -Config.HallHalfWidth / cell, Config.HallHalfWidth / cell - 1 do
@@ -324,6 +401,7 @@ function Blocks:take(p)
 		return nil
 	end
 	chunk[i] = false
+	if self.journal then table.insert(self.journal, p) end
 	if self.planted then self.planted[p] = nil end
 	part:Destroy()
 	self:openNeighbours({ p }, p)
@@ -338,6 +416,7 @@ function Blocks:hollow(p)
 	if part == false then return end
 	if part then part:Destroy() end
 	chunk[i] = false
+	if self.journal then table.insert(self.journal, p) end
 	if self.planted then self.planted[p] = nil end
 	self:openNeighbours({ p }, p)
 end
@@ -353,6 +432,7 @@ function Blocks:hollowMany(cells)
 			if part ~= false then
 				if part then part:Destroy() end
 				chunk[i] = false
+				if self.journal then table.insert(self.journal, p) end
 				if self.planted then self.planted[p] = nil end
 				table.insert(open, p)
 			end

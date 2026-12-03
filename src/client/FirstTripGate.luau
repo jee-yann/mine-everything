@@ -3,6 +3,8 @@
 -- meets an unseen wall in the mine doorway, and bumping into it says why ("Sell your rocks first") while
 -- the guide's arrow points to the counter. New miners were coming up with a full pack and walking
 -- straight back in, then leaving without ever selling.
+-- Bumping into it also turns the camera to the counter it means (Sell, or Upgrades), the way the
+-- guide does when they come up from the mine: new miners kept trying the doorway again and again.
 -- The wall is only there while the miner is out in front of the doorway: it never shuts anyone in, and
 -- someone walking out of the mine is past it before it appears behind them. Nothing else changes: a
 -- miner who skipped the guide, or has done it, never meets it.
@@ -35,7 +37,8 @@ function Gate.reason(player)
 	return nil
 end
 
-function Gate.start(player, origin, hud)
+-- `onBlocked()`: the miner was just stopped at the doorway (the camera turns to their goal then).
+function Gate.start(player, origin, hud, onBlocked)
 	local wall = Instance.new("Part")
 	wall.Name, wall.Size, wall.CFrame = "First trip gate", Gate.size, CFrame.new(origin + Gate.at)
 	wall.Anchored, wall.CanCollide, wall.CanQuery, wall.CanTouch = true, false, false, true
@@ -50,6 +53,7 @@ function Gate.start(player, origin, hud)
 		saidAt = os.clock()
 		Audio.denied()
 		hud:notice(title, detail, W.gold)
+		if onBlocked then onBlocked() end
 	end)
 	-- Which side of the doorway the miner is on: "out" once clearly in front of it, "in" once past it;
 	-- crossing it (or pressed against the wall) keeps the side they came from.

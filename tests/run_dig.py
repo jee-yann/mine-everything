@@ -1,6 +1,6 @@
 """Dig straight down in a solo Studio session with simulated lag, and keep the step-by-step trace.
 
-    python tests/run_dig.py <Studio exe> [--lag 0.2] [--top-gear] [--first-visit] [--cell=0,-6] [--refuse N] [--checks] [--guards] [--shots LEVEL] [--depth-shots] [--surface N] [--caves] [--sale] [--phone-camera] [--first-trip] [--phone] [--touch] [--gamepad]
+    python tests/run_dig.py <Studio exe> [--lag 0.2] [--top-gear] [--first-visit] [--cell=0,-6] [--refuse N] [--checks] [--guards] [--shots LEVEL] [--depth-shots] [--surface N] [--caves] [--sale] [--phone-camera] [--first-trip] [--phone] [--touch] [--cave-fall [--cave-delay S]] [--bore] [--gamepad]
 
 Prints MINING_DIG_RESULT, and writes every MINING_TRACE line (client and server) to dig-trace.log
 in the system temp folder.
@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / "tests"
 
 
-def make_project(folder, lag, top, first, cell, refuse, checks, guards, shots, depth_shots, surface=0, caves=False, touch=False, sale=False, phone=False, first_trip=False, phone_layout=False, gamepad=False):
+def make_project(folder, lag, top, first, cell, refuse, checks, guards, shots, depth_shots, surface=0, caves=False, touch=False, sale=False, phone=False, first_trip=False, phone_layout=False, cave_fall=False, cave_delay=2.5, bore=False, gamepad=False):
     project = json.loads((ROOT / "default.project.json").read_text(encoding="utf-8"))
     tree = project["tree"]
 
@@ -37,6 +37,7 @@ def make_project(folder, lag, top, first, cell, refuse, checks, guards, shots, d
         DigLag=lag, DigTopGear=top, DigFirstVisit=first, DigCell=cell, TestRefuseEvery=refuse,
         DigChecks=checks, DigGuards=guards, DigShots=shots, DigDepthShots=depth_shots, DigSurface=surface,
         DigCaves=caves, TestReveal=first, TestTouchLayout=touch, DigSale=sale, DigPhoneCamera=phone, TestPhone=phone or phone_layout, DigFirstTrip=first_trip,
+        DigCaveFall=cave_fall, DigCaveDelay=cave_delay, DigBore=bore,
         TestGamepad=gamepad, DigGamepad=gamepad,
     )
     server = tree["ServerScriptService"]["Server"]
@@ -115,13 +116,18 @@ def main():
     args.add_argument("--first-trip", action="store_true",
                       help="no dig: a new miner's hand on the Mine button, a tap that mines a block, the hand gone after it")
     args.add_argument("--phone", action="store_true", help="a phone (TestPhone): first person down the mine")
+    args.add_argument("--cave-fall", action="store_true",
+                      help="dig straight down into a big cave whose blocks reach the client late; the miner must land on its floor")
+    args.add_argument("--bore", action="store_true",
+                      help="every cut also empties the three cells two to four blocks under it (as a Bore enchant): the dig must not stick")
+    args.add_argument("--cave-delay", type=float, default=2.5, help="with --cave-fall: how late the cave's blocks reach the client (s)")
     args.add_argument("--gamepad", action="store_true", help="a controller (TestGamepad): the menus by its buttons")
     parsed = args.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     studio = parsed.studio.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="endless-mining-dig-") as temp:
         folder = Path(temp)
-        project = make_project(folder, parsed.lag, parsed.top_gear, parsed.first_visit, parsed.cell, parsed.refuse, parsed.checks, parsed.guards, parsed.shots, parsed.depth_shots, parsed.surface, parsed.caves, parsed.touch, parsed.sale, parsed.phone_camera, parsed.first_trip, parsed.phone, parsed.gamepad)
+        project = make_project(folder, parsed.lag, parsed.top_gear, parsed.first_visit, parsed.cell, parsed.refuse, parsed.checks, parsed.guards, parsed.shots, parsed.depth_shots, parsed.surface, parsed.caves, parsed.touch, parsed.sale, parsed.phone_camera, parsed.first_trip, parsed.phone, parsed.cave_fall, parsed.cave_delay, parsed.bore, gamepad=parsed.gamepad)
         place = folder / "Dig.rbxlx"
         log = folder / "Dig.log"
         subprocess.run(["rojo", "build", project, "-o", place], check=True)

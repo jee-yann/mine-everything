@@ -339,6 +339,8 @@ function Menu:gear()
 				return
 			end
 			self.net.Action:FireServer("Buy", key)
+			-- The new pick's forge starts now, not a round trip later (Client init, hud.onBuy).
+			if self.hud.onBuy then self.hud.onBuy(key) end
 		end)
 		table.insert(self.updates, function()
 			short = false

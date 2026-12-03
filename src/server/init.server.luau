@@ -76,7 +76,7 @@ net:SetAttribute("DigFloor", world.origin + Vector3.new(0, Config.FloorY, (Confi
 net:SetAttribute("DigFloorSize", Vector3.new(2 * Config.HallHalfWidth, Config.Cell, Config.HallFront - Config.HallBack))
 net:SetAttribute("Ready", false)
 net:SetAttribute("OrderDay", math.floor(os.time() / 86400))
-for _, name in { "Mine", "Action", "Feedback", "Dust", "Swing" } do
+for _, name in { "Mine", "Action", "Feedback", "Dust", "Swing", "Ground", "Peek" } do
 	local event = Instance.new(if name == "Dust" then "UnreliableRemoteEvent" else "RemoteEvent")
 	event.Name, event.Parent = name, net
 end
@@ -1339,10 +1339,21 @@ task.spawn(function()
 				moveCharacter(player.Character, renewalSpot(1))
 				continue
 			end
+			-- Below the dig floor, in a cell the server hasn't opened: inside rock. That happens when a
+			-- device drops a miner through ground that hadn't reached it (client/GroundGuard stops it).
+			local buried = false
 			if mining and localPos.Y < Config.FloorY then
 				local cell = world.grid:cellAt(root.Position)
 				local chunk, index = world.grid:slot(cell, false)
 				mining = chunk ~= nil and chunk[index] ~= nil
+				buried = not mining
+				-- Where they last stood still in the dug mine, to put them back there (MiningService also
+				-- notes each cut it makes). Not just after a refused cut: the client is putting them back.
+				if buried and os.clock() - (s.refusedAt or 0) < 2 then
+					continue
+				elseif mining and math.abs(root.AssemblyLinearVelocity.Y) < 2 then
+					s.safe, s.safeGeneration = root.CFrame, world.generation
+				end
 			end
 			local char = player.Character
 			local human = char:FindFirstChildOfClass("Humanoid")
@@ -1351,7 +1362,8 @@ task.spawn(function()
 			elseif Ascent.sample(s, char, localPos, mining, os.clock()) then
 				sync(player, s.profile, Profile.unlock(s.profile, "Ascent"))
 			end
-			if mining ~= (char:GetAttribute("SurfaceScale") ~= nil) then
+			-- (A miner in rock is put back in the mine below, or leaves it there and is fitted then.)
+			if not buried and mining ~= (char:GetAttribute("SurfaceScale") ~= nil) then
 				mineFit(char, mining)
 				applySkills(player, s.profile)
 			end
@@ -1360,6 +1372,17 @@ task.spawn(function()
 				if Profile.recordDepth(s.profile, blocks) then
 					player.leaderstats.Depth.Value = blocks
 				end
+			elseif buried and s.safe and s.safeGeneration == world.generation and (s.rescues or 0) < 3 then
+				-- Back where they last stood down there, not up on the surface: their trip goes on. Three
+				-- times running and it's the surface after all.
+				s.rescues = (s.rescues or 0) + 1
+				task.delay(30, function()
+					s.rescues = math.max(0, (s.rescues or 1) - 1)
+				end)
+				if Rep:GetAttribute("MiningTrace") then
+					print("MINING_TRACE_SERVER", string.format("%.2f", os.clock()), "fell into rock at", tostring(localPos), "put back")
+				end
+				moveCharacter(char, s.safe + Vector3.yAxis)
 			elseif
 				localPos.Y < -35
 				or math.abs(localPos.X) > Config.SurfaceMax.X + 12
