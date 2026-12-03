@@ -23,7 +23,7 @@ function Form.new(hud, remote)
 	shade.Name, shade.Text, shade.AutoButtonColor, shade.Modal = "Shade", "", false, true
 	shade.Size, shade.BackgroundColor3, shade.BackgroundTransparency = UDim2.fromScale(1, 1), W.ink, 0.35
 	shade.Parent = gui
-	hud:addPopup(gui)
+	hud:addPopup(gui, function() self:close() end)
 	local card = W.frame(gui, "Card", 0, 0, width, height, W.white, 20)
 	card.Active = true
 	W.anchor(card, 0.5, 0.5, UDim2.fromScale(0.5, 0.5))

@@ -258,6 +258,42 @@ if player.Character then
 	task.spawn(gotCharacter, player.Character)
 end
 
+-- The controller's menu buttons (Client.PadFocus keeps the selection inside an open menu): the left
+-- bumper opens the menu of every page, or goes back to it from a page; B closes the menu; down on the
+-- D-pad shows or hides the miners board. Mining (RT) and Surface (Y, up) are below.
+local function padButton(code)
+	if hud.inOpening or passage.active or GuiService.MenuIsOpen or UIS:GetFocusedTextBox() then
+		return
+	end
+	if hud:popupOpen() then
+		-- A card over everything (an offer, the join log): B shuts it if it can simply be shut.
+		if code == Enum.KeyCode.ButtonB then hud:closePopup() end
+		return
+	end
+	if code == Enum.KeyCode.ButtonB then
+		if hud.overlay.Visible then
+			Audio.menu(false)
+			hud.menu:close()
+		end
+	elseif code == Enum.KeyCode.ButtonL1 then
+		hud:toggleHotbarPage("Menu")
+	elseif code == Enum.KeyCode.DPadDown and not hud.overlay.Visible and not GuiService.SelectedObject then
+		hud.roster:toggle()
+	end
+end
+UIS.InputBegan:Connect(function(input, processed)
+	if not input.UserInputType.Name:match("^Gamepad") then return end
+	-- Roblox's own menu selection takes B (to let go of a button) and may take the bumper: they still
+	-- close the menu and open the menu grid.
+	if processed and input.KeyCode ~= Enum.KeyCode.ButtonB and input.KeyCode ~= Enum.KeyCode.ButtonL1 then return end
+	padButton(input.KeyCode)
+end)
+-- A script can't press a controller button: the automated tests (run_dig.py --gamepad) press them here.
+if game.ReplicatedStorage:GetAttribute("MiningTestMode") then
+	local hook = Instance.new("BindableEvent")
+	hook.Name, hook.Parent = "MiningTestPad", script
+	hook.Event:Connect(padButton)
+end
 UIS.InputBegan:Connect(function(input, processed)
 	if processed or hud.inOpening or passage.active or GuiService.MenuIsOpen or UIS:GetFocusedTextBox()
 		or (hud.chatInput and hud.chatInput.IsFocused)

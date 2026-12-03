@@ -805,7 +805,8 @@ function Profile.sell(p, multiplier, selectedOre, portion, keepAltar)
 				return nil
 			end
 			if portion > (p.bag[selectedOre] or 0) then
-				return 0, nil, 0
+				-- More than the pack holds (a second tap after the stack sold): nothing sold, nothing kept.
+				return 0, nil, 0, 0
 			end
 		end
 	end

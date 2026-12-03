@@ -13,6 +13,7 @@ local Roster = require(script.Parent.MinerRoster)
 local TouchActions = require(script.Parent.TouchActions)
 local Celebration = require(script.Parent.UnlockCelebration)
 local SideButtons = require(script.Parent.SideButtons)
+local PadFocus = require(script.Parent.PadFocus)
 local GoldFlow, Burst, XpOrbs = require(script.Parent.GoldFlow), require(script.Parent.Burst), require(script.Parent.XpOrbs)
 local Hud = {}
 Hud.__index = Hud
@@ -285,6 +286,11 @@ function Hud.new(player, net, mobile)
 		self:openPage("Settings")
 	end)
 	table.insert(self.sideKeys, settingsButton.key)
+	-- With a controller there are no letters: the bumper beside the cog opens the menu of every page.
+	local padHint = W.title(menuRail, "", 62, 0, 132, 30, 21, W.white)
+	padHint.Name, padHint.TextXAlignment, padHint.Visible = "Controller menu", Enum.TextXAlignment.Left, false
+	W.navyText(padHint, 2.6)
+	self.padHint = padHint
 	local railTiles = {}
 	for i, key in { "Inventory", "Skills", "Achievements", "Book", "Rebirth", "Profile" } do
 		local caption = if key == "Book" then "Index" elseif key == "Achievements" then "Awards" else key
@@ -313,6 +319,7 @@ function Hud.new(player, net, mobile)
 		end
 		local rows = math.ceil(#railTiles / columns)
 		settingsButton.button.Position = UDim2.fromOffset(0, rows * tileStep)
+		padHint.Position = UDim2.fromOffset(62, rows * tileStep + 14)
 		menuRail.Size = UDim2.fromOffset(columns * tileStep, rows * tileStep + 68)
 	end
 	arrangeRail(2)
@@ -488,6 +495,7 @@ function Hud.new(player, net, mobile)
 			self.layout()
 		end
 	end)
+	self.padFocus = PadFocus.new(self)
 	local walletScale, taskScale, haulScale = W.scale(wallet), W.scale(taskCard), W.scale(haul)
 	local locScale, speechScale = W.scale(loc), W.scale(speech)
 	self.speechBase = 1
@@ -596,10 +604,13 @@ function Hud.new(player, net, mobile)
 		local railsOnEdge = edge and rosterOnDemand
 		self.railsOnEdge = railsOnEdge
 		self.arrangeRewards(railsOnEdge)
-		-- Keyboard letters only where there's a keyboard.
+		-- Keyboard letters only where there's a keyboard, and the controller's menu button with a controller.
+		local pad = PadFocus.active()
 		for _, cap in self.sideKeys do
-			cap.Visible = not rosterOnDemand
+			cap.Visible = not rosterOnDemand and not pad
 		end
+		padHint.Visible = pad
+		padHint.Text = "[" .. PadFocus.label(Enum.KeyCode.ButtonL1, "LB") .. "] Menu"
 		menuButton.Visible = not railsOnEdge
 		shortcuts.Visible = playing and edge and not typing and not (browsing and narrow) and reveal >= 3
 		local leftShown = playing and (not edge or (railsOnEdge and not typing)) and reveal >= 3
@@ -774,7 +785,7 @@ function Hud.new(player, net, mobile)
 			self.haulRoom = (height - margin - 12 - rewardRail.Size.Y.Offset * railFloor - (rightY + 66 * s)) / s
 			self:fitHaul()
 			-- The menu rail fills the left side between the chat window and the wallet, shrinking to fit.
-			local keyboard = not rosterOnDemand
+			local keyboard = not rosterOnDemand and not pad
 			for _, cap in self.sideKeys do
 				cap.Visible = keyboard
 			end
@@ -1112,9 +1123,7 @@ function Hud:refresh()
 	self.pack.TextColor3 = if full then fullRed else W.white
 	self.edgeCount.TextColor3 = if full then fullRed else W.white
 	self.fill.BackgroundColor3 = if full then fullRed else W.green
-	local control = Input.PreferredInput
-	local shortcut = if self.mobile then "↑" elseif control == Enum.PreferredInput.Gamepad then Input:GetStringForKeyCode(Enum.KeyCode.ButtonY) else "R"
-	shortcut = shortcut:gsub("^Button", "")
+	local shortcut = if self.mobile then "↑" elseif PadFocus.active() then PadFocus.label(Enum.KeyCode.ButtonY, "Y") else "R"
 	self.surfaceKey.Text = if self.mobile then "" else "[" .. shortcut .. "]"
 	self.surfacePaint.Color = if full
 		then ColorSequence.new(Color3.fromRGB(255, 150, 140), Color3.fromRGB(226, 58, 70))
@@ -1294,9 +1303,22 @@ end
 
 -- Full-screen cards outside the menu (checkout, a crate opening, an offer). While one is showing the
 -- miner is pointing at the card, not the mine: no reticle, and the mouse pointer stays visible.
-function Hud:addPopup(gui)
+-- `close`, for a card that can simply be shut, is what a controller's B does to it.
+function Hud:addPopup(gui, close)
 	self.popups = self.popups or {}
 	table.insert(self.popups, gui)
+	self.popupClosers = self.popupClosers or {}
+	self.popupClosers[gui] = close
+	if self.padFocus then self.padFocus:watch(gui) end
+end
+-- B on a controller: shut the card on top, if it's one that can simply be shut.
+function Hud:closePopup()
+	local top
+	for _, gui in self.popups or {} do
+		if gui.Enabled and (not top or gui.DisplayOrder >= top.DisplayOrder) then top = gui end
+	end
+	local close = top and self.popupClosers[top]
+	if close then close() end
 end
 function Hud:popupOpen()
 	for _, gui in self.popups or {} do
