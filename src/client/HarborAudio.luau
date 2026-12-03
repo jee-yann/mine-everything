@@ -211,29 +211,103 @@ local function equalize(s, gains)
 	eq.LowGain, eq.MidGain, eq.HighGain = gains[1], gains[2], gains[3]
 end
 
--- Loose earth. Nothing here is a rock recording, so dirt cannot be mistaken for stone: stone is one
--- hard, short knock in the mid range, and dirt is a soft low thump with a longer, grainy crunch.
---   thump   a padded landing, dulled
---   crunch  packed snow giving way underfoot, pitched down: the bite of soil being broken
---   soil    a shovel going into earth, and a moment later the loose soil it throws
---   mud     a quiet wet squelch under it all
--- Audio.earth scales each layer and the pitch of all of them, for breaking dirt and walking on it.
-Audio.earth = { thump = 1, crunch = 1, soil = 1, mud = 1, pitch = 1 }
+-- Loose earth, by ear. Dirt has been the hardest sound to get right, so there are several recipes
+-- to choose between and Audio.earth.kind picks one (the ore range's panel has a button for each).
+-- None is built on the stone knock: stone is one hard, short hit in the mid range, and dirt should
+-- be softer, lower and longer.
+--   layered  a crunch (packed snow giving way), a spade going into soil, the soil it throws and a
+--            quiet wet squelch
+--   shovel   a spade cutting into earth and throwing it, and nothing else
+--   ground   one deep crunchy hit into the ground with pebbles scattering after it
+--   deep     the same recording's heaviest hit: a low thud, with a little squelch
+--   snow     packed snow giving way: the softest crunch
+--   wet      a wet smack and a squelch: mud
+-- Every recipe sits on the same soft thump (a padded landing). Audio.earth also scales the thump,
+-- the layers tagged `crunch`, `soil` and `mud`, and the pitch of them all, for breaking dirt and for
+-- walking on it. Audio.setEarth(kind) changes recipe, taps included.
+Audio.earth = { kind = "layered", thump = 1, crunch = 1, soil = 1, mud = 1, pitch = 1 }
+Audio.earthKinds = { "layered", "shovel", "ground", "deep", "snow", "wet" }
 local dirt = sound("Dirt break", "rbxasset://sounds/action_jump_land.mp3", 0.11, 0.87)
 dirt.PlaybackRegionsEnabled = true
 dirt.PlaybackRegion = NumberRange.new(0.026, 0.20)
 equalize(dirt, { 2, -2, -9 })
+-- Recordings, all from the Pro Sound Effects library: packed snow stomped, three takes of a spade
+-- digging and throwing dirt, a wet squelch, deep crunchy hits into the ground, a wet smack.
+local SNOW, SPADE, SPADE2, SPADE3, SQUELCH, GROUND, FLOP = 9125965076, 9114083537, 9114083260, 9114083746, 9114631918, 9118633072, 9117283124
+-- layers  the break: { recording, from, to, level, lowest pitch, highest pitch, delay, eq, slider }
+-- steps   two footsteps that take turns: { recording, from, to, level, pitch, eq, slider }
+-- squelch the level of the wet layer under each footstep (0 for none)
+-- tap     the pick striking dirt before it breaks: { recording, from, to, level, pitch, eq }
+local recipes = {
+	layered = {
+		layers = {
+			{ SNOW, 0.49, 0.72, 0.085, 0.78, 0.9, 0, { 2, 0, -4 }, "crunch" },
+			{ SPADE, 1.76, 1.95, 0.12, 0.85, 1.0, 0.01, { 1, 0, -2 }, "soil" },
+			{ SQUELCH, 0.13, 0.30, 0.22, 0.7, 0.85, 0.02, { 2, 0, -6 }, "mud" },
+			{ SPADE, 0.30, 0.50, 0.08, 0.9, 1.1, 0.06, { 0, 0, -3 }, "soil" },
+		},
+		steps = { { SNOW, 0.04, 0.2, 0.11, 0.88, { 1, 0, -5 }, "crunch" }, { SPADE, 1.77, 1.92, 0.075, 0.95, { 1, 0, -3 }, "soil" } },
+		squelch = 0.12,
+		tap = { SPADE, 1.76, 1.9, 0.1, 0.95, { 1, 0, -2 } },
+	},
+	shovel = {
+		layers = {
+			{ SPADE2, 0.22, 0.50, 0.28, 0.9, 1.02, 0, { 1, 0, -2 }, "soil" },
+			{ SPADE3, 0.26, 0.42, 0.05, 0.9, 1.1, 0.07, { 0, 0, -3 }, "soil" },
+		},
+		steps = { { SPADE2, 0.26, 0.40, 0.16, 1.0, { 1, 0, -3 }, "soil" }, { SPADE, 1.77, 1.92, 0.075, 0.95, { 1, 0, -3 }, "soil" } },
+		squelch = 0,
+		tap = { SPADE2, 0.26, 0.38, 0.2, 1.05, { 1, 0, -2 } },
+	},
+	ground = {
+		layers = { { GROUND, 0, 0.45, 0.16, 0.95, 1.1, 0, { 1, 0, -2 }, "crunch" } },
+		steps = { { GROUND, 0, 0.13, 0.08, 1.15, { 0, 0, -4 }, "crunch" }, { GROUND, 1.62, 1.74, 0.2, 1.0, { 0, 0, -3 }, "crunch" } },
+		squelch = 0,
+		tap = { GROUND, 0, 0.12, 0.1, 1.2, { 0, 0, -3 } },
+	},
+	deep = {
+		layers = {
+			{ GROUND, 0.78, 1.2, 0.18, 0.9, 1.02, 0, { 2, 0, -3 }, "crunch" },
+			{ SQUELCH, 0.13, 0.30, 0.2, 0.7, 0.85, 0.02, { 2, 0, -6 }, "mud" },
+		},
+		steps = { { GROUND, 0.79, 0.92, 0.09, 1.05, { 1, 0, -4 }, "crunch" }, { GROUND, 0.79, 0.92, 0.08, 1.2, { 1, 0, -4 }, "crunch" } },
+		squelch = 0.1,
+		tap = { GROUND, 0.79, 0.9, 0.11, 1.15, { 1, 0, -3 } },
+	},
+	snow = {
+		layers = { { SNOW, 0.49, 0.78, 0.1, 0.8, 0.95, 0, { 2, 0, -3 }, "crunch" } },
+		steps = { { SNOW, 0.04, 0.2, 0.12, 0.9, { 1, 0, -4 }, "crunch" }, { SNOW, 0.5, 0.64, 0.05, 1.05, { 1, 0, -4 }, "crunch" } },
+		squelch = 0,
+		tap = { SNOW, 0.04, 0.18, 0.12, 1.0, { 1, 0, -3 } },
+	},
+	wet = {
+		layers = {
+			{ FLOP, 0.18, 0.34, 0.08, 0.7, 0.85, 0, { 3, 0, -6 }, "mud" },
+			{ SQUELCH, 0.13, 0.30, 0.3, 0.7, 0.85, 0.03, { 2, 0, -5 }, "mud" },
+			{ SNOW, 0.49, 0.72, 0.05, 0.78, 0.9, 0, { 2, 0, -4 }, "crunch" },
+		},
+		steps = { { SQUELCH, 0.40, 0.52, 0.2, 0.8, { 2, 0, -5 }, "mud" }, { FLOP, 0.04, 0.12, 0.05, 0.75, { 3, 0, -6 }, "mud" } },
+		squelch = 0,
+		tap = { FLOP, 0.04, 0.12, 0.06, 0.8, { 3, 0, -6 } },
+	},
+}
 local function earthLayer(name, asset, from, to, eq)
 	local s = sound(name, "rbxassetid://" .. asset, 0, 1)
 	s.PlaybackRegionsEnabled, s.PlaybackRegion = true, NumberRange.new(from, to)
 	equalize(s, eq)
 	return s
 end
-local SNOW, SHOVEL, SQUELCH = 9125965076, 9114083537, 9114631918
-local earthCrunch = earthLayer("Dirt crunch", SNOW, 0.49, 0.72, { 2, 0, -4 })
-local earthSoil = earthLayer("Dirt soil", SHOVEL, 1.76, 1.95, { 1, 0, -2 })
-local earthSpill = earthLayer("Dirt spill", SHOVEL, 0.30, 0.50, { 0, 0, -3 })
-local earthMud = earthLayer("Dirt mud", SQUELCH, 0.13, 0.30, { 2, 0, -6 })
+local earthVoices, earthStepVoices = {}, {}
+for kind, recipe in recipes do
+	earthVoices[kind], earthStepVoices[kind] = {}, {}
+	for i, layer in recipe.layers do
+		earthVoices[kind][i] = earthLayer("Dirt " .. kind .. " " .. i, layer[1], layer[2], layer[3], layer[8])
+	end
+	for i, step in recipe.steps do
+		earthStepVoices[kind][i] = earthLayer("Step " .. kind .. " " .. i, step[1], step[2], step[3], step[6])
+	end
+end
+local stepMud = earthLayer("Step mud", SQUELCH, 0.40, 0.52, { 2, 0, -6 })
 local grit = sound("Rock grit", "rbxassetid://9114657970", 0.09, 1.02)
 grit.PlaybackRegionsEnabled, grit.PlaybackRegion = true, NumberRange.new(0.04, 0.19)
 -- Crystal fragments (Pro Sound Effects, also in the film) give gems their tinkle.
@@ -299,7 +373,6 @@ local function tap(source, from, to, pitch, volume, eq)
 	return { asset = source.SoundId, region = NumberRange.new(from, to), pitch = pitch, volume = volume, eq = eq }
 end
 local digSounds = {
-	Dirt = { tap(dirt, 0.033, 0.16, 1.0, 0.1, { 2, -2, -9 }), tap(earthSoil, 1.76, 1.9, 0.95, 0.1, { 1, 0, -2 }) },
 	Stone = { tap(oreVoices.Stone, 0.025, 0.15, 0.90, 0.16) },
 	Coal = { tap(oreVoices.Coal, 0, 0.13, 0.86, 0.1) },
 	Gold = { tap(oreVoices.Stone, 0.03, 0.11, 1.08, 0.13), tap(oreVoices.Gold, 0.09, 0.17, 1.18, 0.13) },
@@ -321,6 +394,18 @@ for index, cue in signatures do
 		}
 	end
 end
+-- Chooses the dirt recipe (Audio.earth.kind): its break, its footsteps and the pick's taps on dirt.
+function Audio.setEarth(kind)
+	local recipe = recipes[kind]
+	if not recipe then return end
+	Audio.earth.kind = kind
+	local t = recipe.tap
+	digSounds.Dirt = {
+		tap(dirt, 0.033, 0.16, 1.0, 0.1, { 2, -2, -9 }),
+		{ asset = "rbxassetid://" .. t[1], region = NumberRange.new(t[2], t[3]), pitch = t[5], volume = t[4], eq = t[6] },
+	}
+end
+Audio.setEarth(Audio.earth.kind)
 function Audio.dig(ore, emitter)
 	local layers = digSounds[ore]
 	if not layers then
@@ -534,10 +619,10 @@ function Audio.ore(loot)
 			end)
 		end
 		lay(dirt, 0.11 * earth.thump, 0.83, 0.91, 0)
-		lay(earthCrunch, 0.085 * earth.crunch, 0.78, 0.9, 0)
-		lay(earthSoil, 0.12 * earth.soil, 0.85, 1.0, 0.01)
-		lay(earthMud, 0.22 * earth.mud, 0.7, 0.85, 0.02)
-		lay(earthSpill, 0.08 * earth.soil, 0.9, 1.1, 0.06)
+		local kind = if recipes[earth.kind] then earth.kind else "layered"
+		for i, layer in recipes[kind].layers do
+			lay(earthVoices[kind][i], layer[4] * earth[layer[9]], layer[5], layer[6], layer[7])
+		end
 	end
 	if rock then
 		grit.Volume = 0.09 * rock
@@ -729,9 +814,9 @@ function Audio.peak()
 end
 -- Footsteps on the mine's blocks and on soft ground (Client.Footsteps): "rock" a dry knock and "gem"
 -- (ore of any kind) a light glassy tick, each { voice, region start, region end, pitch, level };
--- "earth" two soft steps that take turns (packed snow giving way, a shovel into soil) with a little
--- wet squelch under each, scaled by Audio.earth like the dirt break. Quiet, and never quite the
--- same twice.
+-- "earth" two soft steps that take turns, from the dirt recipe in use (Audio.earth.kind), with a
+-- little wet squelch under each where the recipe has one, scaled by Audio.earth like the dirt
+-- break. Quiet, and never quite the same twice.
 local steps = {
 	rock = { sound("Step rock", "rbxassetid://9118628948", 0.05, 1.1), 0.025, 0.1, 1.1, 0.05 },
 	gem = { sound("Step gem", "rbxassetid://9116394545", 0.035, 1.5), 0, 0.07, 1.5, 0.035 },
@@ -739,25 +824,23 @@ local steps = {
 for _, step in steps do
 	step[1].PlaybackRegionsEnabled, step[1].PlaybackRegion = true, NumberRange.new(step[2], step[3])
 end
-local earthSteps = {
-	{ earthLayer("Step earth", SNOW, 0.04, 0.2, { 1, 0, -5 }), 0.11, 0.88, "crunch" },
-	{ earthLayer("Step earth 2", SHOVEL, 1.77, 1.92, { 1, 0, -3 }), 0.075, 0.95, "soil" },
-}
-local stepMud = earthLayer("Step mud", SQUELCH, 0.40, 0.52, { 2, 0, -6 })
 local foot = 0
 function Audio.step(kind)
 	if kind == "earth" then
 		local earth = Audio.earth
-		foot = foot % #earthSteps + 1
-		local step = earthSteps[foot]
-		local s = step[1]
-		s.Volume = step[2] * earth[step[4]] * variation:NextNumber(0.8, 1.1)
-		s.PlaybackSpeed = step[3] * earth.pitch * variation:NextNumber(0.92, 1.08)
+		local which = if recipes[earth.kind] then earth.kind else "layered"
+		local recipe, voices = recipes[which], earthStepVoices[which]
+		foot = foot % #voices + 1
+		local step, s = recipe.steps[foot], voices[foot]
+		s.Volume = step[4] * earth[step[7]] * variation:NextNumber(0.8, 1.1)
+		s.PlaybackSpeed = step[5] * earth.pitch * variation:NextNumber(0.92, 1.08)
 		s.TimePosition = s.PlaybackRegion.Min
 		s:Play()
-		stepMud.Volume = 0.12 * earth.mud * variation:NextNumber(0.7, 1.1)
-		stepMud.PlaybackSpeed, stepMud.TimePosition = 0.8 * earth.pitch * variation:NextNumber(0.9, 1.1), stepMud.PlaybackRegion.Min
-		stepMud:Play()
+		if recipe.squelch > 0 then
+			stepMud.Volume = recipe.squelch * earth.mud * variation:NextNumber(0.7, 1.1)
+			stepMud.PlaybackSpeed, stepMud.TimePosition = 0.8 * earth.pitch * variation:NextNumber(0.9, 1.1), stepMud.PlaybackRegion.Min
+			stepMud:Play()
+		end
 		return
 	end
 	local step = steps[kind]
@@ -835,10 +918,15 @@ end
 
 -- Put every voice in its mix group (see Audio.levels). UI pops, coins and XP orbs stay on the channel.
 for _, voice in oreVoices do voice.SoundGroup = mix.breaks end
-for _, voice in { dirt, grit, tinkle, earthCrunch, earthSoil, earthSpill, earthMud } do voice.SoundGroup = mix.breaks end
+for _, voice in { dirt, grit, tinkle } do voice.SoundGroup = mix.breaks end
+for _, voices in earthVoices do
+	for _, voice in voices do voice.SoundGroup = mix.breaks end
+end
 for _, voice in pingBells do voice.SoundGroup = mix.breaks end
 for _, step in steps do step[1].SoundGroup = mix.steps end
-for _, step in earthSteps do step[1].SoundGroup = mix.steps end
+for _, voices in earthStepVoices do
+	for _, voice in voices do voice.SoundGroup = mix.steps end
+end
 stepMud.SoundGroup = mix.steps
 for _, voice in bells do voice.SoundGroup = mix.finds end
 sparkle.SoundGroup = mix.finds
