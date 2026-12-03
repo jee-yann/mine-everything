@@ -64,6 +64,117 @@ local origin = net:GetAttribute("Origin")
 local char = p.Character
 local root, head = char:WaitForChild("HumanoidRootPart"), char:WaitForChild("Head")
 
+-- DigGamepad (run_dig.py --gamepad): no dig. A controller player (TestGamepad, its buttons pressed through
+-- the client's MiningTestPad hook): no keyboard letters on the side buttons, the menu button named beside
+-- the Settings cog instead. The left bumper opens the menu grid with a page selected (not the close
+-- button); a page opened from it (the Shop, the skill map) takes the selection; the bumper goes back to
+-- the grid and B closes it, letting go of the selection. Down on the D-pad folds the miners board and
+-- opens it again; B shuts an offer card. Screenshots in tmp-capture-storage.
+if rep:GetAttribute("DigGamepad") then
+	local GuiService = game:GetService("GuiService")
+	local Capture = game:GetService("CaptureService")
+	local notes = {}
+	local safe = p.PlayerGui.MiningHUD.SafeArea
+	local hudRoot = safe.HUD
+	local overlay = safe:WaitForChild("ShopOverlay")
+	local pad = p.PlayerScripts:WaitForChild("Client"):WaitForChild("MiningTestPad")
+	local function fail(what) report:FireServer("FAIL: " .. what) end
+	local function shot(name)
+		Capture:CaptureScreenshot(function() end)
+		step("shot " .. name)
+		task.wait(0.5)
+	end
+	local function press(code)
+		pad:Fire(code)
+		task.wait(0.7)
+	end
+	-- What A does to the selected button: a click on it.
+	local function click(button)
+		local xy = button.AbsolutePosition + button.AbsoluteSize * 0.5 + GuiService:GetGuiInset()
+		input:SendMousePosition(xy)
+		task.wait(0.07)
+		input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, true)
+		task.wait(0.07)
+		input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, false)
+		task.wait(0.9)
+	end
+	local function selectedIn(layer)
+		local item = GuiService.SelectedObject
+		return item, item ~= nil and item:IsDescendantOf(layer) and item.Visible
+	end
+	task.wait(1)
+	local rail = hudRoot["Menu buttons"]
+	for _, item in rail:GetDescendants() do
+		if item.Name == "Key" and item:IsA("GuiObject") and item.Visible then return fail("a keyboard letter shows on " .. item.Parent.Name) end
+	end
+	local hint = rail:FindFirstChild("Controller menu")
+	if not (hint and hint.Visible and hint.Text:match("^%[.+%] Menu$")) then
+		return fail("no controller menu button beside the Settings cog (" .. (if hint then hint.Text else "none") .. ")")
+	end
+	table.insert(notes, "no letters; the cog says " .. hint.Text)
+	shot("controller HUD")
+	press(Enum.KeyCode.ButtonL1)
+	if not overlay.Visible then return fail("the bumper didn't open the menu") end
+	local first, inside = selectedIn(overlay)
+	if not inside then return fail("the menu grid opened with nothing selected in it (" .. tostring(first) .. ")") end
+	if first.Name == "Close" then return fail("the menu grid opened on its close button") end
+	table.insert(notes, "the bumper opens the grid on " .. first.Name)
+	shot("controller menu grid")
+	local shopButton = first.Parent:FindFirstChild("Shop")
+	if not shopButton then return fail("no Shop in the menu grid") end
+	click(shopButton)
+	local inShop, shopInside = selectedIn(overlay)
+	if not shopInside then return fail("the Shop opened with the selection left behind (" .. tostring(inShop) .. ")") end
+	table.insert(notes, "the Shop takes the selection on " .. inShop:GetFullName():gsub("^.*ShopOverlay%.", ""))
+	shot("controller shop")
+	press(Enum.KeyCode.ButtonL1)
+	local back, backInside = selectedIn(overlay)
+	if not backInside or not back.Parent:FindFirstChild("Skills") then return fail("the bumper didn't go back to the grid (" .. tostring(back) .. ")") end
+	click(back.Parent.Skills)
+	local onMap, mapInside = selectedIn(overlay)
+	if not mapInside then return fail("the skill map opened with nothing selected (" .. tostring(onMap) .. ")") end
+	table.insert(notes, "the skill map takes the selection on " .. onMap.Name)
+	shot("controller skill map")
+	press(Enum.KeyCode.ButtonB)
+	if overlay.Visible then return fail("B didn't close the skill map") end
+	if GuiService.SelectedObject then return fail("the selection stayed on " .. GuiService.SelectedObject:GetFullName() .. " after B") end
+	table.insert(notes, "B closes the menu and lets go")
+	local board = hudRoot:FindFirstChild("Server leaderboard")
+	if board then
+		local tall = board.AbsoluteSize.Y
+		press(Enum.KeyCode.DPadDown)
+		local folded = board.AbsoluteSize.Y
+		press(Enum.KeyCode.DPadDown)
+		if not (folded < tall and board.AbsoluteSize.Y == tall) then
+			return fail(string.format("down on the D-pad didn't fold and open the miners board (%d, %d, %d)", tall, folded, board.AbsoluteSize.Y))
+		end
+		table.insert(notes, "down folds the miners board and opens it")
+	end
+	local offers = hudRoot:FindFirstChild("Featured offers", true)
+	local tile
+	for _, item in if offers then offers:GetDescendants() else {} do
+		if item:IsA("GuiButton") and item.Visible and item.AbsoluteSize.X > 10 then tile = item break end
+	end
+	if tile then
+		click(tile)
+		local card = p.PlayerGui:FindFirstChild("Featured offer")
+		if card and card.Enabled then
+			local onCard, cardInside = selectedIn(card)
+			if not cardInside or onCard.Name == "Shade" then return fail("an offer card opened without its own button selected (" .. tostring(onCard) .. ")") end
+			shot("controller offer card")
+			press(Enum.KeyCode.ButtonB)
+			if card.Enabled then return fail("B didn't shut the offer card") end
+			table.insert(notes, "an offer card takes the selection on " .. onCard.Name .. " and B shuts it")
+		else
+			table.insert(notes, "no offer card opened from " .. tile:GetFullName())
+		end
+	else
+		table.insert(notes, "no featured offer on show")
+	end
+	report:FireServer("PASS controller: " .. table.concat(notes, "; "))
+	return
+end
+
 -- DigPhoneCamera (run_dig.py --phone-camera): no dig. A touch screen (TestPhone) is in first person on the
 -- surface and down the mine; Settings offers Third person camera, which lets the camera out (a little
 -- way, at once) and back in when it's switched off. Screenshots in first and third person.

@@ -9,6 +9,7 @@ local GuideButton = require(script.Parent.GuideButton)
 local Materials = require(Shared.Materials)
 local StoreConfig, Bonuses = require(Shared.StoreConfig), require(Shared.Bonuses)
 local W, Icons = require(script.Parent.Widgets), require(script.Parent.Icons)
+local PadFocus = require(script.Parent.PadFocus)
 local FieldPages = require(script.Parent.FieldPages)
 local Field = require(Shared.FieldRewards)
 local RewardsPanel, IndexPanel = require(script.Parent.RewardsPanel), require(script.Parent.IndexPanel)
@@ -754,6 +755,11 @@ function Menu:showInventoryTab(key, animate)
 	self.pager:JumpTo(self.list)
 end
 function Menu:open(key)
+	self:show(key)
+	-- Client.PadFocus: a controller's selection moves to the page.
+	if self.opened and self.overlay.Visible then self.opened(key) end
+end
+function Menu:show(key)
 	-- Older names for the pages the Shop and the Collection replaced.
 	if key == "Kit" then
 		key = "Items"
@@ -982,7 +988,7 @@ function Menu:guideTrade()
 		end
 	end
 	if hint and self.page == "Gear" then self.status.Text = hint end
-	if target and target ~= self.guideButton.button and Input.PreferredInput == Enum.PreferredInput.Gamepad then
+	if target and target ~= self.guideButton.button and PadFocus.active() then
 		Gui.SelectedObject = target
 	end
 	self.guideButton:point(target, self.preferences.values.MenuMotion)
