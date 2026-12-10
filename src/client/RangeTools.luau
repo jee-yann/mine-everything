@@ -172,6 +172,7 @@ return function(at)
 		local a, b, c = {}, {}, {}
 		for _, key in fxKeys do table.insert(a, string.format("%s = %.2f", key, Effects.tune[key])) end
 		for _, key in mixKeys do table.insert(b, string.format("%s = %.2f", key, Audio.mix[key].Volume)) end
+		table.insert(c, 'kind = "' .. Audio.earth.kind .. '"')
 		for _, key in earthKeys do table.insert(c, string.format("%s = %.2f", key, Audio.earth[key])) end
 		local lines = {
 			"Effects.tune = { " .. table.concat(a, ", ") .. " }",
@@ -252,7 +253,27 @@ return function(at)
 	buttons({ { "▶  Hear it again", function() Audio.ore({ [chosen] = 1 }) end } }, 300)
 
 	heading("Dirt")
-	text("The layers of a dirt break and of footsteps on dirt. 1.00 is as designed, 0 takes a layer out.", 13, nil, false, 38)
+	text("Six dirt sounds to choose between. Pick one, then mine the dirt rows and walk on them. Each changes the break, the pick's taps and the footsteps.", 13, nil, false, 52)
+	local kindNames = { layered = "Layered (live now)", shovel = "Shovel dig", ground = "Crunchy ground", deep = "Deep thud", snow = "Soft crunch",
+		wet = "Wet mud" }
+	local kindButtons
+	local function showKind()
+		for _, kind in Audio.earthKinds do
+			kindButtons[kindNames[kind]].BackgroundColor3 = if Audio.earth.kind == kind then on else idle
+		end
+	end
+	local kindRow = {}
+	for _, kind in Audio.earthKinds do
+		table.insert(kindRow, { kindNames[kind], function()
+			Audio.setEarth(kind)
+			showKind()
+			changed()
+			Audio.ore({ Dirt = 1 })
+		end })
+	end
+	kindButtons = buttons(kindRow, 146)
+	showKind()
+	text("Fine tuning: the level of each part and the pitch. 1.00 is as designed, 0 takes a part out. Crunch, soil and mud only move the parts a sound has.", 13, nil, false, 52)
 	local earthNames = { thump = "Thump (the soft low hit)", crunch = "Crunch (soil giving way)", soil = "Soil (a shovel into earth)",
 		mud = "Mud (the wet squelch)", pitch = "Pitch (lower is heavier)" }
 	for _, key in earthKeys do

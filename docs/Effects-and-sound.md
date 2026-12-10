@@ -18,7 +18,7 @@ pick's-limit sound. The tables it drives are the game's own: `Effects.tune` (bre
 | --- | --- | --- |
 | Pick swing contact | `digSounds`: a short tap per ore, shaped by its family's EQ | `digSounds` levels (4th number), `familyMix` |
 | Block break | the ore's break voice: a recorded body, then for some ores one or two soft glass notes chosen for what the ore is (a warm low pair for Copper, one low knock for Iron, a bright shimmer for Silver, a rising pair for Sapphire, a calm octave for Platinum, a deep note that rings on for Meteorite, a low and a high note together for Eclipsite); rock grit; gem tinkle | `Audio.voices[ore]` (`level`, `pitch`, `pings` as `{ semitones from C5, delay, level, ring }`), built from `signatures`, `pings` and `trim`; `familyMix` (level and EQ per family: earth, rock, metal, crystal, celestial) |
-| Dirt break | four layers, none of them a rock recording: a soft low thump, a crunch (packed snow giving way, pitched down), soil (a shovel going into earth, then the loose soil it throws) and a quiet wet squelch for the mud. Stone is one hard short knock; dirt is longer, lower and grainy | `Audio.earth` (`thump`, `crunch`, `soil`, `mud`, `pitch`); the layer volumes in `Audio.ore` |
+| Dirt break | a soft low thump under one of six recipes, chosen by `Audio.earth.kind`: `layered` (the default: packed snow giving way, a spade into soil, the soil it throws, a quiet squelch), `shovel`, `ground`, `deep`, `snow`, `wet`. Each recipe also sets the pick's taps on dirt and the footsteps. Stone is one hard short knock; dirt is longer, lower and grainy | `recipes` in `HarborAudio` (layers as `{ recording, from, to, level, pitch range, delay, eq, slider }`); `Audio.setEarth(kind)`; `Audio.earth` (`thump`, `crunch`, `soil`, `mud`, `pitch`) |
 | Rare find (Rare and up) | a glass-bell run: 2 notes for Rare up to 6 for Starfall, plus sparkle and tinkle from Legendary | `runs` (notes, level, ring per rarity), `scale` |
 | Rewards, unlocks, sales, notices, mine renewal | the game's own sounds, unchanged: the reward pop at a pitch per event (`Audio.reward`) and the unlock notes (`Audio.unlock`) | the pitch passed to `fx:chime` in `src/client/init.client.luau` |
 | Starfall, for the miner who found it | the `starfall` cue: a low boom, a falling cascade of glass notes, sparkle and tinkle. Other miners hear the usual chime | `cuesByName.starfall` (notes `{ semitones, delay, level, ring }`, boom, sparkle, tinkle) |
@@ -73,6 +73,8 @@ clean for precious ones, low and high together for the ores from the deepest lay
 
 ## Still to do
 
+- Pick a dirt sound: the ore range's panel has six to compare. Set the winner as the default
+  `Audio.earth.kind` and delete the recipes nobody wants.
 - Listen to the reworked ores, dirt, the footsteps and the pick's-limit sound, and set them by ear:
   the ore range's test panel has sliders for each ore's body and glass notes and for dirt's layers,
   and prints the lines to keep.

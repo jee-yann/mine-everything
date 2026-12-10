@@ -31,8 +31,10 @@ what you hear and see as you mine:
 - **This ore's sound** follows the ore you mined last. *Body* is the recording it is cut from (six
   to choose from), with its length, level and pitch. The two *glass notes* are the soft notes after
   it (level, pitch in semitones, how long it rings). Set a note's level to 0 to remove it.
-- **Dirt**: the layers of a dirt break and of footsteps on dirt (thump, crunch, soil, mud) and
-  their pitch.
+- **Dirt**: six dirt sounds to choose between (*Layered* is what the game ships with, then *Shovel
+  dig*, *Crunchy ground*, *Deep thud*, *Soft crunch* and *Wet mud*). Each changes the break, the
+  pick's taps and the footsteps together, so mine the dirt rows and walk along them after picking
+  one. Below the buttons, sliders set the level of each part and the pitch.
 - **Sound levels**: each group of sounds, footsteps included, and the streak ladder's style (*Glass
   rise*, *Low, woody*, *Off*).
 - **Break effects**: a slider for each part of the break. 1.00 is the designed amount, 0 turns it
@@ -50,7 +52,7 @@ Walk along the dirt rows and over the ore blocks to hear the footsteps.
 each ore whose sound you reshaped. Send them back, or paste them into the game:
 
 - `Effects.tune` near the top of `src/client/Effects.luau`
-- `Audio.levels`, `Audio.earth`, `Audio.limit` and the `signatures`, `pings` and `trim` tables
+- `Audio.levels`, `Audio.earth` (its `kind` is the dirt sound), `Audio.limit` and the `signatures`, `pings` and `trim` tables
   behind `Audio.voices` in `src/client/HarborAudio.luau`
 
 Those tables are the only place the settings live, so the game and the panel always agree.
