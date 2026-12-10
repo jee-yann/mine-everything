@@ -1,6 +1,8 @@
 -- Studio RunScript: enchanting. The rules and their balance, Essence and rolls in the save, what
 -- each power breaks in a real mine, the altar and the menu card. Prints ENCHANT_TESTS_PASSED.
 local Shared = game.ReplicatedStorage.Shared
+-- These checks dig a plain mine: the big caves (Shared.Caves) stay shut.
+game:GetService("ReplicatedStorage"):SetAttribute("TestCaves", false)
 local Server = game.ServerScriptService.Server
 local Client = game.StarterPlayer.StarterPlayerScripts.Client
 local Config, Ores, Enchants = require(Shared.GameConfig), require(Shared.Ores), require(Shared.Enchants)
@@ -138,6 +140,19 @@ do
 	p.essence, p.runStarfalls = 77, 99
 	local s1, s2 = p.enchants.s1, p.enchants.s2
 	assert(Profile.rebirth(p) == 3 and p.essence == 77 and p.enchants.s1 == s1 and p.enchants.s2 == s2)
+	-- ...and so does the save: leave after the rebirth and come back.
+	p.supplies.PowderCharge = 2
+	local back = assert(Data.claim({ profile = Data.snapshot(p) }, "next visit", 5000)).profile
+	assert(back.rebirths == 3 and back.essence == 77 and back.enchants.s1 == s1 and back.enchants.s2 == s2,
+		"Essence and powers come back after leaving")
+	assert(back.enchants.pity == p.enchants.pity and back.enchants.rolls == p.enchants.rolls and back.supplies.PowderCharge == 2)
+	back.enchants.s1 = nil
+	assert(p.enchants.s1 == s1, "the save is a copy")
+	-- Every field a new profile has is in the save.
+	local saved = Data.snapshot(Profile.new())
+	for key in Profile.new() do
+		assert(saved[key] ~= nil, "the save leaves out " .. key)
+	end
 	-- Saves: bad powers are refused, and a save from before enchanting gets its fields.
 	assert(Profile.valid(p))
 	local bad = Profile.new()
@@ -540,7 +555,7 @@ do
 	-- The pick it gives is the best the miner's rebirths allow, and gold is for trying the workshop.
 	local fresh = Profile.new()
 	Test.run(ctx, player, fresh, { "pick" })
-	assert(fresh.levels.Power == Upgrades.starcaller and fresh.levels.Speed == #Upgrades.items.Speed.values, "no deep pick without rebirths")
+	assert(fresh.levels.Power == Upgrades.starcaller and fresh.levels.Speed == nil, "no deep pick without rebirths")
 	Test.run(ctx, player, fresh, { "rebirths", "5" })
 	Test.run(ctx, player, fresh, { "pick" })
 	assert(fresh.levels.Power == Upgrades.starcaller + 2, "Rebirth 5 allows the second deep pick")

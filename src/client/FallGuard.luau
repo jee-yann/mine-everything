@@ -1,13 +1,15 @@
 -- Long falls down a shaft. A miner never falls faster than FallGuard.terminal studs a second, so they
 -- can't pass through the floor at the bottom and end up outside the dug mine (the server then puts
 -- anyone there back on the surface). A drop of FallGuard.knockStuds or more knocks them over where
--- they land: they bounce, tumble and can't stand for Fling.downSeconds.
+-- they land: a small bounce and a tumble, and they can't stand for FallGuard.downSeconds (short, so
+-- the joke doesn't get old by the fourth shaft).
 local RunService = game:GetService("RunService")
 local Fling = require(script.Parent.TrollFling)
 
 local FallGuard = {}
 FallGuard.terminal = 110
 FallGuard.knockStuds = 200
+FallGuard.downSeconds = 1.5
 -- A move this far in one frame is a teleport (a trip up or down), not a fall.
 local teleportStuds = 40
 
@@ -39,7 +41,7 @@ function FallGuard.start(player)
 				peak = nil
 				if drop >= FallGuard.knockStuds and human.Health > 0 then
 					local side = math.random() * math.pi * 2
-					Fling.knockDown(Vector3.new(math.cos(side) * 8, 28, math.sin(side) * 8), 10)
+					Fling.knockDown(Vector3.new(math.cos(side) * 5, 10, math.sin(side) * 5), 8, FallGuard.downSeconds)
 				end
 			end
 		end)

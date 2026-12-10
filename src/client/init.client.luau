@@ -49,9 +49,15 @@ local minerFocus = require(script.MinerFocus).new()
 local Audio = require(script.HarborAudio)
 local fx = Effects.new()
 local Celebrate = require(script.Celebrate)
+local Forge = require(script.ForgeCutscene)
+local Depths = require(script.DepthsCutscene)
 require(script.PadAura).start(player, hud)
 local Swing = require(script.PickSwing)
 local held, rig
+-- A block tapped on a touch screen, mined as if Mine were held until it breaks (see TouchTapInWorld).
+local tapMine
+-- When the pick last worked a block (for the coaching hand on the Mine button).
+local lastWorking = 0
 local lastMineTap
 local doubleTapWindow = 0.38
 local target, targetSide, strokeStart
@@ -70,6 +76,9 @@ local predictBreak, breakSound
 local params = RaycastParams.new()
 params.FilterType = Enum.RaycastFilterType.Exclude
 local origin = net:GetAttribute("Origin")
+-- The ledge and pick floor this client stands on. The aim passes through them (see gotCharacter):
+-- the rock under the ledge is mined through its boards.
+local guards = require(script.MineGuards).start(origin)
 -- The middle of the mine doorway (Server.MineBoards.doorway), where the boards go up for a renewal.
 local doorway = CFrame.new(origin + Vector3.new(0, 5.45, -1.4))
 -- The deepest region (an index into Config.Layers) reached this visit. A deeper one is announced once.
@@ -90,8 +99,74 @@ player:GetAttributeChangedSignal("ExpeditionStep"):Connect(function()
 	previousStep = step
 end)
 local receipt = require(script.SaleReceipt).new(hud)
+-- No waiting on the server at the counters (it still checks and does each thing itself): a counter's
+-- page opens the moment its prompt is pressed; a sale held at the Sell counter starts its payday at
+-- once (SaleReceipt's `early`), the server's real total landing before the punch; and a new pick
+-- starts forging the moment Buy is pressed (hud.onBuy), stopped if the server says no.
+local counterPages = { "Shop", "Store", "Supplies", "Enchant" }
+-- When this screen opened each counter's page itself, so the server's word to open it is not obeyed twice.
+local openedHere = {}
+-- A sale started here, waiting for the server's word; a pick forging here before the server's word.
+local earlySale, earlyForge
+game:GetService("ProximityPromptService").PromptTriggered:Connect(function(prompt, who)
+	local pad = prompt.Parent
+	if who ~= player or not (pad and pad:IsA("BasePart")) then return end
+	if prompt:HasTag("OreSellPrompt") then
+		local used = player:GetAttribute("Used") or 0
+		if used <= 0 or hud.overlay.Visible then return end
+		-- What the prompt says the pack is worth.
+		local value = math.max(1, math.floor((player:GetAttribute("BagValue") or 0) * Rebirth.saleMultiplier(player) + 0.5))
+		fx:chime(1.45)
+		Celebrate.sale(pad.Position, value)
+		receipt:show(value, used, nil, nil, true)
+		hud.soldAt = os.clock()
+		local sale = {}
+		earlySale = sale
+		-- No word at all (the server didn't think they were at the counter): it wasn't a sale.
+		task.delay(3.5, function()
+			if earlySale == sale then
+				earlySale = nil
+				receipt:settle(nil)
+			end
+		end)
+		return
+	end
+	for _, name in counterPages do
+		local at = net:GetAttribute(name .. "Position")
+		if typeof(at) == "Vector3" and (pad.Position - at).Magnitude < 0.5 then
+			openedHere[name] = os.clock()
+			if name == "Shop" then hud:setShop(true) else hud:openPage(name) end
+			return
+		end
+	end
+end)
+-- Whether this screen already opened `name`'s page itself, just now (and forgets it).
+local function openedAlready(name)
+	local at = openedHere[name]
+	openedHere[name] = nil
+	return at ~= nil and os.clock() - at < 3
+end
+local cacheReel = require(script.CacheReel).new(player)
 task.spawn(require(script.Tramway).run, origin)
 local restoreSurfaceLight = require(script.MineView).start(player, origin, hud)
+require(script.UndergroundShell).start(origin)
+require(script.MineCamera).start(player)
+require(script.FirstTripGate).start(player, origin, hud, function()
+	expedition:faceGoal()
+end)
+local StandIns = require(script.StandIns)
+-- A real block taking a stand-in's place: a cut under way on the stand-in carries on into it.
+StandIns.start(origin, function(rock, block, relook)
+	if relook then
+		trace("relooked", rock.Position, rock.Name, "as", block.Name)
+	else trace("arrived", rock.Position, block.Name,
+		if rock.Name == block.Name and rock.Color:ToHex() == block.Color:ToHex() then "as shown" else "differs from " .. rock.Name .. " " .. rock.Color:ToHex() .. " vs " .. block.Color:ToHex()) end
+	if aimPart == rock then
+		aimPart, aimOre = block, Ores.byName[block.Name] or aimOre
+	end
+	if tapMine and tapMine.part == rock then tapMine.part = block end
+end, net)
+task.spawn(require(script.GroundGuard).start, player, origin, net)
 require(script.MineDressing).start(origin)
 task.spawn(require(script.OreFaces))
 local function cancelStroke()
@@ -111,7 +186,7 @@ local function stopMining()
 	if (held or hud.touchActions.enabled) and not swinging then
 		net.Swing:FireServer(false)
 	end
-	held = nil
+	held, tapMine = nil, nil
 	if hud.touchActions.enabled then
 		hud.touchActions:setAuto(false)
 	end
@@ -132,22 +207,41 @@ net:GetAttributeChangedSignal("Ready"):Connect(function()
 		fx:clearOreLights()
 	end
 end)
+-- A miner who has yet to break their first block starts at the mine door, facing in, not at the
+-- plaza. The server moves them there (server/init), but a move made just as a character spawns can
+-- be lost, so this client, which moves its own character, makes sure while it is still at the plaza.
+local door = entrance + Vector3.zAxis * 10
+local function toDoorIfNew(character)
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root and player:GetAttribute("ExpeditionStep") == "Dig" and (root.Position - landing).Magnitude < 12 then
+		character:PivotTo(CFrame.lookAt(door, door - Vector3.zAxis))
+	end
+end
+-- On joining, the save (and with it the step) usually arrives after the character: check then too,
+-- once. (A progress reset sends a miner to the plaza on purpose.)
+local stepKnown = player:GetAttribute("ExpeditionStep") ~= nil
+player:GetAttributeChangedSignal("ExpeditionStep"):Connect(function()
+	if stepKnown then return end
+	stepKnown = true
+	toDoorIfNew(player.Character)
+end)
 local function gotCharacter(character)
 	release()
 	if rig then
 		rig:destroy()
 	end
 	rig, aimPoint = nil, nil
-	params.FilterDescendantsInstances = { character }
+	params.FilterDescendantsInstances = { character, guards }
 	-- Face the mine approach when spawning in an empty place file.
 	local root = character:WaitForChild("HumanoidRootPart", 10)
 	if root then
 		for _ = 1, 100 do
-			if (root.Position - landing).Magnitude < 18 then
+			if (root.Position - landing).Magnitude < 18 or (root.Position - door).Magnitude < 18 then
 				break
 			end
 			task.wait(0.05)
 		end
+		toDoorIfNew(character)
 		while player.Character == character and not workspace.CurrentCamera do
 			RunService.PreRender:Wait()
 		end
@@ -164,6 +258,42 @@ if player.Character then
 	task.spawn(gotCharacter, player.Character)
 end
 
+-- The controller's menu buttons (Client.PadFocus keeps the selection inside an open menu): the left
+-- bumper opens the menu of every page, or goes back to it from a page; B closes the menu; down on the
+-- D-pad shows or hides the miners board. Mining (RT) and Surface (Y, up) are below.
+local function padButton(code)
+	if hud.inOpening or passage.active or GuiService.MenuIsOpen or UIS:GetFocusedTextBox() then
+		return
+	end
+	if hud:popupOpen() then
+		-- A card over everything (an offer, the join log): B shuts it if it can simply be shut.
+		if code == Enum.KeyCode.ButtonB then hud:closePopup() end
+		return
+	end
+	if code == Enum.KeyCode.ButtonB then
+		if hud.overlay.Visible then
+			Audio.menu(false)
+			hud.menu:close()
+		end
+	elseif code == Enum.KeyCode.ButtonL1 then
+		hud:toggleHotbarPage("Menu")
+	elseif code == Enum.KeyCode.DPadDown and not hud.overlay.Visible and not GuiService.SelectedObject then
+		hud.roster:toggle()
+	end
+end
+UIS.InputBegan:Connect(function(input, processed)
+	if not input.UserInputType.Name:match("^Gamepad") then return end
+	-- Roblox's own menu selection takes B (to let go of a button) and may take the bumper: they still
+	-- close the menu and open the menu grid.
+	if processed and input.KeyCode ~= Enum.KeyCode.ButtonB and input.KeyCode ~= Enum.KeyCode.ButtonL1 then return end
+	padButton(input.KeyCode)
+end)
+-- A script can't press a controller button: the automated tests (run_dig.py --gamepad) press them here.
+if game.ReplicatedStorage:GetAttribute("MiningTestMode") then
+	local hook = Instance.new("BindableEvent")
+	hook.Name, hook.Parent = "MiningTestPad", script
+	hook.Event:Connect(padButton)
+end
 UIS.InputBegan:Connect(function(input, processed)
 	if processed or hud.inOpening or passage.active or GuiService.MenuIsOpen or UIS:GetFocusedTextBox()
 		or (hud.chatInput and hud.chatInput.IsFocused)
@@ -281,6 +411,11 @@ hud.mine:GetPropertyChangedSignal("Visible"):Connect(function()
 		release()
 	end
 end)
+-- The automated tests can ask for the touch screen layout (TestTouchLayout) on a desktop.
+if game.ReplicatedStorage:GetAttribute("MiningTestMode") and game.ReplicatedStorage:GetAttribute("TestTouchLayout") then
+	mobile = true
+	hud:placePanels(true)
+end
 UIS:GetPropertyChangedSignal("PreferredInput"):Connect(function()
 	-- The first trigger press can itself switch a hybrid device to gamepad.
 	local trigger = if UIS.PreferredInput == Enum.PreferredInput.Gamepad and held and held.KeyCode == Enum.KeyCode.ButtonR2 then held else nil
@@ -300,6 +435,11 @@ local function chime(pitch) fx:chime(pitch) end
 net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, normal, earned, opened)
 	-- A refusal right after asking to buy ends the checkout's waiting screen.
 	if kind == "hint" then hud.checkout:refused() end
+	-- A pick forging here before the server's word: stopped if it says no.
+	if earlyForge and ((kind == "hint" and point == "Power") or kind == "away") then
+		earlyForge = nil
+		Forge.skip()
+	end
 	if kind == "achievement" or kind == "titleUnlocked" or kind == "levelUp" then
 		hud.unlocks:show(kind, a)
 		if kind == "levelUp" then Celebrate.levelUp() end
@@ -358,10 +498,13 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		-- piece, the more the cut gleams (Effects:gleam).
 		fx:assay(a, point, spread, finds)
 		fx:gleam(point, expedition.lastCut)
+	elseif kind == "caveReel" then
+		-- A lost miner's chest: a = the reward (Shared.CaveCaches), point = how much, spread = its depth.
+		cacheReel:play(a, point, spread, chime)
 	elseif kind == "caveCache" then
 		fx:chime(1.65)
 		hud:notice(
-			if point then "Drake egg cracked: a Starfall Crate!" else "Survey cache found",
+			if point then "Drake egg cracked: a Starfall Crate!" else "Lost miner's chest opened",
 			"+" .. a .. " G" .. (if point then "   ·   open the crate from your Inventory" else ""),
 			W.gold
 		)
@@ -387,12 +530,19 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 	elseif kind == "arrive" then
 		passage:arrive(a)
 	elseif kind == "sale" then
-		if a > 0 then
+		-- A sale this screen started at the counter takes the server's total (or goes, if none).
+		local early = earlySale ~= nil
+		earlySale = nil
+		if early and receipt:settle(a, point) then
+			-- settled
+		elseif a > 0 then
 			fx:chime(1.45)
 			-- Gold sparks off the counter, for a miner standing at it.
 			local counter, seller = net:GetAttribute("SellPosition"), player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 			if typeof(counter) == "Vector3" and seller and (seller.Position - counter).Magnitude < 40 then Celebrate.sale(counter, a) end
 			receipt:show(a, point, spread, finds)
+		end
+		if a > 0 then
 			hud.soldAt = os.clock()
 			if hud.overlay.Visible and hud.menu.page == "Sell" then
 				hud.menu.status.Text = string.format("Sold %s %s   ·   +%s G", W.goldAmount(point), finds or (if point == 1 then "block" else "blocks"), W.goldAmount(a))
@@ -416,9 +566,9 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 			W.gold
 		)
 	elseif kind == "shop" then
-		hud:setShop(true)
+		if not openedAlready("Shop") then hud:setShop(true) end
 	elseif kind == "page" then
-		hud:openPage(a)
+		if not openedAlready(a) then hud:openPage(a) end
 	elseif kind == "close" then
 		hud:setShop(false)
 	elseif kind == "reward" then
@@ -565,9 +715,17 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 		fx:chime(1.8)
 		hud.checkout:purchased(a, point, spread)
 	elseif kind == "cutRefused" then
-		-- a = the cell of a cut the server didn't make
+		-- a = the cell of a cut the server didn't make; point = whether that cell is open air there
+		-- already (a power or talent broke it), when the block goes for good instead of coming back.
 		for entry in predicted do
-			if typeof(a) == "Vector3" and (entry.point - a).Magnitude < 0.5 then entry.undo() end
+			if typeof(a) == "Vector3" and (entry.point - a).Magnitude < 0.5 then entry.undo(point == true) end
+		end
+		if point == true and typeof(a) == "Vector3" then StandIns.opened({ a }) end
+	elseif kind == "air" then
+		-- a = every cell a cut turned to air, the blocks a talent or power broke with it included.
+		if type(a) == "table" then
+			local went = StandIns.opened(a)
+			if went > 0 then trace("air", #a, "cells,", went, "stand-ins gone") end
 		end
 	elseif kind == "lucky" then
 		-- a = what the block looked like, point = the rare ore inside, spread = luck
@@ -577,7 +735,7 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 	elseif kind == "flung" then
 		-- a = who bought the fling, point = the way to fly.
 		require(script.TrollFling).throw(point)
-		hud:notice(a .. " flung you!", "Walk up to a miner and press E (or tap) to return the favour", W.pink)
+		hud:notice(a .. " flung you!", "Walk up to a miner and press T (or tap) to return the favour", W.pink)
 	elseif kind == "freeGeode" then
 		local item = Collectibles.itemById[a]
 		fx:chime(1.75)
@@ -593,11 +751,27 @@ net.Feedback.OnClientEvent:Connect(function(kind, a, point, spread, finds, norma
 	elseif kind == "geodeAnnounce" then
 		local rarity = Collectibles.rarities[spread]
 		hud:chatLine("◆ " .. a .. " opened a " .. spread .. " " .. point .. "!", "", rarity and rarity.color or W.gold)
+	elseif kind == "upgrade" and earlyForge and point == "Power" and spread == earlyForge.level then
+		-- This screen started forging it the moment Buy was pressed.
+		earlyForge = nil
+		if hud.overlay.Visible then hud.menu.status.Text = a end
 	elseif kind == "upgrade" then
 		fx:chime(1.55)
 		local item = Upgrades.items[point]
 		Celebrate.upgrade(item and item.color)
-		hud:workshop(point, spread)
+		-- A new pick is forged (client/ForgeCutscene); the Workshop comes back after it. Where the scene
+		-- can't play (motion off, the automated tests), the upgrade plaque says it instead.
+		local workshopOpen = hud.overlay.Visible and hud.menu.page == "Gear"
+		local forging = point == "Power" and not game.ReplicatedStorage:GetAttribute("MiningTestMode")
+			and Forge.play(spread, function()
+				if workshopOpen and not hud.overlay.Visible then hud:setShop(true) end
+			end)
+		if forging then
+			hud.menu:upgraded(point)
+			hud:setShop(false)
+		else
+			hud:workshop(point, spread)
+		end
 		if hud.overlay.Visible then hud.menu.status.Text = a end
 	else
 		hud:notice(a, "", W.gold)
@@ -624,11 +798,66 @@ end
 require(script.Footsteps)(player)
 -- Studio only: the ore range's sound and effects test panel.
 if RunService:IsStudio() then require(script.RangeTools)({ doorway = doorway }) end
+-- The trailer place only (trailer/trailer.project.json adds the module): camera shots for recording.
+if script:FindFirstChild("TrailerStage") then require(script.TrailerStage).start({ hud = hud, net = net, origin = origin }) end
 require(script.OreCompass)(hud, origin)
 require(script.StarfallCompass)(hud)
 require(script.TrollFling).start(hud, net)
 require(script.FallGuard).start(player)
+Forge.start(player, hud)
+-- Buy pressed on the next pick: when this screen can see the server will sell it (gold, rebirths, at
+-- the Shop counter), the forge starts now. The server's "upgrade" then finds it playing; a refusal
+-- stops it (see the Feedback handler).
+function hud.onBuy(key)
+	if key ~= "Power" or game.ReplicatedStorage:GetAttribute("MiningTestMode") or Forge.playing() then return end
+	local level = player:GetAttribute("Power") or 1
+	local price = Upgrades.price("Power", level)
+	local gold = player:GetAttribute("Gold") or 0
+	if not price or gold < price or (player:GetAttribute("Rebirths") or 0) < Upgrades.rebirthsFor("Power", level + 1) then return end
+	local at, range = net:GetAttribute("ShopPosition"), net:GetAttribute("ShopRange")
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if not (root and typeof(at) == "Vector3" and range and (root.Position - at).Magnitude <= range) then return end
+	local workshopOpen = hud.overlay.Visible and hud.menu.page == "Gear"
+	local forging = Forge.play(level + 1, function()
+		if workshopOpen and not hud.overlay.Visible then hud:setShop(true) end
+	end, gold - price)
+	if not forging then return end
+	local forge = { level = level + 1 }
+	earlyForge = forge
+	fx:chime(1.55)
+	Celebrate.upgrade(Upgrades.items.Power.color)
+	hud.menu:upgraded("Power")
+	hud:setShop(false)
+	-- No word at all: the forge plays on (the server's "upgrade" or refusal is all it waits for).
+	task.delay(8, function()
+		if earlyForge == forge then earlyForge = nil end
+	end)
+end
+Depths.start(player, hud, origin)
+-- A new miner's first step into the mine plays the depths scene (client/DepthsCutscene), once ever.
+-- Until then, dirt on their screen covers any holes other miners have left in the dig floor.
+task.spawn(function()
+	if game.ReplicatedStorage:GetAttribute("MiningTestMode") then return end
+	local lastCover = 0
+	while not player:GetAttribute("SeenGuideDepths") do
+		task.wait(0.25)
+		local onFirstDig = player:GetAttribute("ExpeditionStep") == "Dig"
+		if not hud.inOpening and os.clock() - lastCover > 0.5 then
+			lastCover = os.clock()
+			Depths.cover(onFirstDig)
+		end
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		if root and not joinOpeningPending and not hud.inOpening and player:GetAttribute("IntroSeen")
+			and onFirstDig and Config.inMine(root.Position - origin)
+			and Depths.play(function() Depths.cover(false) end) then
+			net.Action:FireServer("Viewed", "Guide", "Depths")
+			return -- the cover goes when the scene is over
+		end
+	end
+	Depths.cover(false)
+end)
 require(script.JoinLogPanel).start(hud, net)
+require(script.FeedbackForm).start(hud, net)
 require(script.FirstPersonPick)(player)
 require(script.BoostChips)(hud)
 local lastDepth, lastRegion
@@ -718,6 +947,14 @@ local function sampleAim()
 		local layer = hud.reticle.Parent
 		screen = layer.AbsoluteSize * 0.5
 		local at = layer.AbsolutePosition + screen
+		-- A tapped block is aimed at itself until it breaks, wherever the dot is (see tapInWorld).
+		if tapMine and tapMine.part.Parent then
+			local point, seen = camera:WorldToScreenPoint(tapMine.face)
+			if seen then
+				at = Vector2.new(point.X, point.Y)
+				screen = at - layer.AbsolutePosition
+			end
+		end
 		ray = camera:ScreenPointToRay(at.X, at.Y)
 	else
 		screen = UIS:GetMouseLocation()
@@ -762,6 +999,11 @@ local function sampleAim()
 		hud:cantMine(packed)
 	end
 	hud.reticle.Visible = centerAim and not hud.cursor.Visible
+	-- On a touch screen a hand shows the Mine button being held: for a new miner's first block, and
+	-- later in the first trip when the guide's marked block is in their sights but they've stopped mining.
+	local wantsHand = player:GetAttribute("ExpeditionStep") == "Dig" or (expedition.wantsMine and os.clock() - lastWorking > 3)
+	hud.touchActions:coach(mobile and inMine and ready and wantsHand
+		and hud.mine.Visible and not held and not hud.touchActions.enabled and tapMine == nil)
 	if centerAim then
 		hud.reticle.BackgroundColor3 = if valid then W.aqua else W.white
 	end
@@ -801,6 +1043,31 @@ local function sampleAim()
 	end
 end
 
+-- A tap on a block within reach mines it, as if Mine were held until it breaks: the pick works the
+-- tapped face, wherever the aim dot is. New miners tapped the guide's pickaxe pin on the marked block
+-- and nothing happened.
+local function tapInWorld(screen, processed)
+	if processed or not mobile or hud.inOpening or hud.overlay.Visible or passage.active or held or hud.touchActions.enabled then return end
+	if hud.touchActions:hit(screen) or not player:GetAttribute("ProfileReady") or not net:GetAttribute("Ready") then return end
+	local camera, char = workspace.CurrentCamera, player.Character
+	local head = char and char:FindFirstChild("Head")
+	if not camera or not head then return end
+	local ray = camera:ViewportPointToRay(screen.X, screen.Y)
+	local hit = workspace:Raycast(ray.Origin, ray.Direction * 200, params)
+	local block = hit and hit.Instance
+	if not (block and block.Parent and block.Parent:HasTag(Config.MineBlockTag)) then return end
+	local reach = char:GetAttribute("PickReach") or Config.Reach
+	if (block.Position - head.Position).Magnitude > reach + Config.Cell then return end
+	-- Aimed at the middle of the tapped face, just inside it.
+	tapMine = { part = block, at = os.clock(), face = block.Position + hit.Normal * (Config.Cell / 2 - 0.3) }
+end
+UIS.TouchTapInWorld:Connect(tapInWorld)
+-- The automated tests tap the world through this (a script can't make a real touch).
+if game.ReplicatedStorage:GetAttribute("MiningTestMode") then
+	local hook = Instance.new("BindableEvent")
+	hook.Name, hook.Parent = "MiningTestTap", script
+	hook.Event:Connect(function(screen) tapInWorld(screen, false) end)
+end
 UIS.TouchTapInWorld:Connect(function(screen, processed)
 	if processed or not mobile or hud.inOpening or hud.overlay.Visible or passage.active or not minerFocus.underground then return end
 	-- A tap on the Mine disc is for mining, not for picking out a block behind it.
@@ -850,22 +1117,21 @@ function breakSound(loot, best)
 	if atLimit or Audio.limit.every then Audio.peak() end
 end
 
--- The break shows the moment the last crack lands, not a round trip later when the server's cut
--- arrives: the block leaves this client's copy of the mine (as when the server takes it, so its ore
--- drawings and any dressing on it go too) with its dust and sound. The server's "loot" then adds the
--- pickup, labels and XP, and the burst and sound only if the block held something else (a lucky
--- find). If no loot for it arrives within 3 s the server refused the cut, and the block comes back.
--- Not with a full pack: the server refuses those, and the pack-full hint says so.
+-- The break shows the moment the last crack lands, never a round trip later: a miner mines at their
+-- own speed whatever their connection. The block leaves this client's copy of the mine (as when the
+-- server takes it, so its ore drawings and any dressing on it go too) with its dust and sound, and
+-- each closed side of the hole gets a stand-in (Client.StandIns) that can be cut straight away, so
+-- the miner digs on without waiting for the server to build the rock behind. The server makes the
+-- cuts in order as they reach it (server/MiningService). Its "loot" then adds the pickup, labels and
+-- XP, and the burst and sound only if the block held something else (a lucky find, or an ore in
+-- rock that was only a stand-in here). A cut the server refuses (or no word of it within 5 s) puts
+-- the block back. Not with a full pack: the server refuses those, and the pack-full hint says so.
 --
--- The rock behind the block is only built when the server makes the cut, so until then each side of
--- the hole that wasn't open (the block's OpenFaces) gets a stand-in: a block of the wall's rock in
--- the mine's own folder, so its face is drawn like a real block's and it can be aimed at and cut
--- straight away. The real block takes its place when it arrives, and the cut carries on into it.
--- A stand-in is never broken itself: a cut finished on one waits for the real block. One goes when
--- its real block arrives, or when the server's loot says its cell is open air (a cave the cut
--- opened), and never on a guess: with streaming, a new block can arrive well after the loot, and a
--- miner standing on a stand-in taken away too soon fell through the unbuilt rock below and out of the
--- mine. Any still waiting after 10 s go (the mine renewed, or the cut was undone).
+-- A stand-in goes when its real block arrives, or when the server's loot says its cell is open air (a
+-- cave the cut opened), and never on a guess: with streaming, a new block can arrive well after the
+-- loot, and a miner standing on a stand-in taken away too soon fell through the unbuilt rock below
+-- and out of the mine. Any still waiting after 10 s go, unless the miner is standing by them
+-- (Client.GroundGuard catches a fall through ground that hasn't arrived).
 local function opposite(face)
 	local back = -Vector3.FromNormalId(face)
 	for _, other in Enum.NormalId:GetEnumItems() do
@@ -875,111 +1141,106 @@ local function opposite(face)
 end
 local function placeStandIns(part, folder)
 	local open = part:GetAttribute("OpenFaces") or 0
-	local nearby = OverlapParams.new()
-	nearby.FilterType, nearby.FilterDescendantsInstances = Enum.RaycastFilterType.Include, { folder }
 	-- The wall's rock: the block's own if it is plain rock, else the nearest plain rock showing.
 	local own = Ores.byName[part.Name]
-	local look = if own and own.host then part else nil
-	if not look then
-		local best = math.huge
-		for _, other in workspace:GetPartBoundsInRadius(part.Position, Config.Cell * 3, nearby) do
-			local ore = Ores.byName[other.Name]
-			local gap = (other.Position - part.Position).Magnitude
-			if ore and ore.host and not other:GetAttribute("StandIn") and gap < best then look, best = other, gap end
-		end
-	end
+	local look = if own and own.host then part else StandIns.look(folder, part.Position)
 	local made = {}
+	-- Blocks already showing round the hole, and the face of each that now looks into it: open here at
+	-- once (so its drawing shows now, not when the server's word comes), shut again if the cut is undone.
+	local faced = {}
 	for _, face in Enum.NormalId:GetEnumItems() do
 		if bit32.btest(open, bit32.lshift(1, face.Value)) then continue end
 		local center = part.Position + Vector3.FromNormalId(face) * Config.Cell
-		-- Nothing is built at or above the dig floor, and a block already shown needs no stand-in.
-		if center.Y - origin.Y > Config.FloorY then continue end
-		if #workspace:GetPartBoundsInBox(CFrame.new(center), Vector3.one * Config.Cell * 0.5, nearby) > 0 then continue end
-		local strength = Config.strength(center.Y - origin.Y)
-		local rock = Instance.new("Part")
-		rock.Name = if look then look.Name else "Stone"
-		rock.Anchored, rock.CanTouch, rock.CastShadow = true, false, true
-		rock.Size, rock.Position = Vector3.one * Config.Cell, center
-		rock.Color = if look then look.Color else Config.StoneGrades[strength].color
-		rock.Material, rock.CollisionGroup = Enum.Material.SmoothPlastic, part.CollisionGroup
-		local smooth = Enum.SurfaceType.Smooth
-		rock.TopSurface, rock.BottomSurface, rock.LeftSurface, rock.RightSurface, rock.FrontSurface, rock.BackSurface =
-			smooth, smooth, smooth, smooth, smooth, smooth
-		rock:SetAttribute("StandIn", true)
-		rock:SetAttribute("Hardness", strength)
-		rock:SetAttribute("OpenFaces", bit32.lshift(1, opposite(face).Value))
-		rock.Parent = folder
-		made[rock] = center
-		trace("stand-in", center)
-	end
-	local arrived = folder.ChildAdded:Connect(function(block)
-		if not block:IsA("BasePart") or block:GetAttribute("StandIn") then return end
-		for rock, center in made do
-			if (block.Position - center).Magnitude < 0.5 then
-				made[rock] = nil
-				trace("arrived", center, block.Name)
-				-- A cut under way on the stand-in carries on into the real block.
-				if aimPart == rock then
-					aimPart, aimOre = block, Ores.byName[block.Name] or aimOre
-				end
-				rock:Destroy()
+		local inward = bit32.lshift(1, opposite(face).Value)
+		local rock = StandIns.place(folder, center, look, inward)
+		if rock then
+			made[rock] = center
+			trace("stand-in", center)
+		else
+			local block = StandIns.blockAt(folder, center)
+			local faces = block and block:GetAttribute("OpenFaces") or 0
+			if block and not bit32.btest(faces, inward) then
+				block:SetAttribute("OpenFaces", bit32.bor(faces, inward))
+				faced[block] = inward
 			end
 		end
-	end)
+	end
 	local function clear()
-		arrived:Disconnect()
+		for block, inward in faced do
+			local faces = block.Parent and block:GetAttribute("OpenFaces") or 0
+			if bit32.btest(faces, inward) then block:SetAttribute("OpenFaces", bit32.band(faces, bit32.bnot(inward))) end
+		end
+		table.clear(faced)
 		for rock, center in made do
-			trace("cleared", center)
-			rock:Destroy()
+			if StandIns.remove(rock) then trace("cleared", center) end
 		end
 		table.clear(made)
 	end
 	-- `opened`: the cells beside the cut the server says are open air.
 	local function settle(opened)
-		for _, cell in opened do
-			for rock, center in made do
-				if typeof(cell) == "Vector3" and (cell - center).Magnitude < 0.5 then
-					made[rock] = nil
-					trace("opened", center)
-					rock:Destroy()
-				end
-			end
+		table.clear(faced)
+		local went = StandIns.opened(opened)
+		if went > 0 then trace("opened", went) end
+		for rock in made do
+			StandIns.expire(rock, 10, player)
 		end
-		task.delay(10, clear)
 	end
 	return clear, settle
 end
 function predictBreak(part, point, ore)
 	local used, slots = player:GetAttribute("Used") or 0, player:GetAttribute("PackSlots") or 0
+	-- Breaks shown here that the server hasn't counted into the pack yet.
+	for _ in predicted do used += 1 end
 	if not part or not part.Parent or not ore or used >= slots then return end
 	local folder = part.Parent
 	fx:clearDamage()
-	trace("break", point, part.Name, part.Position)
+	trace("break", point, part.Name, part.Position, if part:GetAttribute("StandIn") then "stand-in" else "real")
+	local cell = StandIns.cell(point)
+	local hole = StandIns.dig(cell, part)
 	local clear, settle = placeStandIns(part, folder)
 	part.Parent = nil
 	fx:burst(point, Config.Cell, ore)
 	breakSound({ [ore.name] = 1 }, ore)
-	local entry = { point = point, ore = ore, part = part, landed = settle }
-	-- The cut wasn't made after all: the block comes back, the stand-ins go, and a miner who had
-	-- dropped into the hole is stood on the block again, not left inside it over unbuilt rock.
-	function entry.undo()
+	local entry = { point = point, ore = ore, part = part }
+	function entry.landed(opened)
+		StandIns.settle(cell, hole)
+		settle(opened)
+	end
+	-- The cut wasn't made after all: the block comes back (the real one, if it reached this client
+	-- meanwhile), the stand-ins go, and a miner who had dropped into the hole is stood on the block
+	-- again, not left inside it over unbuilt rock.
+	function entry.undo(open)
 		if entry.confirmed or entry.undone then return end
 		entry.undone, predicted[entry] = true, nil
+		if open then
+			-- The server has air there already: the hole is real, and nothing comes back.
+			trace("gone", point)
+			StandIns.settle(cell, hole)
+			settle({ point })
+			return
+		end
 		trace("undone", point)
 		-- Not straight back at it: the server must first see the miner stood on the block again.
 		finishedCell, retryAt = point, os.clock() + 0.5
 		clear()
-		if part.Parent or not folder.Parent then return end
-		if not pcall(function() part.Parent = folder end) then return end -- the server destroyed it meanwhile
+		local back = StandIns.fill(cell, hole) or part
+		if back.Parent or not folder.Parent then return end
+		if back:GetAttribute("StandIn") then
+			-- A stand-in stands again until its real block comes.
+			if not StandIns.restore(back, folder) then return end
+			StandIns.expire(back, 10, player)
+		elseif not pcall(function() back.Parent = folder end) then
+			return -- the server destroyed it meanwhile
+		end
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-		local top = part.Position.Y + part.Size.Y / 2
-		local off = root and root.Position - part.Position
-		if off and math.abs(off.X) < part.Size.X / 2 + 1 and math.abs(off.Z) < part.Size.Z / 2 + 1 and root.Position.Y < top + 2.5 then
+		local top = back.Position.Y + back.Size.Y / 2
+		local off = root and root.Position - back.Position
+		if off and math.abs(off.X) < back.Size.X / 2 + 1 and math.abs(off.Z) < back.Size.Z / 2 + 1 and root.Position.Y < top + 2.5 then
 			player.Character:PivotTo(root.CFrame.Rotation + Vector3.new(root.Position.X, top + 3.2, root.Position.Z))
 		end
 	end
 	predicted[entry] = true
-	task.delay(3, entry.undo)
+	task.delay(5, entry.undo)
 end
 
 local elapsed = 1
@@ -991,8 +1252,21 @@ RunService.RenderStepped:Connect(function(dt)
 		sampleAim()
 	end
 	expedition:draw(dt)
+	-- A tapped block: mined once the view is on it, until it breaks (or the view leaves it, or a while).
+	local tapping = false
+	if tapMine then
+		local age = os.clock() - tapMine.at
+		if not tapMine.part.Parent or held or hud.touchActions.enabled or hud.overlay.Visible or passage.active
+			or age > 8 or (age > 0.25 and aimPart ~= tapMine.part)
+		then
+			tapMine = nil
+			if not held and not hud.touchActions.enabled then stopMining() end
+		else
+			tapping = aimPart == tapMine.part
+		end
+	end
 	if
-		(not held and not hud.touchActions.enabled)
+		(not held and not hud.touchActions.enabled and not tapping)
 		or not aimPoint
 		or not aimPart.Parent
 		or hud.overlay.Visible
@@ -1003,6 +1277,7 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 		return
 	end
+	lastWorking = os.clock()
 	local now = os.clock()
 	if finishedCell == aimPoint and now < retryAt then
 		if swinging then
@@ -1016,7 +1291,9 @@ RunService.RenderStepped:Connect(function(dt)
 			fx:clearDamage()
 		end
 		target, targetSide, strokeStart = aimPoint, aimSide, now
-		net.Swing:FireServer(true, target, targetSide)
+		-- Where the head is on this screen: the server sees it a moment late (MiningService.target).
+		local head = player.Character and player.Character:FindFirstChild("Head")
+		net.Swing:FireServer(true, target, targetSide, head and head.Position)
 		trace("swing", target, aimPart.Name, aimPart:GetAttribute("StandIn") == true)
 		swinging = true
 	end
@@ -1031,7 +1308,7 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 	local duration = Skills.cutTime(
-		Upgrades.items.Speed.values[player:GetAttribute("Speed") or 1]
+		Upgrades.swing[player:GetAttribute("Power") or 1]
 			* Rebirth.cutMultiplier(player:GetAttribute("Rebirths") or 0),
 		aimOre,
 		Config.strength(target.Y - origin.Y),
@@ -1067,19 +1344,15 @@ RunService.RenderStepped:Connect(function(dt)
 	hud.cursorPick.Rotation = -14 + 23 * math.sin(progress * math.pi * 6)
 	hud.cursorEdge.Color = W.gold
 	fx:damage(aimPart, progress)
-	-- A stand-in is cut to the end, then waits there for the real block (see predictBreak). A block
-	-- only breaks at once when the server has taken up this stroke (it names the cell in the
-	-- character's MiningTarget): a cut it refused never shows broken. If word of the stroke is slow,
-	-- the cut waits for it a little, then goes to the server the old way, the block staying until
-	-- the server takes it.
-	local taken = player.Character and player.Character:GetAttribute("MiningTarget") == target
-	if progress == 1 and not aimPart:GetAttribute("StandIn") and (taken or now - strokeStart > duration + 0.6) then
+	-- The block breaks the moment the cut finishes, a stand-in as much as a real block, with no wait
+	-- for the server (see predictBreak).
+	if progress == 1 then
 		if rig then
 			rig:stop()
 		end
 		net.Mine:FireServer(target, aimSide, 1, 1)
-		trace("mine", target, aimPart.Name, if taken then "predicted" else "unconfirmed stroke")
-		if taken then predictBreak(aimPart, target, aimOre) end
+		trace("mine", target, aimPart.Name, "predicted")
+		predictBreak(aimPart, target, aimOre)
 		finishedCell, retryAt = target, now + 0.5
 		fx:setMiningLight(nil)
 		hud.meter.Visible = false
@@ -1129,25 +1402,12 @@ hud.menu.replayOpening = function()
 	if playOpening() then Audio.startHarborMusic() end
 end
 task.spawn(function()
-	repeat
-		repeat task.wait(.1) until player:GetAttribute("ProfileReady") and net:GetAttribute("Ready")
-			and player.Character and player.Character:GetAttribute("MiningViewReady")
-		local character = player.Character
-		-- The film plays on a miner's first visit only. Settings can replay it any time.
-		if player:GetAttribute("IntroSeen") then
-			joinOpeningPending = false
-			Audio.startHarborMusic()
-			return
-		end
-		-- The film flies over the whole island: a loading card holds it until the island is in.
-		local done = require(script.IslandLoad).prepare(player, net)
-		task.delay(0.6, done)
-		playOpening()
-		done()
-		if player.Character == character and character:IsDescendantOf(workspace) then
-			joinOpeningPending = false
-			Audio.startHarborMusic()
-			return
-		end
-	until not player.Parent
+	repeat task.wait(.1) until player:GetAttribute("ProfileReady") and net:GetAttribute("Ready")
+		and player.Character and player.Character:GetAttribute("MiningViewReady")
+	-- Nobody gets the film on joining, not even on a first visit: a new miner starts at the mine door
+	-- and goes straight in. Settings plays it any time. A first visit still says "IntroSeen", which is
+	-- the onboarding funnel's second step (the miner has loaded in).
+	if not player:GetAttribute("IntroSeen") then net.Action:FireServer("IntroSeen") end
+	joinOpeningPending = false
+	Audio.startHarborMusic()
 end)

@@ -71,7 +71,7 @@ def build(name="ExpeditionVane", recipe="cook_waymark.luau", prefix="VANE", modu
         data = base64.b64decode("".join(parts), validate=True)
         if not data.startswith(b"<roblox!"):
             raise ValueError("Invalid serialized model")
-        (STAGE / f"{name}.rbxm").write_bytes(data)
+        (STAGE.parents[1] / "film" / f"{name}.rbxm").write_bytes(data)
         print(f"{len(data):,} bytes")
 
 

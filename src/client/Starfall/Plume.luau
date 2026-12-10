@@ -5,7 +5,7 @@ local S = require(script.Parent.Scenery)
 local Vapour = require(script.Parent.Vapour)
 local Sprite = require(script.Parent.WorldSprite)
 local CraterAir = require(script.Parent.CraterAir)
-local stock = script.Parent.PressureBloom
+local Sets = require(script.Parent.Sets)
 local tracks
 local Plume = {}
 Plume.__index = Plume
@@ -24,7 +24,7 @@ for _, tones in palette do
 end
 
 local function sculpt(variant)
-	local model = stock[variant]:Clone()
+	local model = Sets.get("PressureBloom")[variant]:Clone()
 	local skins = {}
 	for _, part in model:GetChildren() do
 		if palette[part.Name] then

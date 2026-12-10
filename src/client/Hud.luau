@@ -13,6 +13,7 @@ local Roster = require(script.Parent.MinerRoster)
 local TouchActions = require(script.Parent.TouchActions)
 local Celebration = require(script.Parent.UnlockCelebration)
 local SideButtons = require(script.Parent.SideButtons)
+local PadFocus = require(script.Parent.PadFocus)
 local GoldFlow, Burst, XpOrbs = require(script.Parent.GoldFlow), require(script.Parent.Burst), require(script.Parent.XpOrbs)
 local Hud = {}
 Hud.__index = Hud
@@ -95,6 +96,24 @@ function Hud.new(player, net, mobile)
 	local goldSize = Instance.new("UITextSizeConstraint")
 	goldSize.MinTextSize, goldSize.MaxTextSize, goldSize.Parent = 17, 52, self.gold
 	W.outlineText(self.gold, 3)
+	-- The next pick, just above the gold: how close the gold is to buying it (solid), and how much
+	-- closer the haul in the pack would bring it once sold (lighter). Full and green when it's
+	-- affordable. It moves with the wallet, so every layout leaves Hud.goalHeight for it.
+	local goal = clearFrame(wallet, "Next pick", 0, -Hud.goalHeight, 220, Hud.goalHeight - 4)
+	self.goal = goal
+	Icons.draw(goal, "Power", -2, 0, 28, Upgrades.items.Power.color)
+	local goalTrack = W.frame(goal, "Track", 30, 14, 188, 12, W.navy, 6)
+	W.stroke(goalTrack, W.ink, 2)
+	self.goalHaul = W.frame(goalTrack, "Haul", 0, 0, 0, 12, Color3.fromRGB(255, 236, 170), 6)
+	self.goalHaul.BackgroundTransparency = 0.45
+	self.goalFill = W.frame(goalTrack, "Gold", 0, 0, 0, 12, W.gold, 6)
+	W.gradient(self.goalFill, Color3.fromRGB(255, 236, 130), Color3.fromRGB(240, 170, 30), 90)
+	self.goalName = W.title(goal, "", 31, -2, 120, 17, 15, W.white, true)
+	W.outlineText(self.goalName, 1.5)
+	self.goalCount = W.title(goal, "", 98, -2, 120, 17, 15, W.gold)
+	self.goalCount.TextXAlignment = Enum.TextXAlignment.Right
+	W.outlineText(self.goalCount, 1.5)
+	self.goalPulse = W.scale(goal)
 	local tools = clearFrame(root, "Equipment and level", 0, 0, 200, 46)
 	self.tools = tools
 	self.levelRing = LevelRing.new(tools, function()
@@ -205,7 +224,8 @@ function Hud.new(player, net, mobile)
 	end)
 	local gear = clearFrame(tools, "Equipment", 0, 0, 150, 46)
 	self.gearChips = {}
-	local gearOrder, gearButtons = { "Power", "Speed", "Capacity" }, {}
+	-- The two things the Workshop sells: the Pickaxe (its Power level, which sets its speed too) and the pack.
+	local gearOrder, gearButtons = { "Power", "Capacity" }, {}
 	for i, key in gearOrder do
 		local chip = W.clearButton(gear, key, (i - 1) * 50, 0, 49, 46, "Select")
 		local tint = Upgrades.items[key].color
@@ -222,7 +242,7 @@ function Hud.new(player, net, mobile)
 		chip.Activated:Connect(function()
 			local level = player:GetAttribute(key) or 1
 			self:notice(
-				(if key == "Capacity" then "Pack" else key) .. " · Lv " .. level,
+				(if key == "Capacity" then "Pack" else Upgrades.pickNames[level]) .. " · Lv " .. level,
 				Upgrades.describe(key, level),
 				tint
 			)
@@ -264,12 +284,32 @@ function Hud.new(player, net, mobile)
 	-- in a column beside them.
 	local rewardRail = clearFrame(root, "Reward buttons", 0, 0, tileStep + SideButtons.size + 18, 3 * tileStep)
 	self.rewardRail = rewardRail
+	-- Tabs that fold each side of the screen away and bring it back: the menu rail on the left; on the
+	-- right the miners board, the job card, the haul and the reward rail. The gold, the stats and the
+	-- region stay. Each sits beside what it folds, and at the screen's edge once that is folded away
+	-- (placeSideTabs). For this visit only.
+	self.folded = { left = false, right = false }
+	local function sideTab(side)
+		local tab = W.button(root, if side == "left" then "Fold left" else "Fold right", 0, 0, 26, 58, W.navy, "", "Open")
+		tab.AnchorPoint, tab.ZIndex, tab.TextSize, tab.Visible = Vector2.new(if side == "left" then 0 else 1, 0.5), 20, 30, false
+		tab.Activated:Connect(function()
+			self.folded[side] = not self.folded[side]
+			self.layout()
+		end)
+		return tab
+	end
+	self.sideTabs = { left = sideTab("left"), right = sideTab("right") }
 	self.sideKeys = {}
 	local settingsButton = SideButtons.round(menuRail, "Settings", shortcutLetters.Settings)
 	settingsButton.button.Activated:Connect(function()
 		self:openPage("Settings")
 	end)
 	table.insert(self.sideKeys, settingsButton.key)
+	-- With a controller there are no letters: the bumper beside the cog opens the menu of every page.
+	local padHint = W.title(menuRail, "", 62, 0, 132, 30, 21, W.white)
+	padHint.Name, padHint.TextXAlignment, padHint.Visible = "Controller menu", Enum.TextXAlignment.Left, false
+	W.navyText(padHint, 2.6)
+	self.padHint = padHint
 	local railTiles = {}
 	for i, key in { "Inventory", "Skills", "Achievements", "Book", "Rebirth", "Profile" } do
 		local caption = if key == "Book" then "Index" elseif key == "Achievements" then "Awards" else key
@@ -298,6 +338,7 @@ function Hud.new(player, net, mobile)
 		end
 		local rows = math.ceil(#railTiles / columns)
 		settingsButton.button.Position = UDim2.fromOffset(0, rows * tileStep)
+		padHint.Position = UDim2.fromOffset(62, rows * tileStep + 14)
 		menuRail.Size = UDim2.fromOffset(columns * tileStep, rows * tileStep + 68)
 	end
 	arrangeRail(2)
@@ -318,9 +359,18 @@ function Hud.new(player, net, mobile)
 	end)
 	local gift = SideButtons.tile(rewardRail, "Playtime", "Gift", shortcutLetters.Playtime)
 	gift.button.Position = UDim2.fromOffset(tileStep, 6 + 2 * tileStep)
-	-- On phones the reward rail is a row (Shop, Daily, Gift) with the featured offers to the left of
-	-- the Shop.
-	local rewardTiles = { shop.button, daily.button, gift.button }
+	-- Touch screens don't keep the Server miners board open: the Miners tile, last in their row,
+	-- opens it in the middle of the screen (and closes it again).
+	local miners = SideButtons.tile(rewardRail, "Leaderboard", "Miners", "")
+	miners.button.Name, miners.key.Visible = "Miners", false
+	miners.button.Activated:Connect(function()
+		self.roster.override = not self.roster.expanded
+		self.layout()
+	end)
+	self.minersTile = miners
+	-- On phones the reward rail is a row (Shop, Daily, Gift, Miners) with the featured offers to the
+	-- left of the Shop.
+	local rewardTiles = { shop.button, daily.button, gift.button, miners.button }
 	local function arrangeRewards(row, force)
 		if self.rewardRow == row and not force then return end
 		self.rewardRow = row
@@ -334,7 +384,8 @@ function Hud.new(player, net, mobile)
 			-- Tags in front of the next tile: in a row the left one draws on top, in a column the lower one.
 			button.ZIndex = if row then 2 + #rewardTiles - i else 2 + i
 		end
-		rewardRail.Size = if row then UDim2.fromOffset(2 * tileStep + SideButtons.size + 6, tileStep) else UDim2.fromOffset(tileStep + SideButtons.size + 18, 3 * tileStep)
+		rewardRail.Size = if row then UDim2.fromOffset((#rewardTiles - 1) * tileStep + SideButtons.size + 6, tileStep) else UDim2.fromOffset(tileStep + SideButtons.size + 18, 3 * tileStep)
+		miners.button.Visible = row
 	end
 	self.arrangeRewards = arrangeRewards
 	-- Keyboards get a letter on each button's corner, so the buttons leave room for it. Touch screens
@@ -434,6 +485,8 @@ function Hud.new(player, net, mobile)
 	self.roster.onPick = function(miner)
 		self:openProfileOf(miner)
 	end
+	-- On touch screens the board opens in the middle of the screen, over the rest of the HUD.
+	self.roster.panel.ZIndex = 31
 	self.menu.showMiners = function()
 		self.roster.override = true
 		self.menu:close()
@@ -461,6 +514,7 @@ function Hud.new(player, net, mobile)
 			self.layout()
 		end
 	end)
+	self.padFocus = PadFocus.new(self)
 	local walletScale, taskScale, haulScale = W.scale(wallet), W.scale(taskCard), W.scale(haul)
 	local locScale, speechScale = W.scale(loc), W.scale(speech)
 	self.speechBase = 1
@@ -510,7 +564,7 @@ function Hud.new(player, net, mobile)
 		-- On desktop the gold and the stats in the bottom corner sit a size up from the cards, so they read
 		-- next to the side buttons.
 		local corner = if edge then s else s * 1.05
-		-- Touch screens: Power, Speed, Bag and the level ring a size down, so they don't crowd the
+		-- Touch screens: Pickaxe, Bag and the level ring a size down, so they don't crowd the
 		-- haul card and the right wall (tablets scale them up with the rest of the layer).
 		local statScale = if edge and rosterOnDemand then 0.8 else corner
 		walletScale.Scale, taskScale.Scale, haulScale.Scale = corner, s, s
@@ -539,7 +593,9 @@ function Hud.new(player, net, mobile)
 		local top = if width > height then full.Min.Y + 10 / k else math.max(full.Min.Y + 11, device.Min.Y + 8)
 		-- The top right row: Pack and Menu, or on touch screens Pack and the Shop / Daily / Gift row.
 		-- Phones drop the Pack shortcut (the haul card shows the bag), so the row is Shop / Daily / Gift.
-		local pairWidth = if edge and rosterOnDemand then 162 else 172
+		-- On phones the row is Shop, Daily and Gift in 150 studs, and the Miners tile one more step.
+		local rowScale = 150 / (2 * tileStep + SideButtons.size + 6)
+		local pairWidth = if edge and rosterOnDemand then 162 + math.ceil(tileStep * rowScale) else 172
 		local topActions = edge and width >= height and freeRight - freeLeft >= pairWidth + 189
 		local titleRight = freeRight - (if topActions then pairWidth + 8 else 0)
 		local inTopbar = titleRight - freeLeft >= 148
@@ -557,27 +613,41 @@ function Hud.new(player, net, mobile)
 		local walletWidth = if narrow then math.clamp(math.min(titleX - titleHalf,
 			width - margin - pairWidth) - leftEdge - 6, minimumWallet, 220) else 220
 		wallet.Size = UDim2.fromOffset(walletWidth, 52)
-		local rosterRoom = if edge then height * 0.45 else height - 18 - self.haul.Size.Y.Offset * s
+		local rosterRoom = if rosterOnDemand then height * 0.8 elseif edge then height * 0.45 else height - 18 - self.haul.Size.Y.Offset * s
 		local rosterHeight, browsing = self.roster:layout(s, margin, edge, rosterRoom, rosterOnDemand)
-		self.roster.panel.Visible = playing and (not rosterOnDemand or browsing)
+		-- A new miner's HUD comes in bit by bit over the first trip (Hud:revealStage).
+		local reveal = self:revealStage()
+		self.roster.panel.Visible = playing and (not rosterOnDemand or browsing) and not self.folded.right and reveal >= 3
 		-- Touch screens keep the side buttons (smaller); only small keyboard windows fall back to the
 		-- Pack and Menu shortcuts.
 		local railsOnEdge = edge and rosterOnDemand
 		self.railsOnEdge = railsOnEdge
 		self.arrangeRewards(railsOnEdge)
-		-- Keyboard letters only where there's a keyboard.
+		-- Keyboard letters only where there's a keyboard, and the controller's menu button with a controller.
+		local pad = PadFocus.active()
 		for _, cap in self.sideKeys do
-			cap.Visible = not rosterOnDemand
+			cap.Visible = not rosterOnDemand and not pad
 		end
+		padHint.Visible = pad
+		padHint.Text = "[" .. PadFocus.label(Enum.KeyCode.ButtonL1, "LB") .. "] Menu"
 		menuButton.Visible = not railsOnEdge
-		shortcuts.Visible = playing and edge and not typing and not (browsing and narrow)
-		menuRail.Visible = playing and (not edge or (railsOnEdge and not typing))
-		rewardRail.Visible = playing and (not edge or (railsOnEdge and not typing and not (browsing and narrow)))
-		taskCard.Visible = playing and not edge and not browsing
-		haul.Visible = playing and (not edge or railsOnEdge) and not browsing
-		wallet.Visible = playing and not (edge and (typing or (browsing and narrow)))
-		loc.Visible = playing and not (edge and browsing)
-		tools.Visible = wallet.Visible
+		shortcuts.Visible = playing and edge and not typing and not (browsing and narrow) and reveal >= 3
+		local leftShown = playing and (not edge or (railsOnEdge and not typing)) and reveal >= 3
+		local rewardsShown = playing and (not edge or (railsOnEdge and not typing and not (browsing and narrow))) and reveal >= 3
+		local taskShown = playing and not edge and not browsing and reveal >= 3
+		local haulShown = playing and (not edge or railsOnEdge) and not browsing and reveal >= 1
+		menuRail.Visible = leftShown and not self.folded.left
+		rewardRail.Visible = rewardsShown and not self.folded.right
+		taskCard.Visible = taskShown and not self.folded.right
+		haul.Visible = haulShown and not self.folded.right
+		self.sideTabs.left.Visible = leftShown
+		self.sideTabs.right.Visible = rewardsShown or taskShown or haulShown
+		self.leftEdgeAt, self.rightEdgeAt = (if edge then leftEdge else margin) + 2, width - margin - 2
+		wallet.Visible = playing and not (edge and (typing or (browsing and narrow))) and reveal >= 2
+		loc.Visible = playing and not (edge and browsing) and reveal >= 1
+		-- The stats (Pickaxe, Bag and the level ring) fold with the side they sit on: the right on
+		-- touch screens, under the haul; the left on desktop, by the gold.
+		tools.Visible = wallet.Visible and not (if railsOnEdge then self.folded.right else self.folded.left)
 		local toolsBottom = 0
 		if edge then
 			local chatRects = {}
@@ -639,7 +709,7 @@ function Hud.new(player, net, mobile)
 			local gearY = belowChat(right - 150, rowY + 51, 150, 46)
 			local levelY = belowChat(right - 46, gearY + 48, 46, 46)
 			if railsOnEdge then
-				-- Phones: the haul card under the Shop row, then Power, Speed, Bag and the level ring in
+				-- Phones: the haul card under the Shop row, then Pickaxe, Bag and the level ring in
 				-- one row under it.
 				local haulY = rowY + 54
 				gearY = haulY + math.ceil(haul.Size.Y.Offset * 0.62) + 6
@@ -666,7 +736,7 @@ function Hud.new(player, net, mobile)
 			if not rosterOnDemand then
 				-- Small keyboard windows have room for the roster in the thumbstick corner.
 				W.anchor(self.roster.panel, 0, 1, UDim2.new(0, leftEdge, 1, -margin))
-				local walletHeight = if self.status.Text == "" then 52 else 70
+				local walletHeight = (if self.status.Text == "" then 52 else 70) + self:goalRoom()
 				walletTop = math.min(walletTop, height - margin - rosterHeight - walletHeight - 6)
 			end
 			local walletLeft = if walletTop + 52 > height - 100 then leftEdge + 92 else leftEdge
@@ -678,7 +748,8 @@ function Hud.new(player, net, mobile)
 					walletTop = belowChat(walletLeft, regionBottom + 4, walletWidth, 52)
 				end
 			end
-			W.anchor(wallet, 0, 0, UDim2.fromOffset(walletLeft, math.min(walletTop, height - 56)))
+			-- The next-pick bar sits over the gold, so the gold goes down by its height.
+			W.anchor(wallet, 0, 0, UDim2.fromOffset(walletLeft, math.min(walletTop + self:goalRoom(), height - 56)))
 			shortcuts.Size = UDim2.fromOffset(pairWidth, 48)
 			shortcuts.Position = UDim2.fromOffset(right - pairWidth, rowY)
 			menuButton.Position = UDim2.fromOffset(88, 0)
@@ -689,7 +760,6 @@ function Hud.new(player, net, mobile)
 				-- Pack shortcut).
 				haulScale.Scale = 0.62
 				W.anchor(haul, 1, 0, UDim2.fromOffset(right, self.haulY or rowY + 54))
-				local rowScale = 150 / rewardRail.Size.X.Offset
 				rewardRailScale.Scale = rowScale
 				W.anchor(rewardRail, 0, 0, UDim2.fromOffset(right - pairWidth, rowY + 1))
 				-- The menu buttons: a small two-column rail at the top left, under Roblox's own buttons
@@ -735,12 +805,13 @@ function Hud.new(player, net, mobile)
 			self.haulRoom = (height - margin - 12 - rewardRail.Size.Y.Offset * railFloor - (rightY + 66 * s)) / s
 			self:fitHaul()
 			-- The menu rail fills the left side between the chat window and the wallet, shrinking to fit.
-			local keyboard = not rosterOnDemand
+			local keyboard = not rosterOnDemand and not pad
 			for _, cap in self.sideKeys do
 				cap.Visible = keyboard
 			end
 			local railScale = math.clamp(math.min(width / 1400, height / 780), 0.78, 1.15)
 			local walletTop = height - margin - (46 + 52) * corner - (if self.status.Text == "" then 0 else 18 * corner)
+				- self:goalRoom() * corner
 			local topLimit = margin + 6
 			if StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.Chat) and chatWindow and chatWindow.Enabled then
 				for _, chat in { chatWindow, chatInput } do
@@ -944,6 +1015,48 @@ function Hud.new(player, net, mobile)
 	end)
 	self:refresh()
 	require(script.Parent.MenuCursor)(self)
+	-- The fold tabs follow what they fold (see sideTabs).
+	local tabY = {}
+	game:GetService("RunService").RenderStepped:Connect(function()
+		local k = self.hudScale or 1
+		local at = root.AbsolutePosition
+		local left, right = self.sideTabs.left, self.sideTabs.right
+		if left.Visible then
+			local rail = root:FindFirstChild("Menu buttons")
+			if not self.folded.left and rail and rail.AbsoluteSize.X > 0 then
+				local lo, hi = (rail.AbsolutePosition - at) / k, (rail.AbsolutePosition + rail.AbsoluteSize - at) / k
+				tabY.left = (lo.Y + hi.Y) / 2
+				left.Position = UDim2.fromOffset(hi.X + 6, tabY.left)
+			else
+				left.Position = UDim2.fromOffset(self.leftEdgeAt or 12, tabY.left or root.AbsoluteSize.Y / k / 2)
+			end
+			left.Text = if self.folded.left then "›" else "‹"
+		end
+		if right.Visible then
+			local lowX, lowY, highY
+			local column = { self.rewardRail, root:FindFirstChild("Haul"), root:FindFirstChild("Current job"), self.roster.panel }
+			if self.railsOnEdge then table.insert(column, root:FindFirstChild("Equipment and level")) end
+			for _, item in column do
+				if item and item.Visible and item.AbsoluteSize.X > 0 then
+					local lo, hi = (item.AbsolutePosition - at) / k, (item.AbsolutePosition + item.AbsoluteSize - at) / k
+					lowX = math.min(lowX or lo.X, lo.X)
+					lowY, highY = math.min(lowY or lo.Y, lo.Y), math.max(highY or hi.Y, hi.Y)
+				end
+			end
+			if not self.folded.right and lowX and self.railsOnEdge then
+				-- Touch screens: the column is a short stack in the top corner, with buttons all along its
+				-- left; the tab goes under it, at the screen's edge.
+				tabY.right = highY + 8 + right.Size.Y.Offset / 2
+				right.Position = UDim2.fromOffset(self.rightEdgeAt or lowX, tabY.right)
+			elseif not self.folded.right and lowX then
+				tabY.right = (lowY + highY) / 2
+				right.Position = UDim2.fromOffset(lowX - 6, tabY.right)
+			else
+				right.Position = UDim2.fromOffset(self.rightEdgeAt or root.AbsoluteSize.X / k - 12, tabY.right or root.AbsoluteSize.Y / k / 2)
+			end
+			right.Text = if self.folded.right then "‹" else "›"
+		end
+	end)
 	game:GetService("RunService").RenderStepped:Connect(function()
 		if not self.blocked.Visible or not self.aimScreen then return end
 		-- Follow the mouse every frame, not only when the aim is sampled.
@@ -955,7 +1068,22 @@ function Hud.new(player, net, mobile)
 			self:refreshRewards()
 		end
 	end)
+	-- More of the HUD comes in as the first trip goes on (revealStage).
+	player:GetAttributeChangedSignal("ExpeditionStep"):Connect(function()
+		if self.layout then self.layout() end
+	end)
 	return self
+end
+-- How much of the HUD a miner sees, by how far through the first trip they are: 0, only the guide's
+-- words (and Mine on touch screens); 1, once they have mined, the haul and the region with ↑ Surface;
+-- 2, once they have sold, the gold and the stats too; 3, once they have bought an upgrade (or skipped
+-- the guide, or finished it long ago), everything. The automated play tests see it all unless they
+-- set TestReveal.
+local stages = { Dig = 0, Ore = 1, Sell = 1, Upgrade = 2 }
+function Hud:revealStage()
+	local rep = game:GetService("ReplicatedStorage")
+	if rep:GetAttribute("MiningTestMode") and not rep:GetAttribute("TestReveal") then return 3 end
+	return stages[self.player:GetAttribute("ExpeditionStep")] or 3
 end
 function Hud:placePanels(touch)
 	self.mobile = touch
@@ -1016,9 +1144,7 @@ function Hud:refresh()
 	self.pack.TextColor3 = if full then fullRed else W.white
 	self.edgeCount.TextColor3 = if full then fullRed else W.white
 	self.fill.BackgroundColor3 = if full then fullRed else W.green
-	local control = Input.PreferredInput
-	local shortcut = if self.mobile then "↑" elseif control == Enum.PreferredInput.Gamepad then Input:GetStringForKeyCode(Enum.KeyCode.ButtonY) else "R"
-	shortcut = shortcut:gsub("^Button", "")
+	local shortcut = if self.mobile then "↑" elseif PadFocus.active() then PadFocus.label(Enum.KeyCode.ButtonY, "Y") else "R"
 	self.surfaceKey.Text = if self.mobile then "" else "[" .. shortcut .. "]"
 	self.surfacePaint.Color = if full
 		then ColorSequence.new(Color3.fromRGB(255, 150, 140), Color3.fromRGB(226, 58, 70))
@@ -1108,8 +1234,53 @@ function Hud:refresh()
 	for _, key in Upgrades.order do
 		self.gearChips[key].Text = tostring(level(key))
 	end
+	self:refreshGoal()
 	self.packGear()
 	self.menu:refresh()
+end
+-- How much room the next-pick bar takes over the wallet (0 while it's hidden).
+Hud.goalHeight = 30
+function Hud:goalRoom()
+	return if self.goal and self.goal.Visible then Hud.goalHeight else 0
+end
+-- The next pick: its name, the gold for it (and the haul's worth, lighter), and a full green bar
+-- once it can be bought. Hidden at the top pick and while the next one waits on rebirths.
+function Hud:refreshGoal()
+	local p = self.player
+	local level = p:GetAttribute("Power") or 1
+	local price = Upgrades.price("Power", level)
+	local blocked = price and Upgrades.rebirthsFor("Power", level + 1) > (p:GetAttribute("Rebirths") or 0)
+	local show = price ~= nil and not blocked
+	if self.goal.Visible ~= show then
+		self.goal.Visible = show
+		if self.layout then self.layout() end
+	end
+	if not show then return end
+	local gold = p:GetAttribute("Gold") or 0
+	local haul = (p:GetAttribute("BagValue") or 0) * Rebirth.saleMultiplier(p)
+	local ready = gold >= price
+	local goldShare = math.clamp(gold / price, 0, 1)
+	local haulShare = math.clamp((gold + haul) / price, 0, 1)
+	self.goalName.Text = Upgrades.pickNames[level + 1]
+	self.goalCount.Text = if ready then "Ready!" else W.number(gold) .. " / " .. W.number(price)
+	self.goalCount.TextColor3 = if ready then W.green elseif gold + haul >= price then Color3.fromRGB(255, 236, 170) else W.gold
+	self.goalFill.BackgroundColor3 = W.white
+	local gradient = self.goalFill:FindFirstChildOfClass("UIGradient")
+	if gradient then
+		gradient.Color = if ready then ColorSequence.new(Color3.fromRGB(150, 255, 140), Color3.fromRGB(50, 190, 80))
+			else ColorSequence.new(Color3.fromRGB(255, 236, 130), Color3.fromRGB(240, 170, 30))
+	end
+	if goldShare ~= self.goalShown or haulShare ~= self.goalHaulShown then
+		self.goalShown, self.goalHaulShown = goldShare, haulShare
+		W.tween(self.goalFill, 0.3, { Size = UDim2.fromScale(goldShare, 1) })
+		W.tween(self.goalHaul, 0.3, { Size = UDim2.fromScale(haulShare, 1) })
+	end
+	-- A little bounce the moment the next pick becomes affordable.
+	if ready and self.goalReady == false and p:GetAttribute("MenuMotion") ~= false and not GuiService.ReducedMotionEnabled then
+		self.goalPulse.Scale = 1.15
+		W.tween(self.goalPulse, 0.4, { Scale = 1 })
+	end
+	self.goalReady = ready
 end
 -- Sizes the haul card for its rows, scrolling them past self.haulRoom (the card height the layout
 -- leaves free, in card units). Returns true when the card's height changed.
@@ -1198,9 +1369,22 @@ end
 
 -- Full-screen cards outside the menu (checkout, a crate opening, an offer). While one is showing the
 -- miner is pointing at the card, not the mine: no reticle, and the mouse pointer stays visible.
-function Hud:addPopup(gui)
+-- `close`, for a card that can simply be shut, is what a controller's B does to it.
+function Hud:addPopup(gui, close)
 	self.popups = self.popups or {}
 	table.insert(self.popups, gui)
+	self.popupClosers = self.popupClosers or {}
+	self.popupClosers[gui] = close
+	if self.padFocus then self.padFocus:watch(gui) end
+end
+-- B on a controller: shut the card on top, if it's one that can simply be shut.
+function Hud:closePopup()
+	local top
+	for _, gui in self.popups or {} do
+		if gui.Enabled and (not top or gui.DisplayOrder >= top.DisplayOrder) then top = gui end
+	end
+	local close = top and self.popupClosers[top]
+	if close then close() end
 end
 function Hud:popupOpen()
 	for _, gui in self.popups or {} do
@@ -1273,7 +1457,7 @@ function Hud:milestone(kind, name, color)
 		end
 	end)
 end
--- One card per run of the same upgrade: buying Speed eight times quickly shows "Lv 20 → Lv 28" once.
+-- One card per run of the same upgrade: buying Backpack eight times quickly shows "Lv 20 → Lv 28" once.
 function Hud:workshop(key, level)
 	self.menu:upgraded(key)
 	self.unlocks:upgrade(key, level, function(from, to)

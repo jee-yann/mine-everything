@@ -156,7 +156,7 @@ do
 	assert(not loaded.col.boosts.luck3 and not loaded.col.boosts.compass)
 	local legacy = Profile.new()
 	legacy.col, legacy.store = nil, nil
-	legacy.levels.Speed = 2
+	legacy.levels.Power = 2
 	local upgraded = assert(Data.claim({ profile = legacy }, "legacy", 5)).profile
 	assert(upgraded.col.cos.Comet and upgraded.col.trail == "Comet" and upgraded.col.intro, "First Light became the Comet Trail")
 	local petSave = Profile.new()
@@ -347,7 +347,7 @@ print("PASS receipts: crates, gold, reset, starter, limited, granted once after 
 do
 	local p = Profile.new()
 	local fresh = Earnings.perHour(p)
-	p.levels.Speed, p.levels.Power, p.bestDepth = 6, 6, 200 * 5
+	p.levels.Power, p.bestDepth = 6, 200 * 5
 	local veteran = Earnings.perHour(p)
 	assert(fresh >= Earnings.minimum and veteran > fresh, fresh .. " " .. veteran)
 	print(string.format("Gold per hour: new miner %d, veteran %d", fresh, veteran))

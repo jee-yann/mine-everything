@@ -63,11 +63,24 @@ function Mining.luckyFind(layer, name, luck, rng)
 	return nil
 end
 
+-- How far (studs) from where the server sees a miner's head their client may say it is (Mining.target).
+Mining.lagSlack = 16
+-- How far (in cells) round each cut its miner's client is told what the rock holds (MineBlocks:peek),
+-- and how far on the way they're digging: a miner on a slow connection is a few blocks ahead.
+Mining.peekRadius, Mining.peekReach = 2, 10
+-- And how far round where each miner stands, a few times a second (Mining.start), so the rock round
+-- them shows true before their first cut comes back.
+Mining.peekAround = 3
+-- How many cells a miner's client is told of before it starts again (it forgets them too).
+Mining.peekMemory = 20000
+-- How far down (in cells) a Ground answer looks for something to stand on.
+Mining.groundRows = 48
+
 function Mining.validPoint(v)
 	return typeof(v) == "Vector3" and v.Magnitude < 1e6
 end
 
-function Mining.target(world, character, point, normal)
+function Mining.target(world, character, point, normal, eye)
 	if not Mining.validPoint(point) or typeof(normal) ~= "Vector3" or not character then
 		return nil
 	end
@@ -84,15 +97,26 @@ function Mining.target(world, character, point, normal)
 	end
 	local params = RaycastParams.new()
 	params.FilterDescendantsInstances = { character }
-	local part = Pattern.reachablePart(head.Position, anchor, normal, params, character:GetAttribute("PickReach"))
+	local reach = character:GetAttribute("PickReach")
+	local part = Pattern.reachablePart(head.Position, anchor, normal, params, reach)
+	-- The server sees a miner where they were a moment ago: digging fast, a block or two above where
+	-- they are on their own screen, from where the face may be hidden. `eye` is where their client
+	-- says their head is: close to where the server last saw it, with nothing between the two, the
+	-- face may be seen from there instead (in reach of it, and through nothing, as ever).
+	if not part and typeof(eye) == "Vector3" and (eye - head.Position).Magnitude <= Mining.lagSlack then
+		local between = eye - head.Position
+		if between.Magnitude < 0.05 or not workspace:Raycast(head.Position, between, params) then
+			part = Pattern.reachablePart(eye, anchor, normal, params, reach)
+		end
+	end
 	if not part or part.Parent ~= world.grid.folder then
 		return nil
 	end
 	return anchor
 end
 
-function Mining.selection(world, character, point, normal, power, space)
-	local center = Mining.target(world, character, point, normal)
+function Mining.selection(world, character, point, normal, power, space, eye)
+	local center = Mining.target(world, character, point, normal, eye)
 	if not center then
 		return {}
 	end
@@ -104,7 +128,11 @@ function Mining.start(world, net, sessions, sync, hooks)
 	local function state(player, p)
 		return if hooks.bonuses then hooks.bonuses(player, p) else Bonuses.make({}, p.col, p.rebirths, 0, os.time())
 	end
-	local strokes, pending, nextInput, stagedSwing, nextSwing, lastHint, queue = {}, {}, {}, {}, {}, {}, {}
+	local strokes, pending, nextSwing, lastHint, queue = {}, {}, {}, {}, {}
+	-- Each miner's swings and finished cuts, in the order they came, each with when it came (see drain).
+	local inbox = {}
+	-- When each miner's last cut was due: the next stroke is never timed from before it.
+	local lastDue = {}
 	local credit = Config.BurstCells
 	-- Test places only (tests/run_dig.py --refuse N): every Nth finished cut is refused, to check
 	-- that a block the client already showed broken comes back with the miner stood on it.
@@ -117,6 +145,37 @@ function Mining.start(world, net, sessions, sync, hooks)
 			print("MINING_TRACE_SERVER", string.format("%.2f", os.clock()), ...)
 		end
 	end
+	-- The cells each miner's client has been told of (look-ahead), this mine.
+	local peeked = {}
+	-- Tells `player`'s client what the rock round cell `cut` holds, so the stand-ins it shows ahead of
+	-- the server (client/StandIns) look like the real blocks, ore and all, and none goes in a cave.
+	local function peek(player, cut, normal, radius)
+		if not net:FindFirstChild("Peek") then
+			trace("peek: no remote")
+			return
+		end
+		local sent = peeked[player]
+		if not sent or sent.generation ~= world.generation or sent.count > Mining.peekMemory then
+			sent = { generation = world.generation, count = 0, cells = {} }
+			peeked[player] = sent
+		end
+		local into = typeof(normal) == "Vector3" and -Vector3.new(math.round(normal.X), math.round(normal.Y), math.round(normal.Z))
+		if into and into.Magnitude ~= 1 then into = nil end
+		local data = world.grid:peek(cut, radius or Mining.peekRadius, sent, into or nil, Mining.peekReach)
+		trace("peek", cut, buffer.len(data) / 10)
+		if buffer.len(data) > 0 then net.Peek:FireClient(player, world.generation, data, sent.count == buffer.len(data) / 10) end
+	end
+	-- A cut the client has already shown broken isn't made: it puts the block back. For a moment the
+	-- miner may be down in holes the server never made (the client mines ahead of it), so the server's
+	-- check for miners inside rock leaves them be meanwhile (Server init, refusedAt).
+	-- Whether the cell at `point` is open air here, so the client takes its block away for good rather
+	-- than putting it back (a power or talent of the miner's broke it already, for one).
+	local function refuse(player, point)
+		local session = sessions[player]
+		if session then session.refusedAt = os.clock() end
+		local open = Mining.validPoint(point) and world.ready and world.grid:isOpen(world.grid:cellAt(point))
+		net.Feedback:FireClient(player, "cutRefused", point, open == true)
+	end
 	local function hint(player, message, now)
 		if now >= (lastHint[player] or 0) then
 			lastHint[player] = now + 1.4
@@ -124,7 +183,9 @@ function Mining.start(world, net, sessions, sync, hooks)
 		end
 	end
 
-	local function beginStroke(player, character, point, normal, now)
+	-- `start`: when the swing came. The stroke is timed from then, not from when the server got round
+	-- to it, so a swing that waited for the last cut to be made isn't made to wait again.
+	local function beginStroke(player, character, point, normal, now, start, eye)
 		nextSwing[player] = now + 0.035
 		local session = sessions[player]
 		if not session or session.resetting or not world.ready then
@@ -146,14 +207,24 @@ function Mining.start(world, net, sessions, sync, hooks)
 			point,
 			normal,
 			Profile.stat(p, "Power"),
-			Profile.stat(p, "Capacity") - Profile.used(p)
+			Profile.stat(p, "Capacity") - Profile.used(p),
+			eye
 		)
 		if #selected ~= 1 then
 			strokes[player] = nil
-			-- MiningTarget names only a stroke the server has taken up and not yet finished: the
-			-- client breaks a block at once only for that one.
+			-- MiningTarget names only a stroke the server has taken up and not yet finished (other
+			-- miners see the pick swing at it, client/PickSwing).
 			character:SetAttribute("MiningTarget", nil)
-			trace("stroke refused", point)
+			if game:GetService("ReplicatedStorage"):GetAttribute("MiningTrace") then
+				local head = character:FindFirstChild("Head")
+				local block
+				if Mining.validPoint(point) then
+					local chunk, i = world.grid:slot(world.grid:cellAt(point), false)
+					block = chunk and chunk[i]
+				end
+				trace("stroke refused", point, normal, "head", head and head.Position,
+					"block", if block then block.Name else tostring(block), "target", Mining.target(world, character, point, normal, eye) ~= nil)
+			end
 			return
 		end
 		trace("stroke", point)
@@ -182,78 +253,117 @@ function Mining.start(world, net, sessions, sync, hooks)
 			profile = p,
 			point = point,
 			normal = normal,
-			due = now + duration,
+			due = math.max(start or now, lastDue[player] or 0) + duration,
 			tempered = tempered,
 			speedSupply = if ore.name == "Stone" and (p.stoneChips or 0) > 0 then "stoneChips"
 				elseif (p.hasteCuts or 0) > 0 then "hasteCuts" else nil,
 			character = character,
 			generation = world.generation,
+			eye = eye,
 		}
 		character:SetAttribute("MiningTarget", point)
 		character:SetAttribute("MiningOre", ore.name)
 		character:SetAttribute("MiningSwing", duration)
 	end
-	net.Swing.OnServerEvent:Connect(function(player, active, point, normal)
-		local character = player.Character
-		if not character or type(active) ~= "boolean" then
-			return
-		end
-		strokes[player], stagedSwing[player] = nil, nil
-		if not active then
-			character:SetAttribute("MiningSwing", nil)
-			return
-		end
-		local now = os.clock()
-		if now < (nextSwing[player] or 0) or pending[player] then
-			-- A quick change of aim keeps the most recent face for the next check. A swing that comes
-			-- while the last cut waits to be made waits for it: the client breaks a block at once and
-			-- starts on the next, which the server only builds when it makes that cut.
-			stagedSwing[player] = { character = character, point = point, normal = normal }
-			trace("swing staged", point)
-		else
-			beginStroke(player, character, point, normal, now)
-		end
-	end)
-	net.Mine.OnServerEvent:Connect(function(player, point, normal, count, mask)
-		local now = os.clock()
-		-- The client has already shown this block broken: a cut not made is said, so it can put it back.
-		local function refuse()
-			net.Feedback:FireClient(player, "cutRefused", point)
-		end
-		if now < (nextInput[player] or 0) then
-			refuse()
-			return
-		end
-		nextInput[player] = now + 0.05
+	-- A finished cut (the client has already shown the block broken): queued to be made when its stroke
+	-- is due, or refused, so the client can put the block back.
+	local function finish(player, event, now)
+		local point, normal, count, mask = event.point, event.normal, event.count, event.mask
 		local cut = strokes[player]
 		if
 			not cut
 			or not world.ready
 			or count ~= 1
 			or mask ~= 1
-			or pending[player]
 			or cut.character ~= player.Character
 			or cut.generation ~= world.generation
 			or point ~= cut.point
 			or typeof(normal) ~= "Vector3"
 		then
-			trace("mine dropped", point, if cut then cut.point else "no stroke", pending[player] ~= nil)
-			refuse()
+			trace("mine dropped", point, if cut then cut.point else "no stroke")
+			refuse(player, point)
 			return
 		end
 		finishedCuts += 1
 		if refuseEvery and finishedCuts % refuseEvery == 0 then
 			trace("mine refused for the test", point)
 			strokes[player] = nil
-			refuse()
+			refuse(player, point)
 			return
 		end
 		trace("mine queued", point)
 		strokes[player] = nil
 		cut.character:SetAttribute("MiningSwing", nil)
 		cut.time, cut.normal = now, normal
+		lastDue[player] = cut.due
 		pending[player] = cut
 		table.insert(queue, player)
+	end
+	-- Works through a miner's inbox in order. The client mines on without waiting for the server: it
+	-- breaks a block the moment its cut finishes and starts on the next straight away, often on rock the
+	-- server hasn't built yet (the client's stand-in, see the client's predictBreak). So a swing waits
+	-- here until the last cut is made (its rock is built then), and a finished cut until its swing has
+	-- begun. Nothing is refused for coming early: each waits its turn.
+	local function drain(player, now)
+		local list = inbox[player]
+		while list and list[1] do
+			local event = list[1]
+			if event.kind == "stop" then
+				table.remove(list, 1)
+				strokes[player] = nil
+				if event.character then event.character:SetAttribute("MiningSwing", nil) end
+			elseif event.kind == "swing" then
+				-- A newer swing straight after this one (a quick change of aim) replaces it.
+				local after = list[2]
+				if after and after.kind ~= "mine" then
+					table.remove(list, 1)
+					continue
+				end
+				if pending[player] or now < (nextSwing[player] or 0) then break end
+				table.remove(list, 1)
+				strokes[player] = nil
+				if event.character == player.Character then
+					beginStroke(player, event.character, event.point, event.normal, now, event.at, event.eye)
+				end
+			else
+				if pending[player] then break end
+				table.remove(list, 1)
+				finish(player, event, now)
+			end
+		end
+		if list and not list[1] then inbox[player] = nil end
+	end
+	local function post(player, event)
+		local list = inbox[player]
+		if not list then
+			list = {}
+			inbox[player] = list
+		end
+		-- Nobody honest has this many waiting (a very fast pick on a slow connection has a dozen or so):
+		-- the oldest goes (and a cut in it is refused).
+		if #list >= 64 then
+			local dropped = table.remove(list, 1)
+			if dropped.kind == "mine" then refuse(player, dropped.point) end
+		end
+		table.insert(list, event)
+		drain(player, event.at)
+	end
+	net.Swing.OnServerEvent:Connect(function(player, active, point, normal, eye)
+		local character = player.Character
+		if not character or type(active) ~= "boolean" then
+			return
+		end
+		post(player, {
+			kind = if active then "swing" else "stop",
+			character = character,
+			point = point,
+			normal = normal,
+			eye = if Mining.validPoint(eye) then eye else nil,
+			at = os.clock(),
+		})
+	end)
+	net.Mine.OnServerEvent:Connect(function(player, point, normal, count, mask)
+		post(player, { kind = "mine", point = point, normal = normal, count = count, mask = mask, at = os.clock() })
 	end)
 
 	local function pulse(player, profile, request, now)
@@ -268,7 +378,8 @@ function Mining.start(world, net, sessions, sync, hooks)
 			request.point,
 			request.normal,
 			Profile.stat(profile, "Power"),
-			space
+			space,
+			request.eye
 		)
 		if #selected ~= 1 then
 			trace("cut refused", request.point)
@@ -277,6 +388,7 @@ function Mining.start(world, net, sessions, sync, hooks)
 		-- A practice block (the ore range's) is cut on its own: no talent or enchant power reaches past
 		-- it, so what a miner hears and sees there is that one block.
 		local alone = world.grid:practice(world.grid:cellAt(selected[1]))
+		world.grid.journal = {}
 		local loot, finds = world:excavate(selected)
 		local name = next(loot)
 		if not name then
@@ -418,8 +530,22 @@ function Mining.start(world, net, sessions, sync, hooks)
 		for _, step in faceSteps do
 			if world.grid:isOpen(cut + step) then table.insert(opened, world.grid:center(cut + step)) end
 		end
+		-- Every cell this cut turned to air, the blocks a talent or power broke with it included (those
+		-- can be rock the client is already showing as a stand-in, deep in the rock ahead).
+		local broke = world.grid.journal or {}
+		world.grid.journal = nil
+		if #broke > 1 then
+			local centers = table.create(#broke)
+			for k, p in broke do centers[k] = world.grid:center(p) end
+			net.Feedback:FireClient(player, "air", centers)
+		end
 		trace("cut", center, name, #opened)
+		peek(player, cut, request.normal)
 		request.made = true
+		local session = sessions[player]
+		if session then
+			session.safe, session.safeGeneration = CFrame.new(center), world.generation
+		end
 		net.Feedback:FireClient(player, "loot", loot, center, spread, finds, request.normal, profile.xp - xpBefore, opened)
 		if #extras > 0 then net.Feedback:FireClient(player, "vein", extras, request.normal) end
 		if purity then net.Feedback:FireClient(player, "assay", name, purity, units, record) end
@@ -471,16 +597,13 @@ function Mining.start(world, net, sessions, sync, hooks)
 
 	RunService.Heartbeat:Connect(function(dt)
 		local tickTime = os.clock()
-		for player, swing in stagedSwing do
-			if tickTime >= (nextSwing[player] or 0) and not pending[player] then
-				stagedSwing[player] = nil
-				if swing.character == player.Character then
-					beginStroke(player, swing.character, swing.point, swing.normal, tickTime)
-				end
-			end
+		for player in inbox do
+			drain(player, tickTime)
 		end
 		credit = math.min(Config.BurstCells, credit + Config.CellBudget * dt)
-		for _ = 1, math.min(2, #queue) do
+		-- Up to six cuts a frame (the cell budget, `credit`, still caps the work): miners mine at their own
+		-- speed now, without a round trip between blocks.
+		for _ = 1, math.min(6, #queue) do
 			local player = queue[1]
 			if not player then
 				break
@@ -519,16 +642,91 @@ function Mining.start(world, net, sessions, sync, hooks)
 			end
 			if request and not request.made then
 				trace("cut not made", request.point)
-				net.Feedback:FireClient(player, "cutRefused", request.point)
+				refuse(player, request.point)
 			end
 			pending[player] = nil
 			table.remove(queue, 1)
+			-- The cut is made: the swing after it (on the rock it built) can begin this frame.
+			drain(player, os.clock())
 		end
 	end)
+	-- A client asks what is now in cells where it has shown a stand-in for a while (client/StandIns):
+	-- told afresh, whatever it was told before.
+	local nextCheck = {}
+	if net:FindFirstChild("Peek") then
+		net.Peek.OnServerEvent:Connect(function(player, centers)
+			local now = os.clock()
+			if type(centers) ~= "table" or not world.ready or now < (nextCheck[player] or 0) then return end
+			nextCheck[player] = now + 0.2
+			local cells = {}
+			for _, center in centers do
+				if #cells >= 64 then break end
+				if Mining.validPoint(center) then table.insert(cells, world.grid:cellAt(center)) end
+			end
+			if #cells > 0 then net.Peek:FireClient(player, world.generation, world.grid:describe(cells), false) end
+		end)
+	end
+	-- The rock round each miner in the mine, before they cut it (only what their client hasn't been told).
+	task.spawn(function()
+		while task.wait(0.3) do
+			if not world.ready then continue end
+			for _, player in Players:GetPlayers() do
+				local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+				if root and root.Position.Y < world.origin.Y + Config.FloorY + 12 and Config.inMine(root.Position - world.origin) then
+					peek(player, world.grid:cellAt(root.Position), nil, Mining.peekAround)
+				end
+			end
+		end
+	end)
+	-- A miner falling with nothing under them on their device asks what's below (client/GroundGuard,
+	-- which holds them meanwhile): the cave round them opens now, and the answer is the first solid
+	-- cell under them and under the cells round them, for the client to stand rock in until the real
+	-- blocks reach it.
+	local nextGround = {}
+	if net:FindFirstChild("Ground") then
+		net.Ground.OnServerEvent:Connect(function(player, id, at)
+			local now = os.clock()
+			if type(id) ~= "number" or not Mining.validPoint(at) or not world.ready or now < (nextGround[player] or 0) then
+				return
+			end
+			nextGround[player] = now + 0.1
+			local grid = world.grid
+			local start = grid:cellAt(at)
+			local cells = {}
+			if start.Y < 0 then
+				grid:revealNear(start)
+				-- Air: opened, or a cave's (opened or not). Rock above the first air may be rock the client
+				-- has dug ahead of the server, and a floor may be a block it has already broken: each column
+				-- gives its first three floors (rock under air), top down, for the client to choose from.
+				local function airy(cell)
+					return grid:isOpen(cell) or grid:material(cell) == Enum.Material.Air
+				end
+				for dx = -1, 1 do
+					for dz = -1, 1 do
+						local cell, seenAir, floors = start + Vector3.new(dx, 0, dz), false, 0
+						for _ = 1, Mining.groundRows do
+							if cell.Y >= 0 then break end
+							if airy(cell) then
+								seenAir = true
+							elseif seenAir then
+								table.insert(cells, grid:center(cell))
+								floors += 1
+								if floors >= 3 then break end
+								seenAir = false
+							end
+							cell -= Vector3.yAxis
+						end
+					end
+				end
+			end
+			trace("ground", start, #cells)
+			net.Ground:FireClient(player, id, cells)
+		end)
+	end
 	Players.PlayerRemoving:Connect(function(player)
-		stagedSwing[player] = nil
-		pending[player], strokes[player], nextInput[player], nextSwing[player], lastHint[player] =
-			nil, nil, nil, nil, nil
+		nextGround[player], peeked[player], nextCheck[player] = nil, nil, nil
+		inbox[player], lastDue[player] = nil, nil
+		pending[player], strokes[player], nextSwing[player], lastHint[player] = nil, nil, nil, nil
 	end)
 end
 return Mining

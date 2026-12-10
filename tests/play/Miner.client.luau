@@ -100,18 +100,22 @@ local function test()
 	assert(not p.Character.HumanoidRootPart.Anchored, "free to move at spawn")
 	do
 		local returning = not r:GetAttribute("CheckSwing") and p.UserId % 2 == 0
-		assert(p:GetAttribute("IntroSeen") == returning, "the join loaded the expected viewing history")
+		-- Nobody gets the film on joining, a first visit included: the miner goes straight into play
+		-- (and a first visit says IntroSeen at once). Settings plays it.
+		local opened = p.PlayerGui:FindFirstChild("Mine origins") ~= nil
+		local watch = p.PlayerGui.ChildAdded:Connect(function(child)
+			if child.Name == "Mine origins" then opened = true end
+		end)
+		waitFor(function() return p:GetAttribute("IntroSeen") end, 10, (if returning then "a returning" else "a first-time") .. " miner goes straight in")
+		task.wait(3)
+		watch:Disconnect()
+		assert(not opened and gui.SafeArea.Visible and workspace.CurrentCamera.CameraType == Enum.CameraType.Custom,
+			"a miner joins without the film")
+		-- Both have yet to mine, so both start at the mine door, not the plaza.
+		local door = (p.Character.HumanoidRootPart.Position - n:GetAttribute("Entrance")) * Vector3.new(1, 0, 1)
+		assert(door.Magnitude < 16, "a miner who has yet to mine starts at the mine door, not " .. tostring(door))
 		if returning then
-			-- A returning miner goes straight into play: the film is for the first visit, and Settings replays it.
-			local opened = p.PlayerGui:FindFirstChild("Mine origins") ~= nil
-			local watch = p.PlayerGui.ChildAdded:Connect(function(child)
-				if child.Name == "Mine origins" then opened = true end
-			end)
-			task.wait(6)
-			watch:Disconnect()
-			assert(not opened and gui.SafeArea.Visible and workspace.CurrentCamera.CameraType == Enum.CameraType.Custom,
-				"a returning miner joins without the film")
-			-- The first-time miner beside them still watches theirs to the end.
+			-- The first-time miner beside them goes straight in too.
 			local peer
 			waitFor(function()
 				for _, miner in game.Players:GetPlayers() do
@@ -119,21 +123,64 @@ local function test()
 				end
 				return peer and peer:GetAttribute("ProfileReady")
 			end, 20, "the other first-time miner joined")
-			assert(not peer:GetAttribute("IntroSeen"), "the first-time miner is still watching")
 			kit = waitFor(equippedKit, 8, "miner equipment")
-			waitFor(function() return peer:GetAttribute("IntroSeen") end, 90, "the other miner finishes their film")
+			waitFor(function() return peer:GetAttribute("IntroSeen") end, 10, "the other miner goes straight in too")
+			-- They then watch the film from Settings; wait for them, so the two stay in step.
+			waitFor(function() return peer:GetAttribute("FilmWatched") end, 120, "the other miner finishes the film")
 		else
-			local opening = p.PlayerGui:WaitForChild("Mine origins", 6)
+			-- Settings' Watch intro plays the film.
+			local function watchFromSettings()
+				local input = game.UserInputService:CreateVirtualInput()
+				input:SendKey(true, Enum.KeyCode.P)
+				task.wait(0.08)
+				input:SendKey(false, Enum.KeyCode.P)
+				local menu = gui.SafeArea.ShopOverlay["Harbor menu"]
+				local listing = waitFor(function()
+					return menu.Visible and menu.Listings:FindFirstChild("Where the Stars Took Root")
+				end, 4, "Settings opens")
+				menu.Listings.CanvasPosition = Vector2.new(0, menu.Listings.AbsoluteCanvasSize.Y)
+				task.wait(0.3)
+				local watchButton = listing.Action
+				assert(watchButton.Interactable and watchButton.Text == "Watch intro", "Settings offers the film")
+				local xy = watchButton.AbsolutePosition + watchButton.AbsoluteSize * 0.5 + game.GuiService:GetGuiInset()
+				input:SendMousePosition(xy)
+				task.wait(0.07)
+				input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, true)
+				task.wait(0.07)
+				input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, false)
+				local film = p.PlayerGui:WaitForChild("Mine origins", 6)
+				if not film then
+					-- No film: say what was under the click. Roblox's touch controls there mean Studio is
+					-- emulating a device, and a mouse click on a button no longer lands.
+					local inset = game.GuiService:GetGuiInset()
+					local under = {}
+					for _, item in p.PlayerGui:GetGuiObjectsAtPosition(xy.X - inset.X, xy.Y - inset.Y) do
+						table.insert(under, (item:GetFullName():gsub("Players%.%w+%.PlayerGui%.", "")))
+					end
+					print("MINING_PLAYTEST_DIAG click " .. tostring(xy) .. " button " .. tostring(watchButton.AbsolutePosition)
+						.. " size " .. tostring(watchButton.AbsoluteSize) .. " interactable " .. tostring(watchButton.Interactable)
+						.. " menu " .. tostring(menu.Visible) .. " under: " .. table.concat(under, " | "))
+				end
+				return film
+			end
+			-- The film's 17,000-part sets are not in what a miner downloads (src/film, ServerStorage):
+			-- the server sends them only to a miner who plays the film, and takes them back after it.
+			assert(not p.PlayerScripts.Client.Starfall:FindFirstChild("CoveChronicle")
+				and not p.PlayerGui:FindFirstChild("Film sets"), "no film sets before the film")
+			local opening = watchFromSettings()
 			local top = opening:WaitForChild("Top matte", 2)
 			local bottom = opening:WaitForChild("Bottom matte", 2)
 			assert(top.Size == bottom.Size and top.Size.Y.Scale >= 0.04 and top.Size.Y.Scale <= 0.09)
 			assert(top.BackgroundColor3 == Color3.new() and bottom.AnchorPoint.Y == 1 and bottom.Position.Y.Scale == 1)
 			local titles = p.PlayerGui:WaitForChild("Mine subtitles", 2)
-			assert(opening and titles and titles.Skip and not gui.SafeArea.Visible, "automatic skippable film on join")
+			assert(opening and titles and titles.Skip and not gui.SafeArea.Visible, "a skippable film from Settings")
 			local camera = workspace.CurrentCamera
 			local stage = camera:WaitForChild("Mine origins set", 4)
 			local resonance = opening:WaitForChild("Star harmonics", 4)
-			local acousticRig = camera:WaitForChild("Cinematic sound sources", 4)
+			local acousticRig = camera:WaitForChild("Cinematic sound sources", 25)
+			-- The sets arrive behind the opening's black before the film can build its scenes (the sound
+			-- rig above is made first, so they may still be on their way).
+			assert(p.PlayerGui:WaitForChild("Film sets", 30), "the film's sets arrived for the film")
 			assert(stage and camera.CameraType == Enum.CameraType.Scriptable)
 			assert(
 				resonance.SoundGroup == song.SoundGroup
@@ -142,7 +189,8 @@ local function test()
 			assert(not song.IsPlaying and resonance:FindFirstChildOfClass("ReverbSoundEffect"))
 			local effects = game.SoundService["Starfall effects"]
 			local gameplayEffects = game.SoundService["Harbor effects"]
-			assert(gameplayEffects.Volume == 0 and math.abs(effects.Volume - p:GetAttribute("SfxVolume") / 100) < 0.001,
+			local effectsScale = require(p.PlayerScripts.Client.HarborAudio).effectsScale
+			assert(gameplayEffects.Volume == 0 and math.abs(effects.Volume - p:GetAttribute("SfxVolume") / 100 * effectsScale) < 0.001,
 				"only film effects should be audible at the viewer's effects level")
 			assert(opening["Residual ringing"].SoundGroup == effects and opening.Eruption.SoundGroup == effects)
 			assert(acousticRig.outbound["Ablation flypast"].SoundGroup == effects)
@@ -161,13 +209,16 @@ local function test()
 				waitFor(function()
 					return not opening.Parent and not stage.Parent and not acousticRig.Parent and p.Character and p.Character ~= firstCharacter
 				end, 14, "respawn releases the interrupted film")
-				opening = p.PlayerGui:WaitForChild("Mine origins", 12)
+				kit = waitFor(equippedKit, 8, "replacement miner equipment")
+				-- A film from Settings doesn't come back after a respawn: play does, with its music.
+				waitFor(function() return song.IsPlaying end, 4, "music comes back with play after a respawn")
+				assert(not p.PlayerGui:FindFirstChild("Mine origins") and harborStarts == 1, "the film stays gone after a respawn")
+				opening = watchFromSettings()
 				titles = p.PlayerGui:WaitForChild("Mine subtitles", 3)
 				camera = workspace.CurrentCamera
 				stage = camera:WaitForChild("Mine origins set", 4)
-				assert(opening and opening:WaitForChild("Landfall", 4) and titles.Skip and not p:GetAttribute("IntroSeen"))
-				kit = waitFor(equippedKit, 8, "replacement miner equipment")
-				assert(harborStarts == 0 and not song.IsPlaying, "harbor music interrupted the replacement screening")
+				assert(opening and opening:WaitForChild("Landfall", 4) and titles.Skip)
+				waitFor(function() return not song.IsPlaying end, 2, "the film stops the harbor music")
 				-- During a respawn the Scriptable camera can retain the retired Humanoid.
 				local retired = Instance.new("Model")
 				local subject = Instance.new("Humanoid")
@@ -187,7 +238,7 @@ local function test()
 				waitFor(function()
 					return song.IsPlaying and song.Volume > 0.06
 				end, 3, "music fades up after skip")
-				assert(harborStarts == 1 and song.SoundGroup.Volume == 0, "Skip handed music over exactly once")
+				assert(harborStarts == 2 and song.SoundGroup.Volume == 0, "Skip handed music over exactly once")
 				trackStarts:Disconnect()
 				rep:SetAttribute("MuteTestMusic", true)
 				song:Stop()
@@ -243,7 +294,9 @@ local function test()
 					end
 					return actor
 				end, 22, "the player walks in with their own pick")
-				assert(actor.Head.Anchored and p.Character.Head.Transparency == 1)
+				-- The miner watches from the mine door, away from the plaza where the film's miner walks
+				-- in, so the film leaves their own character as it is (Starfall/Arrival's remote showing).
+				assert(actor.Head.Anchored and p.Character.Head.Transparency < 1, "the film masked a miner watching from the door")
 				assert(not actor:FindFirstChildWhichIsA("Animator", true), "gameplay animation entered the shot")
 				for _, body in actor:GetDescendants() do
 					if body:IsA("BasePart") then assert(not body.CanCollide, "the performance rig can push the real miner") end
@@ -311,7 +364,7 @@ local function test()
 					end
 				end
 				assert((p.Character.HumanoidRootPart.Position - spawnAt).Magnitude < 8, "the private film moved the miner")
-				assert((spawnAt - n:GetAttribute("Landing")).Magnitude < 22)
+				assert(((spawnAt - n:GetAttribute("Entrance")) * Vector3.new(1, 0, 1)).Magnitude < 16, "the miner watched from the mine door")
 			end
 			waitFor(function()
 				return not opening.Parent
@@ -324,14 +377,18 @@ local function test()
 					and not camera:FindFirstChild("Light through ash")
 					and not camera:FindFirstChild("Cinematic sound sources")
 			end, 16, "opening returns camera and HUD")
+			waitFor(function() return not p.PlayerGui:FindFirstChild("Film sets") end, 5, "the film's sets go after the film")
 			waitFor(function() return math.abs(gameplayEffects.Volume - effects.Volume) < 0.001 end, 2, "gameplay sound restored after film")
+			-- The other miner waits for this, so the two stay in step.
+			r:FireServer("filmWatched")
 		end
 	end
 	do
 		local marker = workspace.Terrain:WaitForChild("First expedition waypoint", 4)
-		waitFor(function() return marker.Destination.Enabled end, 4, "mine waypoint after the opening")
-		assert(p:GetAttribute("ExpeditionStep") == "Dig" and marker.Destination.TextLabel.Text:find("Mine"))
-		assert((marker.WorldPosition - n:GetAttribute("Entrance")).Magnitude < 6)
+		waitFor(function() return marker.Destination.Enabled end, 4, "dig floor waypoint on joining")
+		-- From the mine door, where a new miner starts, the marker is already on the floor inside.
+		assert(p:GetAttribute("ExpeditionStep") == "Dig" and marker.Destination.TextLabel.Text:find("Dig floor"))
+		assert((marker.WorldPosition - (n:GetAttribute("DigFloor") + Vector3.yAxis * 3)).Magnitude < 6)
 		if r:GetAttribute("CheckSwing") then
 			local guide = require(p.PlayerScripts.Client.FirstExpedition).new(p, n)
 			checkOreFaces()
@@ -477,6 +534,39 @@ local function test()
 	end, 5, "open the Ore Index at its stall")
 	r:FireServer("closePage")
 	waitFor(function() return not overlay.Visible end, 5, "leave the Ore Index stall")
+	-- The feedback post beside spawn: its prompt opens the form, a message goes, and the owner's
+	-- reader (anyone, in Studio) has it.
+	do
+		r:FireServer("feedbackPost")
+		local post = workspace:FindFirstChild("Feedback post", true)
+		assert(post, "a feedback post beside spawn")
+		waitFor(function() return (p.Character.HumanoidRootPart.Position - post.Board.Position).Magnitude < 7 end, 5, "walk to the feedback post")
+		task.wait(0.3)
+		local prompt = post.Board.Feedback
+		prompt:InputHoldBegin()
+		task.wait(0.1)
+		prompt:InputHoldEnd()
+		local form = waitFor(function()
+			local g = p.PlayerGui:FindFirstChild("Feedback form")
+			return g and g.Enabled and g
+		end, 4, "the post opens the feedback form")
+		local message = "Playtest note from " .. p.Name
+		n.FeedbackPost:FireServer("send", "Idea", message)
+		waitFor(function() return string.find(form.Card.Status.Text, "Thank you", 1, true) end, 4, "the message is sent")
+		waitFor(function() return not form.Enabled end, 4, "the form closes after sending")
+		task.wait(1.2)
+		n.FeedbackPost:FireServer("page")
+		local reader = waitFor(function()
+			local g = p.PlayerGui:FindFirstChild("Feedback reader")
+			return g and g.Enabled and g
+		end, 5, "the owner's feedback reader opens")
+		local shown = false
+		for _, item in reader:GetDescendants() do
+			if item:IsA("TextLabel") and item.Text == message then shown = true end
+		end
+		assert(shown, "the reader shows the message")
+		reader.Enabled = false
+	end
 	local roster = gui.SafeArea.HUD["Server leaderboard"]
 	assert(not game.StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.PlayerList))
 	if game.UserInputService.PreferredInput == Enum.PreferredInput.Touch then
@@ -496,7 +586,7 @@ local function test()
 	local ring = controls["Level progress"]
 	assert(ring:IsA("GuiButton") and ring:FindFirstChild("XP segment"), "interactive XP ring")
 	assert(wallet.BackgroundTransparency == 1 and gui.SafeArea.HUD.Location.BackgroundTransparency == 1)
-	for _, key in { "Power", "Speed", "Capacity" } do
+	for _, key in { "Power", "Capacity" } do
 		assert(controls.Equipment[key]:FindFirstChild(key .. " icon"), "equipment icon " .. key)
 	end
 	assert(gui.SafeArea.HUD["Menu buttons"]:FindFirstChild("Achievements") and gui.SafeArea.HUD["Reward buttons"]:FindFirstChild("Playtime"))
@@ -558,7 +648,7 @@ local function test()
 			assert(math.abs(equipment.AbsolutePosition.X + equipment.AbsoluteSize.X - right) <= 1, "stats align with Menu")
 		end
 		if rails then
-			-- Phones: Power, Speed, Bag and the level ring share one row.
+			-- Phones: the pick, the Bag and the level ring share one row.
 			assert(math.abs(ring.AbsolutePosition.Y - equipment.AbsolutePosition.Y) <= 2, "level in the stats row")
 		else
 			assert(ring.AbsolutePosition.Y >= equipment.AbsolutePosition.Y + equipment.AbsoluteSize.Y, "separate level row")
@@ -617,7 +707,7 @@ local function test()
 			Bags = "FishBucket",
 			ShopPasses = "Double Gold",
 			Achievements = "Once Is Luck, Twice Is Skill",
-			Gear = "Speed",
+			Gear = "Pickaxe",
 			Jobs = "First strike",
 			Pack = "Stone",
 			Supplies = "Survey flare",
@@ -672,21 +762,21 @@ local function test()
 		local close = if page == "Skills" then overlay["Skill map"]["Map header"].Close else (wide or menu).Marquee.Close
 		assert(close.Visible and close.Modal, page .. " must release the first-person pointer")
 		if page == "Gear" and r:GetAttribute("CheckSwing") then
-			for key, price in { Speed = 30, Power = 110, Capacity = 8 } do
+			-- The Workshop sells the Pickaxe and the Backpack (its rows named "Pickaxe" and "Capacity"); a pick's speed comes with the pick.
+			assert(not menu.Listings:FindFirstChild("Speed"), "no Speed upgrade in the Workshop")
+			for key, price in { Pickaxe = 8, Capacity = 8 } do
 				local row = menu.Listings[key]
 				waitFor(function()
 					return row.Requirements.ContentText == "0 / " .. price .. " G" and row.Requirements.TextFits
 						and row.Action.Text == "Need " .. price .. " G" and row.Action.Interactable
 				end, 2, "gold cost of " .. key .. " for a new miner")
 			end
-			local benefit = menu.Listings.Power.Benefit
+			local benefit = menu.Listings.Pickaxe.Benefit
 			assert(benefit.Text:sub(1, 12) == "Mines Copper" and benefit.TextFits, benefit.Text)
-			assert(benefit.AbsolutePosition.X + benefit.AbsoluteSize.X <= menu.Listings.Power.Action.AbsolutePosition.X)
+			assert(benefit.AbsolutePosition.X + benefit.AbsoluteSize.X <= menu.Listings.Pickaxe.Action.AbsolutePosition.X)
 			assert(menu.Marquee.Purse.Visible, "the workshop shows what the miner can spend")
-			-- Speed says how much faster the next level is; the Backpack, how many slots it adds.
-			local speedText, packText = menu.Listings.Speed.Benefit, menu.Listings.Capacity.Benefit
-			assert(speedText.ContentText:find("0.90→", 1, true) and speedText.ContentText:find("s Starfall", 1, true)
-				and speedText.ContentText:find("%", 1, true) and speedText.TextFits, speedText.ContentText)
+			-- The Backpack says how many slots it adds.
+			local packText = menu.Listings.Capacity.Benefit
 			assert(packText.ContentText:find("8 → 16 blocks", 1, true) and packText.ContentText:find("+8", 1, true)
 				and packText.TextFits, packText.ContentText)
 		end
@@ -781,6 +871,65 @@ local function test()
 		local pos = p.Character.Head.Position - origin
 		return pos.Z < 0 and math.abs(pos.Y - 4) < 3
 	end, 8, "placement at starter seam")
+	-- The Ore Index knows the region the miner is in, for its YOU ARE HERE mark.
+	local IndexPanel = require(p.PlayerScripts.Client.IndexPanel)
+	waitFor(function() return IndexPanel.where.now and IndexPanel.where.index == 1 end, 3, "the Ore Index knows the miner's region")
+	-- The forge: buying Power forges the new pick (client/ForgeCutscene). The tests buy with remotes,
+	-- which skip it, so it's played here for Power 2: the room, the blows, the new pick, its name and
+	-- what comes next, then back to play.
+	do
+		local Forge = require(p.PlayerScripts.Client.ForgeCutscene)
+		local PickLooks = require(rep.Shared.PickLooks)
+		local camera = workspace.CurrentCamera
+		local returned = false
+		assert(Forge.play(2, function() returned = true end), "the forge scene starts")
+		local set = waitFor(function() return workspace:FindFirstChild("Forge set") end, 3, "the forge is built")
+		waitFor(function()
+			local forge = workspace:FindFirstChild("Forge room")
+			return camera.CameraType == Enum.CameraType.Scriptable and set:FindFirstChild("Pick") and forge and forge:FindFirstChild("Anvil face")
+		end, 3, "the camera on the anvil")
+		local steel = set.Pick.Steel
+		assert(steel.Color == PickLooks.tint(1), "the old pick on the anvil")
+		waitFor(function() return steel.Color == PickLooks.tint(2) end, 6, "the last blow forges the new pick")
+		local gui = p.PlayerGui:WaitForChild("Forge cutscene")
+		local function says(text)
+			for _, label in gui:GetDescendants() do
+				if label:IsA("TextLabel") and string.find(label.Text, text, 1, true) then return true end
+			end
+			return false
+		end
+		waitFor(function() return says("COPPER PICK") end, 3, "the new pick's name")
+		waitFor(function() return says("Cuts Hard Stone") and says("NEXT") and says("PICK 2 / 19") end, 4, "what it does and what comes next")
+		Forge.skip()
+		waitFor(function()
+			return returned and not workspace:FindFirstChild("Forge set") and camera.CameraType ~= Enum.CameraType.Scriptable
+		end, 3, "back to play after the forge")
+	end
+	-- The depths: a new miner's first step into the mine (client/DepthsCutscene; the tests turn the
+	-- automatic one off, so it's played here). The shaft, a region's banner, the heaps at the bottom, then back.
+	do
+		local Depths = require(p.PlayerScripts.Client.DepthsCutscene)
+		local camera = workspace.CurrentCamera
+		local returned = false
+		assert(Depths.play(function() returned = true end), "the depths scene starts")
+		local gui = p.PlayerGui:WaitForChild("Depths cutscene", 3)
+		local function says(text)
+			for _, label in gui:GetDescendants() do
+				if label:IsA("TextLabel") and string.find(label.Text, text, 1, true) then return true end
+			end
+			return false
+		end
+		waitFor(function() return says("HOW DEEP DOES IT GO?") end, 2, "the depths title")
+		local set = waitFor(function() return workspace:FindFirstChild("Depths set") end, 5, "the floor breaks into the cave")
+		waitFor(function() return #set:GetChildren() > 300 and camera.CameraType == Enum.CameraType.Scriptable end, 4, "the cave and the camera")
+		waitFor(function() return says("SUNSTONE HOLLOW") end, 4, "the first region's banner")
+		waitFor(function() return says("THE DEEPEST FINDS") and says("125,000 G") end, 10, "the heaps at the bottom")
+		assert(not says("STARFALL"), "the scene keeps Starfall unnamed")
+		Depths.skip()
+		waitFor(function()
+			return returned and not workspace:FindFirstChild("Depths set") and camera.CameraType ~= Enum.CameraType.Scriptable
+		end, 3, "back to play after the depths")
+	end
 	waitFor(function()
 		local gallery = workspace.CitrineCove["Citrine Mine"]:FindFirstChild("Gallery glow")
 		local center = workspace.CitrineCove:FindFirstChild("Working gallery")
@@ -863,6 +1012,12 @@ local function test()
 			input:SendMouseButton(xy, Enum.UserInputType.MouseButton1, false)
 			task.wait(0.07)
 		end
+		-- A slider's 100% is a share of its channel's full level (client/HarborAudio): effects first.
+		local Audio = require(p.PlayerScripts.Client.HarborAudio)
+		assert(Audio.effectsScale > 1 and Audio.musicScale < 1, "effects sit over the music")
+		local function level(key, value)
+			return value / 100 * (if key == "MusicVolume" then Audio.musicScale else Audio.effectsScale)
+		end
 		local function adjust(row, value, key, group)
 			local track = menu.Listings[row].Slider.Track
 			local xy = track.AbsolutePosition
@@ -870,7 +1025,7 @@ local function test()
 				+ game:GetService("GuiService"):GetGuiInset()
 			clickAt(xy)
 			waitFor(function()
-				return p:GetAttribute(key) == value and math.abs(group.Volume - value / 100) < 0.011
+				return p:GetAttribute(key) == value and math.abs(group.Volume - level(key, value)) < 0.02
 			end, 2, row .. " slider")
 		end
 		assert(harbor["Coal break"].SoundGroup:IsDescendantOf(effectsChannel), "ore breaks follow the Sound effects setting")
@@ -900,7 +1055,7 @@ local function test()
 			assert(p:GetAttribute(channel[3]) == volume and math.abs(track.Fill.Size.X.Scale - volume / 100) < 0.001)
 			clickButton(button)
 			waitFor(function()
-				return not p:GetAttribute(channel[2]) and math.abs(channel[4].Volume - volume / 100) < 0.001
+				return not p:GetAttribute(channel[2]) and math.abs(channel[4].Volume - level(channel[3], volume)) < 0.001
 					and row.Slider.Interactable and button.Waves.Visible and not button["Mute slash"].Visible
 					and track.Fill.BackgroundColor3 == tint
 			end, 3, "restore volume")
@@ -1048,9 +1203,19 @@ local function test()
 				for _, block in floor do
 					if block:IsA("BasePart") and (block.Position - at).Magnitude < 0.02 then material = ores.byName[block.Name]; break end
 				end
-				assert(material, "visible block to drill in the starter shafts")
+				if not material then
+					local nearest, distance = nil, math.huge
+					for _, block in floor do
+						if block:IsA("BasePart") and (block.Position - at).Magnitude < distance then
+							nearest, distance = block, (block.Position - at).Magnitude
+						end
+					end
+					error(string.format("visible block to drill in the starter shafts at %s (%d blocks shown; nearest %s %.1f studs off; mined %s, used %s)",
+						tostring((at - origin) / config.Cell), #floor, if nearest then nearest.Name else "none", distance,
+						tostring(p:GetAttribute("Mined")), tostring(used)))
+				end
 				n.Swing:FireServer(true, at, Vector3.yAxis)
-				task.wait(ores.cutTime(require(game.ReplicatedStorage.Shared.Upgrades).items.Speed.values[1], material) + 0.18)
+				task.wait(ores.cutTime(require(game.ReplicatedStorage.Shared.Upgrades).swing[1], material) + 0.18)
 				n.Mine:FireServer(at, Vector3.yAxis, 1, 1)
 				waitFor(function()
 					return p:GetAttribute("Used") == used + 1
@@ -1275,7 +1440,7 @@ local function test()
 		assert(hit and hit.Instance.Position == at and hit.Instance.Name == "Stone", "underground workface")
 		local target = hit.Instance
 		n.Swing:FireServer(true, at, Vector3.zAxis)
-		task.wait(ores.cutTime(require(game.ReplicatedStorage.Shared.Upgrades).items.Speed.values[1], ores.byName[target.Name]) + 0.15)
+		task.wait(ores.cutTime(require(game.ReplicatedStorage.Shared.Upgrades).swing[1], ores.byName[target.Name]) + 0.15)
 		n.Mine:FireServer(at, Vector3.zAxis, 1, 1)
 		waitFor(function()
 			return not target.Parent
@@ -1398,7 +1563,7 @@ local function test()
 			return
 		end
 		n.Swing:FireServer(true, best, side)
-		task.wait(ores.cutTime(require(game.ReplicatedStorage.Shared.Upgrades).items.Speed.values[1], material) + 0.05)
+		task.wait(ores.cutTime(require(game.ReplicatedStorage.Shared.Upgrades).swing[1], material) + 0.05)
 		n.Mine:FireServer(best, side, count, 2 ^ count - 1)
 		n.Swing:FireServer(false)
 	end
@@ -1417,8 +1582,20 @@ local function test()
 		local layer = safe:FindFirstChild("Surface spotlight")
 		return layer and layer.Visible and layer
 	end, 3, "focus Surface when the starter pack fills")
+	-- The guide's arrow to a counter (its label and its trail) stays up while the miner is in the mine.
+	local function arrowTo(key, what)
+		waitFor(function()
+			local anchor = workspace.Terrain:FindFirstChild("First expedition waypoint")
+			local pin = anchor and anchor:FindFirstChild("Destination")
+			local at = n:GetAttribute(key .. "Position")
+			local trail = workspace.Terrain:FindFirstChild("Guide line", true)
+			return pin and pin.Enabled and at and (anchor.WorldPosition - at).Magnitude < 6 and trail and trail.Enabled
+		end, 3, what)
+	end
+	arrowTo("Sell", "the arrow to Sell stays up in the mine")
 	for _, side in { "Top", "Bottom", "Left", "Right" } do
 		assert(not spotlight[side].Active, "the shade must leave Surface usable")
+		assert(spotlight[side].BackgroundTransparency <= 0.15, "on the first trip all but Surface goes nearly black")
 	end
 	assert(spotlight["Return arrow"].Visible and safe.HUD.Location.Surface.Interactable)
 	local value = p:GetAttribute("BagValue")
@@ -1447,49 +1624,55 @@ local function test()
 	visit("Sell", false)
 	waitFor(function() return not spotlight.Visible end, 3, "release the Surface spotlight at the exchange")
 	local sellPrompt = counters.Sell.Service
+	-- At the counters nobody is offered a fling (GameConfig.FlingFreeRadius).
+	task.wait(0.4)
+	for _, other in game.Players:GetPlayers() do
+		local fling = other ~= p and other.Character and other.Character:FindFirstChild("Fling prompt", true)
+		assert(not (fling and fling.Enabled), "a fling offered at the Sell counter")
+	end
+	-- The first sale is one tap: no hold and no menu, the whole pack sold at once (Client.PadAura).
+	waitFor(function()
+		return sellPrompt.HoldDuration == 0 and sellPrompt.ActionText == "Sell pack"
+			and sellPrompt.ObjectText:find("+" .. value .. " G", 1, true) ~= nil
+	end, 2, "the first sale is one tap")
+	task.wait(0.25)
+	sellPrompt:InputHoldBegin()
+	task.wait(0.08)
+	sellPrompt:InputHoldEnd()
+	local saleGold = value
+	waitFor(function()
+		return p:GetAttribute("Used") == 0 and p:GetAttribute("Gold") == saleGold and safe:FindFirstChild("Sale receipt")
+	end, 4, "one tap sells the whole first pack")
+	assert(not overlay.Visible, "the first sale opens no menu")
+	-- The step can reach this client a moment after the gold.
+	waitFor(function() return p:GetAttribute("ExpeditionStep") == "Upgrade" end, 2,
+		"sale advanced the expedition")
+	-- From then on a tap opens the menu and a hold sells the pack.
+	waitFor(function()
+		return sellPrompt.HoldDuration > 0 and sellPrompt.ActionText == "Tap to choose ores"
+	end, 2, "after the first sale the prompt holds to sell")
 	task.wait(0.25)
 	sellPrompt:InputHoldBegin()
 	task.wait(0.08)
 	sellPrompt:InputHoldEnd()
 	waitFor(function()
-		return overlay.Visible and menu.Status["Sell all"].Interactable and not sellPrompt.Enabled
+		return overlay.Visible and menu.Status:FindFirstChild("Sell all") and not sellPrompt.Enabled
 	end, 4, "tap opens sell menu")
-	assert(p:GetAttribute("Used") == starterSlots and p:GetAttribute("Gold") == 0, "a tap must not sell the pack")
-	expectGuideArrow(menu.Status["Sell all"])
-	local selected
-	for _, ore in ores.list do
-		if ore.host and p:GetAttribute("Held" .. ore.name) > 1 then
-			selected = ore
-			break
-		end
-	end
-	local row = menu.Listings[selected.name]
-	local initial = p:GetAttribute("Held" .. selected.name)
-	assert(row.Visible and row["Sell quantity"].Interactable and row["Select stack"].Interactable)
-	assert(row.Stock.RichText and row.Stock.Text:find("×" .. initial .. "</font>", 1, true))
-	assert(row["Unit price"].Text:lower():find('<font color="#ffd14c">' .. selected.value .. " g each</font>", 1, true))
-	assert(not row["Unit price"].ContentText:find("needs", 1, true), "sell counter reserves ore for gear")
-	local portion = math.min(initial - 1, 3)
-	n.Action:FireServer("Sell", selected.name, portion)
-	waitFor(function()
-		return p:GetAttribute("Used") == starterSlots - portion and p:GetAttribute("Gold") == selected.value * portion
-	end, 3, "sell chosen quantity")
-	task.wait(0.22)
-	n.Action:FireServer("Sell", selected.name, "Stack")
-	waitFor(function()
-		return p:GetAttribute("Used") == starterSlots - initial and not row["Select stack"].Interactable
-	end, 3, "sell one material")
-	assert(p:GetAttribute("Gold") == selected.value * initial and overlay.Visible)
-	local saleGold = value
-	task.wait(0.25)
-	n.Action:FireServer("Sell")
-	waitFor(function()
-		return p:GetAttribute("Used") == 0 and p:GetAttribute("Gold") == saleGold
-	end, 3, "sell the entire remaining haul")
-	assert(p:GetAttribute("ExpeditionStep") == "Upgrade", "sale advanced the expedition")
 	expectGuideArrow(menu.Marquee.Close)
 	r:FireServer("closePage")
 	waitFor(function() return not overlay.Visible and sellPrompt.Enabled end, 3, "return to sell prompt")
+	-- Back down the mine with the gold for the upgrade but without buying it: Surface is spotlit
+	-- again, this time for the workshop.
+	r:FireServer("position")
+	waitFor(function()
+		if not (spotlight.Visible and (p.Character.Head.Position - origin).Z < 0) then return false end
+		for _, item in spotlight:GetDescendants() do
+			if item:IsA("TextLabel") and item.Text == "Your upgrade is ready" then return true end
+		end
+		return false
+	end, 5, "spotlight Surface in the mine while the upgrade is unbought")
+	-- ...and the guide's arrow still points at the Upgrades pad.
+	arrowTo("Shop", "the arrow to Upgrades stays up in the mine")
 	n.Action:FireServer("Buy", "Capacity")
 	task.wait(0.4)
 	assert(p:GetAttribute("Capacity") == 1 and p:GetAttribute("Gold") == saleGold, "workshop must require a visit")
@@ -1503,7 +1686,7 @@ local function test()
 	task.wait(0.3)
 	assert(p:GetAttribute("HeldCoal") == 0 and p:GetAttribute("Gold") == saleGold)
 	visit("Gear", true)
-	for key, price in { Speed = 30, Power = 110, Capacity = 8 } do
+	for key, price in { Pickaxe = 8, Capacity = 8 } do
 		waitFor(function()
 			local gear = menu.Listings:FindFirstChild(key)
 			local affordable = saleGold >= price
@@ -1513,14 +1696,19 @@ local function test()
 	end
 	do
 		local upgrades = require(rep.Shared.Upgrades)
-		for gold, key in { [0] = "Capacity", [7] = "Capacity", [8] = "Capacity", [29] = "Capacity", [30] = "Speed" } do
+		for gold, key in { [0] = "Power", [7] = "Power", [8] = "Power", [29] = "Power", [30] = "Power" } do
 			local suggested, price = upgrades.onboardingPick(gold)
 			assert(suggested == key and price == upgrades.price(key, 1))
 		end
 		local pick = upgrades.onboardingPick(saleGold)
-		expectGuideArrow(menu.Listings[pick].Action)
-		assert(not menu.Listings.Power.Action:FindFirstChild("Guide highlight"), "only one upgrade cue at a time")
+		-- The Workshop's rows go by their labels: the Pickaxe (Power) and Capacity.
+		local rows = { Power = "Pickaxe", Capacity = "Capacity" }
+		expectGuideArrow(menu.Listings[rows[pick]].Action)
+		local other = if pick == "Power" then "Capacity" else "Pickaxe"
+		assert(not menu.Listings[other].Action:FindFirstChild("Guide highlight"), "only one upgrade cue at a time")
 	end
+	-- The guide points at the Copper Pick; this miner buys the Backpack instead (the rest of the test
+	-- wants the bigger pack), which completes the step just the same.
 	n.Action:FireServer("Buy", "Capacity")
 	waitFor(function()
 		return p:GetAttribute("Capacity") == 2 and p:GetAttribute("PackSlots") == 16 and p:GetAttribute("Gold") == saleGold - 8
@@ -1543,9 +1731,66 @@ local function test()
 	for i = 1, 100 do
 		if p:GetAttribute("Mined") == 40 then break end
 		if p:GetAttribute("Used") == upgradeSlots then
+			-- Past the first expedition a full pack still gets the arrow and its words by Surface, without
+			-- darkening the screen.
+			local step = p:GetAttribute("ExpeditionStep")
+			if step ~= "Dig" and step ~= "Ore" and step ~= "Sell" and step ~= "Upgrade" and step ~= "Return" then
+				waitFor(function()
+					if not spotlight.Visible or spotlight.Top.BackgroundTransparency < 1 then return false end
+					for _, item in spotlight:GetDescendants() do
+						if item:IsA("TextLabel") and string.find(item.Text, "Backpack full", 1, true) then return true end
+					end
+					return false
+				end, 3, "point at Surface when the pack fills after the first expedition")
+				print("MINING_PLAYTEST full pack cue after the expedition: " .. tostring(step))
+			end
 			-- What the sale actually paid (the pack's shown value can lag its last block by a moment).
 			local before = p:GetAttribute("Gold")
-			visit("Sell", true)
+			if secondSale == 0 then
+				-- The first full pack after the first trip goes through the menu: a tap opens it, part
+				-- of a stack sells, then the rest of the stack, then everything.
+				visit("Sell", false)
+				local sellPrompt = counters.Sell.Service
+				task.wait(0.25)
+				sellPrompt:InputHoldBegin()
+				task.wait(0.08)
+				sellPrompt:InputHoldEnd()
+				waitFor(function()
+					return overlay.Visible and menu.Status["Sell all"].Interactable and not sellPrompt.Enabled
+				end, 4, "a tap opens the sell menu")
+				assert(p:GetAttribute("Used") == upgradeSlots and p:GetAttribute("Gold") == before, "a tap must not sell the pack")
+				local selected
+				for _, ore in ores.list do
+					if ore.host and p:GetAttribute("Held" .. ore.name) > 1 then
+						selected = ore
+						break
+					end
+				end
+				local row = menu.Listings[selected.name]
+				local initial = p:GetAttribute("Held" .. selected.name)
+				assert(row.Visible and row["Sell quantity"].Interactable and row["Select stack"].Interactable)
+				assert(row.Stock.RichText and row.Stock.Text:find("×" .. initial .. "</font>", 1, true))
+				assert(row["Unit price"].Text:lower():find('<font color="#ffd14c">' .. selected.value .. " g each</font>", 1, true))
+				assert(not row["Unit price"].ContentText:find("needs", 1, true), "sell counter reserves ore for gear")
+				local portion = math.min(initial - 1, 3)
+				n.Action:FireServer("Sell", selected.name, portion)
+				waitFor(function()
+					return p:GetAttribute("Used") == upgradeSlots - portion and p:GetAttribute("Gold") == before + selected.value * portion
+				end, 3, "sell chosen quantity")
+				task.wait(0.22)
+				n.Action:FireServer("Sell", selected.name, "Stack")
+				waitFor(function()
+					return p:GetAttribute("Used") == upgradeSlots - initial and not row["Select stack"].Interactable
+				end, 3, "sell one material")
+				assert(p:GetAttribute("Gold") == before + selected.value * initial and overlay.Visible)
+				task.wait(0.25)
+				n.Action:FireServer("Sell")
+				waitFor(function() return p:GetAttribute("Used") == 0 end, 3, "sell the entire remaining haul")
+				r:FireServer("closePage")
+				waitFor(function() return not overlay.Visible and sellPrompt.Enabled end, 3, "back to the sell prompt")
+			else
+				visit("Sell", true)
+			end
 			waitFor(function() return p:GetAttribute("Used") == 0 and p:GetAttribute("Gold") > before end, 5, "sell the full upgraded pack")
 			secondSale = p:GetAttribute("Gold") - before
 			r:FireServer("position")
@@ -1626,10 +1871,15 @@ local function test()
 	task.wait(0.55)
 	assert(not p:GetAttribute("SeenAchievementsFirstCrate"), "offscreen achievement incorrectly marked read")
 	local petAward = menu.Listings["Crack It Open"]
-	menu.Listings.CanvasPosition = Vector2.new(
-		0,
-		petAward.AbsolutePosition.Y - menu.Listings.AbsolutePosition.Y - menu.Listings.AbsoluteWindowSize.Y * 0.4
-	)
+	-- From wherever the list already is (it opens scrolled to its first new unlock), in the list's own
+	-- units (on-screen sizes are scaled), as HarborMenu:scrollToNew does.
+	do
+		local list = menu.Listings
+		local scale = math.max(list.AbsoluteSize.Y / math.max(list.Size.Y.Offset, 1), 0.01)
+		if list.Size.Y.Offset <= 0 then scale = 1 end
+		local y = (petAward.AbsolutePosition.Y - list.AbsolutePosition.Y - list.AbsoluteWindowSize.Y * 0.4) / scale + list.CanvasPosition.Y
+		list.CanvasPosition = Vector2.new(0, math.max(0, y))
+	end
 	waitFor(function()
 		return p:GetAttribute("SeenAchievementsFirstCrate")
 	end, 5, "scroll reads new achievement")
@@ -1685,6 +1935,12 @@ local function test()
 	waitFor(function()
 		return coastalAir.Parent ~= game.Lighting and game.Lighting.FogEnd < outdoorDistance
 	end, 3, "entering the actual shaft limits distant visibility")
+	-- In first person (where a miner turns to face the camera's way), looking into the mine: coming up
+	-- still faces the miner away from it, and the camera with them (client/Passage).
+	local camera, minZoom = workspace.CurrentCamera, p.CameraMinZoomDistance
+	p.CameraMode = Enum.CameraMode.LockFirstPerson
+	task.wait(0.4)
+	camera.CFrame = CFrame.lookAt(camera.CFrame.Position, camera.CFrame.Position - Vector3.zAxis)
 	n.Action:FireServer("Surface")
 	local passage = p.PlayerGui.SurfaceReturn
 	waitFor(function()
@@ -1698,6 +1954,31 @@ local function test()
 	waitFor(function()
 		return not passage.Enabled
 	end, 6, "surface fade completed")
+	waitFor(function()
+		return camera.CFrame.LookVector.Z > 0.5 and p.Character.HumanoidRootPart.CFrame.LookVector.Z > 0.5
+	end, 1, "first person comes up facing away from the mine")
+	p.CameraMode = Enum.CameraMode.Classic
+	p.CameraMinZoomDistance = 12
+	task.wait(0.2)
+	p.CameraMinZoomDistance = minZoom
+	-- The first expedition's guide turns the camera to a counter it sends the miner to that's out of
+	-- sight (client/FirstExpedition), a moment after it becomes the goal.
+	do
+		local guide = require(p.PlayerScripts.Client.FirstExpedition).new(p, n)
+		local counter = n:GetAttribute("SellPosition") + Vector3.yAxis * 2.5
+		local focus = camera.Focus.Position
+		local away = ((focus - counter) * Vector3.new(1, 0, 1)).Unit
+		camera.CFrame = CFrame.lookAt(focus - away * 12 + Vector3.yAxis * 3, focus + Vector3.yAxis * 3)
+		task.wait()
+		guide.goal = { name = "Sell", position = counter, near = false }
+		guide:watchGoal(false, 0, true)
+		guide:watchGoal(false, 1, true)
+		waitFor(function()
+			local toward = ((counter - camera.Focus.Position) * Vector3.new(1, 0, 1)).Unit
+			return (camera.CFrame.LookVector * Vector3.new(1, 0, 1)).Unit:Dot(toward) > 0.95
+		end, 2, "the guide turns the camera to the Sell counter")
+		guide:hide()
+	end
 	assert(coastalAir.Parent == game.Lighting and game.Lighting.FogEnd == outdoorDistance, "return restores the original sky")
 	assert(os.clock() - departed > 0.6 and not song.IsPlaying, "depth travel and test mute")
 	do

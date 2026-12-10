@@ -17,6 +17,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 ART = Path(__file__).resolve().parent
 OUT = ROOT / "src/client/Starfall"
+SETS = ROOT / "src/film"  # the film's sets (ServerStorage.FilmSets)
 
 
 def build(fresh=False):
@@ -94,7 +95,7 @@ def build(fresh=False):
             validate=True,
         )
         assert data.startswith(b"<roblox!") and len(data) > 10000
-        (OUT / "PressureBloom.rbxm").write_bytes(data)
+        (SETS / "PressureBloom.rbxm").write_bytes(data)
         item = {
             "ClassName": "StringValue",
             "Properties": {

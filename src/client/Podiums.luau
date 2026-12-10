@@ -121,15 +121,6 @@ function Podiums.start(viewer, hud)
 			local arm = model:FindFirstChild("RightShoulder", true) or model:FindFirstChild("Right Shoulder", true)
 			slot.arm = if arm and (arm:IsA("Motor6D") or arm:IsA("AnimationConstraint")) then arm else nil
 			slot.model = model
-			local tag = Instance.new("BillboardGui")
-			tag.Name, tag.Adornee, tag.Size, tag.StudsOffsetWorldSpace, tag.MaxDistance =
-				"Record", model.Head, UDim2.fromOffset(150, 32), Vector3.yAxis * (model.Head.Size.Y / 2 + 0.7), 48
-			local label = Instance.new("TextLabel")
-			label.Size, label.BackgroundTransparency, label.TextScaled, label.Font =
-				UDim2.fromScale(1, 1), 1, true, Enum.Font.FredokaOne
-			label.TextColor3, label.TextStrokeTransparency = Color3.fromRGB(254, 228, 174), 0.18
-			label.Parent, tag.Parent = tag, model
-			slot.label = label
 		end)
 	end
 	local clock = 0
@@ -183,14 +174,6 @@ function Podiums.start(viewer, hud)
 							fit(slot, id)
 						elseif not id and slot.id then
 							clear(slot)
-						end
-						if slot.model and slot.label then
-							local name = base:GetAttribute("StandingName") or ""
-							-- The global board alternates between levels and rebirths.
-							local rebirths = base:GetAttribute("StandingRebirths")
-							local score = rebirths or base:GetAttribute("StandingLevel") or 0
-							slot.label.Text =
-								string.format(if rebirths then "%s  ·  ★%d" else "%s  ·  Lv %d", name, score)
 						end
 					end
 				end

@@ -65,7 +65,9 @@ Looks.glints = { faces = 16, range = 40, size = 0.09, window = 10, tilt = 0.9, t
 -- out of the rock. `height` is in studs, `layers` is at least 3, and `shade` darkens the lower
 -- layers (the lowest sits on the face and hides the flat drawn pieces). Without drawings, ores
 -- show a 3D relief instead, and gems grow 3D crystals from their `crown`.
-Looks.raised = { height = 0.3, layers = 6, shade = { 0.1, 0.32 } }
+-- Each raised face is `layers` parts, so only ores within `range` studs of the camera get them (they go
+-- again past `release`); farther off the flat drawing looks the same.
+Looks.raised = { height = 0.3, layers = 6, shade = { 0.1, 0.32 }, range = 54, release = 72 }
 
 -- Every open face gets an ink frame. The client draws the image itself when the
 -- experience allows EditableImage. Otherwise it uses `image` (an uploaded asset id)

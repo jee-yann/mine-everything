@@ -28,11 +28,15 @@ for key, level in Audio.levels do
 end
 Audio.mix = mix
 local filmOwner, harborFade, harborRequested
+-- The balance behind the two sliders: effects come first and music sits under them. A slider's 100%
+-- is musicScale (music) or effectsScale (everything else) of the channel's full level. Both sliders
+-- start at 50% (shared/Preferences), where the two sit as they should.
+Audio.musicScale, Audio.effectsScale = 0.66, 2.56
 function Audio.volume(key, percent)
 	if key == "MusicVolume" then
-		musicChannel.Volume = percent / 100
+		musicChannel.Volume = percent / 100 * Audio.musicScale
 	else
-		filmEffects.Volume = percent / 100
+		filmEffects.Volume = percent / 100 * Audio.effectsScale
 		sfxChannel.Volume = if filmOwner and filmOwner.Parent then 0 else filmEffects.Volume
 	end
 end
@@ -500,6 +504,71 @@ function Audio.unlock(isTitle)
 	end
 end
 
+-- The forge (client/ForgeCutscene): a hammer on the anvil. Each blow is a metal clank and a ring,
+-- a little higher than the last, with a bell note climbing the chord (C, E, G); the last blow, the
+-- new pick, lands an octave up, heavier and longer. The clank and ring sit under the music: at
+-- 0.34 and 0.2 the hammer was too loud.
+local anvilClank = sound("Anvil clank", "rbxassetid://" .. Audio.bodies.clank, 0.18, 0.86)
+local anvilRing = sound("Anvil ring", "rbxassetid://" .. Audio.bodies.ring, 0.11, 1.1)
+anvilClank.SoundGroup, anvilRing.SoundGroup = mix.cues, mix.cues
+function Audio.anvil(strike, last)
+	anvilClank.PlaybackSpeed = if last then 0.74 else 0.84 + strike * 0.05
+	anvilClank.Volume = if last then 0.27 else 0.18
+	anvilClank.TimePosition = 0
+	anvilClank:Play()
+	anvilRing.PlaybackSpeed = if last then 1.5 else 1.05 + strike * 0.08
+	anvilRing.TimePosition = 0
+	anvilRing:Play()
+	local notes = { 0, 4, 7 }
+	if last then
+		Audio.ping(12, 0.02, 0.16, 1.6)
+		Audio.ping(19, 0.09, 0.1, 1.8)
+	else
+		Audio.ping(notes[math.clamp(strike, 1, 3)], 0.02, 0.12, 0.9)
+	end
+end
+
+-- Cutscene sounds (client/DepthsCutscene). The ground breaking: a low blast from Roblox's own
+-- sounds under the mine's rock crack and crunch, staggered so it rolls. The fall: Roblox's own
+-- falling-wind loop, quiet at rest and rising with the speed (Audio.fall returns its control).
+local breakBlast = sound("Ground break blast", "rbxasset://sounds/impact_explosion_03.mp3", 0.36, 0.5)
+local breakCrack = sound("Ground break crack", "rbxassetid://" .. Audio.bodies.crack, 0.45, 0.62)
+local breakCrunch = sound("Ground break crunch", "rbxassetid://" .. Audio.bodies.crunch, 0.48, 0.55)
+local breakKnock = sound("Ground break knock", "rbxassetid://" .. Audio.bodies.knock, 0.4, 0.5)
+local fallWind = sound("Falling wind", "rbxasset://sounds/action_falling.ogg", 0, 0.8)
+fallWind.Looped = true
+for _, voice in { breakBlast, breakCrack, breakCrunch, breakKnock, fallWind } do voice.SoundGroup = mix.cues end
+function Audio.groundBreak()
+	for _, hit in { { breakBlast, 0, 0.5 }, { breakCrack, 0, 0.62 }, { breakCrunch, 0.08, 0.55 }, { breakKnock, 0.16, 0.48 },
+		{ breakCrunch, 0.3, 0.45 }, { breakCrack, 0.42, 0.5 } } do
+		task.delay(hit[2], function()
+			local s = hit[1]
+			s.PlaybackSpeed, s.TimePosition = hit[3], 0
+			s:Play()
+		end)
+	end
+end
+function Audio.fall()
+	fallWind.Volume, fallWind.TimePosition = 0, 0
+	fallWind:Play()
+	return {
+		-- `speed` 0 (still) to 1 (fastest).
+		set = function(speed)
+			fallWind.Volume = 0.1 + 0.75 * speed
+			fallWind.PlaybackSpeed = 0.75 + 0.45 * speed
+		end,
+		stop = function()
+			local fade = TweenService:Create(fallWind, TweenInfo.new(0.5), { Volume = 0 })
+			fade.Completed:Once(function() fallWind:Stop() end)
+			fade:Play()
+		end,
+	}
+end
+-- A bell for the cutscenes, louder than the mine's pings: `level` 1 is full.
+function Audio.bell(semis, level, length)
+	Audio.ping(semis, 0, 0.36 * (level or 1), length or 1.1)
+end
+
 local flourishEnd, flourishRank, flourishSerial = 0, 0, 0
 function Audio.ore(loot)
 	-- The streak ladder climbs a step for this block, just behind the break itself.
@@ -809,6 +878,23 @@ function Audio.cue(name)
 	if cue.boom then layer(boom, cue.boom, 0.9) end
 	if cue.sparkle then layer(sparkle, cue.sparkle) end
 	if cue.tinkle then layer(tinkle, cue.tinkle, 1.3) end
+end
+-- A sale's punch (Client.SaleReceipt): two coins close together (the cha-ching), a bright major
+-- chord rolled upward and a sparkle. A big one (a first sale, a best yet) adds the low boom, a high
+-- note on top and a tinkle.
+local cashChord = { { 0, 0, 0.2, 0.5 }, { 4, 0.04, 0.2, 0.55 }, { 7, 0.08, 0.22, 0.6 }, { 12, 0.12, 0.26, 1.2 } }
+function Audio.cashIn(big)
+	Audio.coin(0.7)
+	task.delay(0.07, Audio.coin, 1)
+	for _, n in cashChord do
+		task.delay(n[2], function() ring(note(n[1]), n[3], n[4]) end)
+	end
+	layer(sparkle, 0.04)
+	if big then
+		layer(boom, 0, 1.1)
+		layer(tinkle, 0.18, 1.45)
+		task.delay(0.2, function() ring(note(19), 0.22, 1.5) end)
+	end
 end
 -- The purity gleam (Purity.gleam level 3 to 5), a beat after the break as the assay lands. High,
 -- quiet glass notes that sit above the ore's own run: a "ting-ting" for Pure, a three-note shimmer

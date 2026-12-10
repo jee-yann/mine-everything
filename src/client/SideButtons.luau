@@ -24,6 +24,8 @@ local tints = {
 	Rebirth = { rgb(255, 150, 150), rgb(214, 52, 78) },
 	Profile = { rgb(140, 240, 220), rgb(24, 160, 150) },
 	Shop = { rgb(255, 159, 200), rgb(227, 69, 138) },
+	-- The Server miners board (phones), in the board's own blue.
+	Leaderboard = { rgb(134, 214, 255), rgb(47, 130, 230) },
 }
 
 local function outline(label, thickness)

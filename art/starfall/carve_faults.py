@@ -13,6 +13,7 @@ from pathlib import Path
 
 ART = Path(__file__).resolve().parent
 DEST = ART.parents[1] / "src/client/Starfall"
+SETS = ART.parents[1] / "src/film"  # the film's sets (ServerStorage.FilmSets)
 
 
 def carve(seed):
@@ -232,7 +233,7 @@ def main():
         )
         binary = base64.b64decode(encoded, validate=True)
         assert binary.startswith(b"<roblox!")
-        (DEST / "FaultRocks.rbxm").write_bytes(binary)
+        (SETS / "FaultRocks.rbxm").write_bytes(binary)
         print("Cooked", len(binary), "bytes")
 
 

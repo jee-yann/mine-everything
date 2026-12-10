@@ -23,7 +23,7 @@ local Test = {}
 
 -- The best gear the miner's rebirths allow: the deep picks above the Starcaller need rebirths.
 local function topGear(p)
-	for _, key in { "Power", "Speed", "Capacity" } do
+	for _, key in Upgrades.order do
 		local level = #Upgrades.items[key].values
 		while Upgrades.rebirthsFor(key, level) > (p.rebirths or 0) do level -= 1 end
 		p.levels[key] = level

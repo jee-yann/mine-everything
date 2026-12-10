@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DEST = ROOT / "src/client/Starfall/CoveReplay.rbxm"
+DEST = ROOT / "src/film/CoveReplay.rbxm"  # the film's sets (ServerStorage.FilmSets)
 # The sea, the boundary and the spawn belong to the live place.
 SKIP = {"SiteOrigin", "Landing", "Outer cliff boundary", "Lagoon", "Water glint", "Shallow water"}
 

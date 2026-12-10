@@ -2,6 +2,8 @@
 -- on the pick, charges in a real mine, the seismic ping, using supplies, brews and the counter's
 -- card. Prints SUPPLIES_TESTS_PASSED.
 local Shared = game.ReplicatedStorage.Shared
+-- These checks dig a plain mine: the big caves (Shared.Caves) stay shut.
+game:GetService("ReplicatedStorage"):SetAttribute("TestCaves", false)
 local Server = game.ServerScriptService.Server
 local Client = game.StarterPlayer.StarterPlayerScripts.Client
 local Config, Ores, Materials = require(Shared.GameConfig), require(Shared.Ores), require(Shared.Materials)

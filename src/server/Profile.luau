@@ -20,7 +20,7 @@ local Profile = {}
 function Profile.new()
 	return {
 		version = 1,
-		progression = 5,
+		progression = 6,
 		crateLevel = 1,
 		introSeen = false,
 		firstTrip = {},
@@ -40,7 +40,7 @@ function Profile.new()
 		hasteCuts = 0,
 		stoneChips = 0,
 		pulses = 0,
-		levels = { Speed = 1, Power = 1, Capacity = 1 },
+		levels = { Power = 1, Capacity = 1 },
 		bag = {},
 		grades = {},
 		bestPurity = {},
@@ -67,6 +67,7 @@ function Profile.new()
 		discoveries = {},
 		viewed = {},
 		preferences = table.clone(Preferences.defaults),
+		volumeMix = 2,
 		col = Collection.new(),
 		store = { receipts = {}, order = {} },
 	}
@@ -115,6 +116,8 @@ function Profile.used(p)
 end
 
 function Profile.stat(p, key)
+	-- Mining speed comes with the pick: seconds per plain stone for the Power level.
+	if key == "Speed" then return Upgrades.swing[p.levels.Power] end
 	local base = Upgrades.items[key].values[p.levels[key]]
 	-- `bigPack` is set while the miner owns the Bigger Pack pass. It is never saved.
 	return if key == "Capacity" then math.floor(Skills.capacity(base, p.skills) * (if p.bigPack then 1.5 else 1)) else base
@@ -122,7 +125,7 @@ end
 
 function Profile.hasUpgrade(p)
 	-- Rebirths reset the levels. A reborn miner keeps the aura and does not repeat the first expedition.
-	return p.levels.Speed > 1 or p.levels.Power > 1 or p.levels.Capacity > 1 or (p.rebirths or 0) > 0
+	return p.levels.Power > 1 or p.levels.Capacity > 1 or (p.rebirths or 0) > 0
 end
 
 -- What Analytics needs worked out from the profile.
@@ -252,9 +255,15 @@ function Profile.valid(p)
 		return false
 	end
 	for _, k in Upgrades.order do
-		-- Saves from before the 30-level Speed curve (progression 3) may hold up to the old 100.
-		local most = if k == "Speed" and (p.progression or 1) < 3 then 100 else #Upgrades.items[k].values
-		if not integer(p.levels[k], most) or p.levels[k] < 1 then
+		if not integer(p.levels[k], #Upgrades.items[k].values) or p.levels[k] < 1 then
+			return false
+		end
+	end
+	-- The retired Speed upgrade, in saves from before progression 6 (up to the old 100 levels before
+	-- progression 3). Progression 6 refunds it and drops it.
+	if p.levels.Speed ~= nil then
+		local most = if (p.progression or 1) < 3 then 100 else #Upgrades.retiredSpeed
+		if not integer(p.levels.Speed, most) or p.levels.Speed < 1 then
 			return false
 		end
 	end
@@ -453,6 +462,15 @@ function Profile.upgradeSave(p)
 		end
 		p.progression = 5
 	end
+	-- Speed is no longer bought: it comes with the pick (Upgrades.swing). Every Speed level bought
+	-- this run comes back as gold, at the price it was bought for.
+	if p.progression < 6 then
+		for level = 1, (p.levels.Speed or 1) - 1 do
+			p.gold += Upgrades.retiredSpeedPrice(level)
+		end
+		p.levels.Speed = nil
+		p.progression = 6
+	end
 	p.crateLevel = p.crateLevel or 1
 	p.viewed = p.viewed or {}
 	p.skills = p.skills or {}
@@ -477,6 +495,16 @@ function Profile.upgradeSave(p)
 		if p.preferences[key] == nil then
 			p.preferences[key] = value
 		end
+	end
+	-- Saves from before effects came first in the sound mix (client/HarborAudio) may still hold the old
+	-- defaults, music 55% and effects 80%, untouched: they move to the new defaults, once. A level a
+	-- miner chooses after that is theirs.
+	if p.volumeMix == nil then
+		if p.preferences.MusicVolume == 55 and p.preferences.SfxVolume == 80 then
+			p.preferences.MusicVolume = Preferences.defaults.MusicVolume
+			p.preferences.SfxVolume = Preferences.defaults.SfxVolume
+		end
+		p.volumeMix = 2
 	end
 	p.jobs = p.jobs or 0
 	p.claimedJobs = p.claimedJobs or (2 ^ p.jobs - 1)
@@ -522,8 +550,8 @@ function Profile.markViewed(p, page, id)
 		end
 	elseif page == "Guide" then
 		-- One-time guides the miner has followed (the Rebirth button) or seen (the ask to favorite the
-		-- game), so they never show again.
-		if id ~= "Rebirth" and id ~= "Favorite" then return false end
+		-- game, the depths scene on their first step into the mine), so they never show again.
+		if id ~= "Rebirth" and id ~= "Favorite" and id ~= "Depths" then return false end
 	else
 		return false
 	end
@@ -639,7 +667,7 @@ function Profile.rebirth(p)
 	local crates = Rebirth.crates(p.rebirths)
 	p.col.items.StarfallGeode = (p.col.items.StarfallGeode or 0) + crates
 	p.bag, p.grades = {}, {}
-	p.levels = { Speed = 1, Power = 1, Capacity = 1 }
+	p.levels = { Power = 1, Capacity = 1 }
 	p.flares, p.temper = 0, 0
 	p.supplies, p.charges = {}, {}
 	-- Bag skins that come with a rebirth count (Collectibles.bags `rebirth`): unlocked and worn.
@@ -794,7 +822,8 @@ function Profile.sell(p, multiplier, selectedOre, portion, keepAltar)
 				return nil
 			end
 			if portion > (p.bag[selectedOre] or 0) then
-				return 0, nil, 0
+				-- More than the pack holds (a second tap after the stack sold): nothing sold, nothing kept.
+				return 0, nil, 0, 0
 			end
 		end
 	end
@@ -885,7 +914,7 @@ function Profile.buySupply(p, key)
 		return true, "Cave pulse packed. Use it underground from Supplies."
 	elseif key == "Compass" then
 		p.oreCompass = true
-		return true, "Ore compass crafted. Its marker over your head points to nearby ore."
+		return true, "Ore compass crafted. Underground, it points to the best ore within 6 blocks."
 	end
 	if key == "Flare" then
 		p.flares += 1
@@ -893,6 +922,19 @@ function Profile.buySupply(p, key)
 	end
 	p.temper = Materials.temperCharges + Skills.bonus(p.skills, "charges")
 	return true, string.format("Pick tempered for %d hard blocks", p.temper)
+end
+-- Packs one of field supply `key` (a cave cache's reward, Shared.CaveCaches), as crafting it would.
+-- Returns false, packing nothing, if the miner already carries as many as they can.
+function Profile.packSupply(p, key)
+	local item = Materials.supplies[key]
+	if not item then return false end
+	if key == "Flare" then
+		p.flares += 1
+		return true
+	end
+	if not item.max or (p.supplies[key] or 0) >= item.max then return false end
+	p.supplies[key] = (p.supplies[key] or 0) + 1
+	return true
 end
 function Profile.deliver(p, day, requestedDay)
 	if day ~= requestedDay or p.dailyClaim >= day then

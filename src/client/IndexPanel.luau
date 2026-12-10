@@ -59,6 +59,27 @@ local function picture(parent, ore, size)
 	return well, label
 end
 
+-- The region the miner is in, checked every second from the start (the index is built when first
+-- opened, and LAST HERE needs the region they were in before that): its place in Config.Layers,
+-- and whether they're in it now.
+local where = { index = nil, now = false }
+task.spawn(function()
+	local player = game:GetService("Players").LocalPlayer
+	local net = game:GetService("ReplicatedStorage"):WaitForChild("EndlessMiningNet", 60)
+	while net do
+		local char = player.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		local origin = net:GetAttribute("Origin")
+		where.now = false
+		if root and typeof(origin) == "Vector3" and Config.inMine(root.Position - origin) then
+			where.index = table.find(Config.Layers, Config.layer(Config.FloorY - (root.Position.Y - origin.Y)))
+			where.now = true
+		end
+		task.wait(1)
+	end
+end)
+Panel.where = where
+
 function Panel.new(menu)
 	local self = setmetatable({ menu = menu, cards = {} }, Panel)
 	local card = Card.new(menu, "Ore index", "Book", "Ore Index", blue)
@@ -70,9 +91,16 @@ function Panel.new(menu)
 	self:buildOdds()
 	self:show("Collection")
 	task.spawn(function()
+		local shown
 		while card.modal.Parent do
 			task.wait(0.12)
 			self:observe(os.clock())
+			-- The mark follows the miner while the Odds are open.
+			local now = tostring(where.index) .. tostring(where.now)
+			if self.tab == "Odds" and self.card.modal.Visible and now ~= shown then
+				shown = now
+				self:markRegion()
+			end
 		end
 	end)
 	return self
@@ -165,6 +193,14 @@ function Panel:buildOdds()
 			else string.format("%d+ blocks", start), 430, 8, 298, 30, 22, rgb(255, 240, 150))
 		depth.Name, depth.TextXAlignment = "Depth", Enum.TextXAlignment.Right
 		W.navyText(depth, 2.4)
+		-- YOU ARE HERE: the region the miner is in (or, up on the surface, the one they were last in).
+		local here = W.frame(panel, "You are here", 420, 10, 136, 26, W.gold, 13)
+		W.stroke(here, W.navy, 2.5)
+		local hereText = W.title(here, "", 0, 0, 136, 26, 15, W.navy)
+		hereText.Name = "Label"
+		here.Visible = false
+		self.here = self.here or {}
+		self.here[i] = { badge = here, label = hereText, panel = panel }
 		if layer.theme then
 			local theme = W.text(panel, layer.theme, 17, 38, 710, 22, 16, W.white, true)
 			theme.Name = "Theme"
@@ -217,6 +253,24 @@ function Panel:show(tab)
 	self.collection.Visible, self.oddsList.Visible = tab == "Collection", tab == "Odds"
 	self.card:select(tab)
 	self:refresh()
+	-- The Odds open on the miner's own region.
+	local marked = tab == "Odds" and self.hereIndex and self.here[self.hereIndex]
+	if marked then
+		local top = marked.panel.Position.Y.Offset - 6
+		local most = math.max(0, self.oddsList.AbsoluteCanvasSize.Y - self.oddsList.AbsoluteWindowSize.Y)
+		self.oddsList.CanvasPosition = Vector2.new(0, math.clamp(top, 0, if most > 0 then most else top))
+	end
+end
+
+-- YOU ARE HERE on the miner's region, or LAST HERE up on the surface. Nothing before they've been
+-- down this visit.
+function Panel:markRegion()
+	local index, now = where.index, where.now
+	self.hereIndex = index
+	for i, mark in self.here or {} do
+		mark.badge.Visible = i == index
+		if i == index then mark.label.Text = if now then "📍 YOU ARE HERE" else "📍 LAST HERE" end
+	end
 end
 -- A new ore counts as read once its card has been on screen for a moment. Its mark stays until the
 -- index is opened again.
@@ -317,6 +371,7 @@ function Panel:refresh()
 	end
 	self.card.sub.Text = player.DisplayName .. "'s collection  ·  " .. found .. " / " .. total .. " found"
 	if self.tab == "Odds" then
+		self:markRegion()
 		-- Odds with this miner's luck: ores rarer than 1% are multiplied, the rest share what's left.
 		local luck = Bonuses.luck(Bonuses.state(player))
 		if luck > 1 then

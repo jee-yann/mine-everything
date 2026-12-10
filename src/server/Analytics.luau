@@ -7,12 +7,17 @@
 --   Milestones         one-off custom events that happen in any order (first ore, first skill, first
 --                      crate opened, first job, first daily reward, the Starfall Crater)
 --   Gold economy       sales, jobs and gold packs in; upgrades out
+--   First trip timing  "Minutes to first sale" when the first pack is sold, and "Left during first
+--                      trip" when a miner leaves before finishing it: which step, where (still in the
+--                      opening, in the mine or on the surface; Analytics.place), how full the pack was
+--                      (custom fields 1-3), minutes into the visit
 -- What a miner has already logged is kept in their profile (p.analytics), so a step is sent once,
 -- ever. Saves from before analytics start fully logged, so testers never show up as new players.
 -- Nothing is sent from Studio; `Analytics.sent` keeps what would have gone, for the tests.
 local AnalyticsService = game:GetService("AnalyticsService")
 local Http = game:GetService("HttpService")
 local Run = game:GetService("RunService")
+local Config = require(game:GetService("ReplicatedStorage").Shared.GameConfig)
 local Analytics = { sent = {} }
 
 local onboarding = {
@@ -33,6 +38,27 @@ local milestones = {
 	{ "Claimed a job", function(p) return (p.claimedJobs or 0) > 0 end },
 	{ "Reached the Starfall Crater", function(p, has) return has.crater end },
 }
+
+-- When each miner's visit started (their first sync), for the first trip's timings.
+local joined = {}
+local function minutes(player)
+	local at = joined[player]
+	return if at then math.floor((os.clock() - at) / 6 + 0.5) / 10 else 0
+end
+local function band(m)
+	if m < 2 then return "Under 2 min" elseif m < 4 then return "2-4 min" elseif m < 6 then return "4-6 min"
+		elseif m < 10 then return "6-10 min" end
+	return "10 min or more"
+end
+local function fields(...)
+	local keys, out = { "CustomField01", "CustomField02", "CustomField03" }, {}
+	for i, value in { ... } do out[Enum.AnalyticsCustomFieldKeys[keys[i]].Name] = value end
+	return out
+end
+-- Profile.expeditionStep's names, numbered as the guide numbers them.
+local tripSteps = { Dig = "1 Break a block", Ore = "2 Fill the pack", Sell = "3 Sell", Upgrade = "4 Buy an upgrade",
+	Return = "5 Back in the mine" }
+Analytics.tripSteps = tripSteps
 
 local function send(method, ...)
 	table.insert(Analytics.sent, { method, ... })
@@ -80,9 +106,14 @@ end
 function Analytics.progress(player, p, has)
 	local a = p.analytics
 	if not a then return end
+	joined[player] = joined[player] or os.clock()
 	local reached = Analytics.onboardingStep(p, has)
 	for step = a.onboarding + 1, reached do
 		send("LogOnboardingFunnelStepEvent", player, step, onboarding[step][1])
+		if onboarding[step][1] == "Sold a pack" then
+			local m = minutes(player)
+			send("LogCustomEvent", player, "Minutes to first sale", m, fields(band(m)))
+		end
 	end
 	a.onboarding = math.max(a.onboarding, reached)
 	if (p.rebirths or 0) == 0 then
@@ -135,8 +166,28 @@ function Analytics.shopStep(player, step, sku)
 	send("LogFunnelStepEvent", player, "Shop", visit.id, step, if step == 2 then "Asked to buy" else "Bought",
 		{ [Enum.AnalyticsCustomFieldKeys.CustomField01.Name] = sku })
 end
+-- Where a miner is, for "Left during first trip": still in the opening (film or loading card), on the
+-- surface, in the mine, or in the mine below rock their pick can't cut. `at` is their position from
+-- the mine's origin (nil without a character: then nil, unless they're still in the opening), `power`
+-- their pick's. A character is gone by the time its player leaves, so the server notes this as they
+-- play (server/init) and the last one is sent.
+function Analytics.place(p, at, power)
+	if not p.introSeen then return "In the opening" end
+	if not at then return nil end
+	if not Config.inMine(at) then return "On the surface" end
+	return if Config.strength(at.Y - 1.5) > power then "Too deep for the pick" else "In the mine"
+end
+-- A miner leaving partway through the first trip: `step` is Profile.expeditionStep, `place` where
+-- they were. Saves from before analytics (and miners past the funnel) send nothing.
+function Analytics.left(player, p, step, place, used, slots)
+	local a, name = p.analytics, tripSteps[step]
+	if not a or not name or a.onboarding >= #onboarding then return end
+	local pack = if used <= 0 then "Pack empty" elseif used >= slots then "Pack full" else "Pack part full"
+	send("LogCustomEvent", player, "Left during first trip", minutes(player), fields(name, place, pack))
+end
 function Analytics.leave(player)
 	visits[player] = nil
+	joined[player] = nil
 end
 
 return Analytics

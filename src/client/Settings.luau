@@ -3,6 +3,7 @@ local Config = require(game:GetService("ReplicatedStorage").Shared.GameConfig)
 local Preferences = require(game:GetService("ReplicatedStorage").Shared.Preferences)
 local W = require(script.Parent.Widgets)
 local Audio = require(script.Parent.HarborAudio)
+local MineCamera = require(script.Parent.MineCamera)
 local Settings = {}
 Settings.__index = Settings
 
@@ -162,7 +163,7 @@ function Settings:build(menu)
 		if skip.Interactable then self.net.Action:FireServer("SkipExpedition") end
 	end)
 	local _, filmDetail, replay = menu:row(index + 1, "Where the Stars Took Root", "Book", W.violet)
-	filmDetail.Text, replay.Text = "How Citrine Cove became a mining island.", "Replay intro"
+	filmDetail.Text, replay.Text = "How Citrine Cove became a mining island.", "Watch intro"
 	table.insert(menu.updates, function()
 		replay.Interactable = self.player:GetAttribute("IntroSeen") == true and not self.resetPending
 	end)
@@ -192,6 +193,19 @@ function Settings:build(menu)
 	end
 	redeem.Activated:Connect(send)
 	box.FocusLost:Connect(function(enter) if enter then send() end end)
-	return index + 2
+	-- Touch screens play in first person (Client.MineCamera); this lets the camera zoom out.
+	if not MineCamera.isTouch() then return index + 2 end
+	local _, cameraDetail, camera = menu:row(index + 3, "Third person camera", "Profile", W.aqua)
+	cameraDetail.Text = "Let the camera zoom out of first person"
+	table.insert(menu.updates, function()
+		camera.Text = if self.values.ThirdPerson then "On" else "Off"
+		camera.Interactable = self.player:GetAttribute("ProfileReady") == true and not self.resetPending
+	end)
+	camera.Activated:Connect(function()
+		self.values.ThirdPerson = not self.values.ThirdPerson
+		menu:refresh()
+		self.net.Action:FireServer("Preference", "ThirdPerson", self.values.ThirdPerson)
+	end)
+	return index + 3
 end
 return Settings

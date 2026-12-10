@@ -27,6 +27,9 @@ function Standings.top(scores, kind)
 end
 
 local function draw(board, scores, kind, empty)
+	-- The trailer place only (its server module sets this; the game never does): rows added to
+	-- what a board shows for a recording. Nothing here is saved or sent to the global records.
+	if Standings.dress then scores = Standings.dress(scores, kind) end
 	local lines, rows = Standings.top(scores, kind)
 	local face = board.Standings.Lettering
 	for i = 1, 5 do

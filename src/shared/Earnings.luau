@@ -32,7 +32,7 @@ function Earnings.perHour(p)
 		end
 	end
 	value += math.max(0, stone) / 100 * Purity.unitPrice(Ores.byName.Stone, nil, p.skills.Broker)
-	local base = Upgrades.items.Speed.values[p.levels.Speed] * Rebirth.cutMultiplier(p.rebirths or 0)
+	local base = Upgrades.swing[p.levels.Power] * Rebirth.cutMultiplier(p.rebirths or 0)
 	local cut = Skills.cutTime(base, Ores.byName.Stone, strength, 0, p.skills, 0, 0, Upgrades.items.Power.values[p.levels.Power])
 	local capacity = Skills.capacity(Upgrades.items.Capacity.values[p.levels.Capacity], p.skills)
 	local blocks = 3600 / (cut + 0.6 + 30 / capacity) * 0.5

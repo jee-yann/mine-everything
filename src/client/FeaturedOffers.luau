@@ -127,7 +127,7 @@ function Offers:buildCard()
 	shade.Size, shade.BackgroundColor3, shade.BackgroundTransparency = UDim2.fromScale(1, 1), W.ink, 0.35
 	shade.Modal = true
 	shade.Parent = gui
-	self.hud:addPopup(gui)
+	self.hud:addPopup(gui, function() self:close() end)
 	shade.Activated:Connect(function() self:close() end)
 	local card = W.frame(gui, "Offer", 0, 0, 560, 380, W.white, 24)
 	W.anchor(card, 0.5, 0.5, UDim2.fromScale(0.5, 0.5))

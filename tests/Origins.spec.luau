@@ -12,7 +12,7 @@ local mapSize = #workspace.CitrineCove:GetDescendants()
 for _, name in {"Spring run", "Canal step", "Roof strut", "Adit lintel", "Headframe deck", "Lookout deck", "Shop sign", "Beacon gallery", "Mine sign"} do
 	local live = assert(workspace.CitrineCove:FindFirstChild(name, true), name)
 	local found = false
-	for _, part in source.CoveReplay:GetDescendants() do
+	for _, part in game:GetService("ServerStorage").FilmSets.CoveReplay:GetDescendants() do
 		if part:IsA("BasePart") and part.Name == name and (part.Position - live.Position).Magnitude < 0.02 then
 			found = true
 			break

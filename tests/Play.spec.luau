@@ -18,7 +18,7 @@ if type(result) == "string" then
 else
 	-- Some Studio versions start Play asynchronously. Keep its Output open until
 	-- the in-game driver can report completion, including the timeout case.
-	local deadline = os.clock() + (if swing then 90 else 240)
+	local deadline = os.clock() + (if swing then 240 else 420)
 	while not reported and os.clock() < deadline do
 		task.wait(0.25)
 	end

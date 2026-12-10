@@ -1,4 +1,5 @@
 local Input = game:GetService("UserInputService")
+local PadFocus = require(script.Parent.PadFocus)
 local Debris = game:GetService("Debris")
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Skills, Expeditions = require(Shared.Skills), require(Shared.Expeditions)
@@ -164,7 +165,7 @@ function Map.new(parent, player, net, close)
 			self:select(node.id)
 		end)
 		b.SelectionGained:Connect(function()
-			if Input.PreferredInput == Enum.PreferredInput.Gamepad then
+			if PadFocus.active() then
 				self.pan = -Vector2.new(node.x, node.y) * self.scale.Scale
 				self:position()
 				self:select(node.id)
@@ -640,7 +641,11 @@ function Map:refresh()
 	if not self.selected then
 		self.title.Text, self.title.TextColor3 =
 			if count == #Skills.nodes then "Skill tree complete" else "Choose a skill", W.gold
-		self.detail.Text, self.learn.Visible = "Drag to explore. Tap a skill to read it; double-tap to buy it.", false
+		-- A controller moves from skill to skill (each one it lands on is read out) and buys with a quick A, A.
+		local press = PadFocus.label(Enum.KeyCode.ButtonA, "A")
+		self.detail.Text = if PadFocus.active() then "Move to a skill to read it; press " .. press .. " twice to buy it."
+			else "Drag to explore. Tap a skill to read it; double-tap to buy it."
+		self.learn.Visible = false
 		self.path.Text = "Earn 1 point each time you level up. Each skill costs 1 point."
 	end
 end

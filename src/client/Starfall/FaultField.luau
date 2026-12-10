@@ -5,7 +5,7 @@ local Tide = require(script.Parent.TideFront)
 local survey = require(script.Parent.FaultSurvey)
 local profiles = require(script.Parent.FaultProfiles)
 local stacks = require(script.Parent.SeaStacks)
-local kit = script.Parent.FaultRocks
+local Sets = require(script.Parent.Sets)
 local V, CF, A = Vector3.new, CFrame.new, CFrame.Angles
 local clamp, sin, pi = math.clamp, math.sin, math.pi
 local Fault = {}
@@ -62,7 +62,7 @@ end
 local function makeSite(root, base, row, index, compact)
 	local x, y, z, scale, yaw, sx, sz, targets, fissure = table.unpack(row)
 	local variant = formations[(index - 1) % #formations + 1]
-	local form = kit[variant]
+	local form = Sets.get("FaultRocks")[variant]
 	local origin = V(x, y, z)
 	local heading = V(x, 0, z + 32).Unit
 	local groundNormal = V(-sx, 1, -sz).Unit
@@ -196,7 +196,7 @@ function Fault.new(stage, base)
 		local n, x, z, phi, scale, loose = table.unpack(spec)
 		local origin = V(x, 19.92, z)
 		local frame = CF(origin) * A(0, -phi, 0)
-		local foot, top = kit.Stacks["Base" .. n]:Clone(), kit.Stacks["Lid" .. n]:Clone()
+		local foot, top = Sets.get("FaultRocks").Stacks["Base" .. n]:Clone(), Sets.get("FaultRocks").Stacks["Lid" .. n]:Clone()
 		local center = top:GetPivot().Position * scale
 		local rest = frame * CF(center)
 		foot:ScaleTo(scale)

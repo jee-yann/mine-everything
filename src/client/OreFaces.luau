@@ -113,6 +113,18 @@ end
 
 return function()
 	local folders, glowing, reliefs, shiny = {}, {}, {}, {}
+	-- Raised pieces only near the camera (Looks.raised.range): which blocks want them, and which are
+	-- near enough to have them.
+	local wishes, near = {}, {}
+	local eye = Vector3.new(0, 1e6, 0)
+	local function isNear(block)
+		local was = near[block]
+		if was == nil then
+			was = (eye - block.Position).Magnitude < Looks.raised.range
+			near[block] = was
+		end
+		return was
+	end
 	local ink = Color3.fromHex(Looks.ink)
 	local outlineFolder = Instance.new("Folder")
 	outlineFolder.Name = "Ink outlines"
@@ -264,6 +276,10 @@ return function()
 						skins[face], skin = nil, nil
 					end
 					local kind = if open then wanted(block, face, mask, calcite, skin.drawn) else nil
+					if kind == "raised" then
+						wishes[block] = refresh
+						if not isNear(block) then kind = nil end
+					end
 					local art = arts[face]
 					if art and art.kind ~= kind then
 						removeArt(art)
@@ -313,6 +329,7 @@ return function()
 				exposed:Disconnect()
 				marked:Disconnect()
 				glowing[block] = nil
+				wishes[block], near[block] = nil, nil
 				release(block)
 				for _, art in arts do
 					removeArt(art)
@@ -457,6 +474,31 @@ return function()
 	while task.wait(0.32) do
 		local camera = workspace.CurrentCamera
 		if not camera then
+			continue
+		end
+		-- Raised pieces come and go as the camera nears and leaves each ore.
+		eye = camera.CFrame.Position
+		local reach, release = Looks.raised.range, Looks.raised.release
+		for block, again in wishes do
+			local d = (eye - block.Position).Magnitude
+			local now = if near[block] then d < release else d < reach
+			if now ~= near[block] then
+				near[block] = now
+				again()
+			end
+		end
+		-- A scene that hides the real mine (the depths, client/DepthsCutscene) pauses the outlines, ore
+		-- lights and glints, so none of them is left showing on a block it has hidden.
+		if Looks.paused then
+			for _, h in outlines do
+				h.Adornee, h.Enabled = nil, false
+			end
+			for _, slot in slots do
+				unlight(slot)
+			end
+			for _, glinter in glinters do
+				glinter.gui.Enabled, glinter.entry = false, nil
+			end
 			continue
 		end
 		local eye = camera.CFrame.Position

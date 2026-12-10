@@ -92,7 +92,7 @@ local function viewfinder(glass)
 end
 
 function Witness.new(stage)
-	local rig = Avatar.new(script.Parent.CoveCast.Witness)
+	local rig = Avatar.new(require(script.Parent.Sets).get("CoveCast").Witness)
 	local glass = rig.model.Phone
 	local dot, count = viewfinder(glass)
 	local behind = {}

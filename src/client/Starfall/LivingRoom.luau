@@ -109,7 +109,7 @@ end
 
 local function footage(root)
 	local at = broadcast()
-	local cove = script.Parent.CoveReplay["Present-day cove"]
+	local cove = require(script.Parent.Sets).get("CoveReplay")["Present-day cove"]
 	local model = S.group("Cove on the news")
 	local painted = {}
 	local half = math.max(screenSize.X, screenSize.Y) * 0.5
@@ -345,7 +345,7 @@ end
 function Room:seat()
 	if self.kid then return end
 	local function performer(name)
-		local rig = Avatar.new(script.Parent.CoveCast[name])
+		local rig = Avatar.new(require(script.Parent.Sets).get("CoveCast")[name])
 		return rig, math.clamp(rig.stand / 3, 0.7, 1.15)
 	end
 	self.kid, self.kidUnit = performer("Kid")

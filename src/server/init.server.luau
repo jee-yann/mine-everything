@@ -76,7 +76,7 @@ net:SetAttribute("DigFloor", world.origin + Vector3.new(0, Config.FloorY, (Confi
 net:SetAttribute("DigFloorSize", Vector3.new(2 * Config.HallHalfWidth, Config.Cell, Config.HallFront - Config.HallBack))
 net:SetAttribute("Ready", false)
 net:SetAttribute("OrderDay", math.floor(os.time() / 86400))
-for _, name in { "Mine", "Action", "Feedback", "Dust", "Swing" } do
+for _, name in { "Mine", "Action", "Feedback", "Dust", "Swing", "Ground", "Peek" } do
 	local event = Instance.new(if name == "Dust" then "UnreliableRemoteEvent" else "RemoteEvent")
 	event.Name, event.Parent = name, net
 end
@@ -244,12 +244,45 @@ local function mineFit(char, inside)
 		char:SetAttribute("SurfaceScale", nil)
 	end
 end
+-- Seconds after the Surface action that a trip ends even if the client never says its screen is black.
+local surfaceDeadline = 6
+-- The end of a trip up (`travel`, made by the Surface action or a renewal): the miner is stood
+-- outside, facing away from the mine (or, for a renewal, at their spot facing the boarded doorway),
+-- and their screen is told it can clear. Whoever comes first ends it: the client saying its screen
+-- is black, or the server's own deadline on a slow connection.
+local function land(player, s, travel)
+	if s.travel ~= travel then return end
+	s.travel = nil
+	if player.Character == travel.character then
+		mineFit(travel.character, false)
+		applySkills(player, s.profile)
+		moveCharacter(travel.character, travel.spot or CFrame.lookAt(entrance, entrance + Vector3.zAxis))
+	end
+	if player.Parent == Players then
+		net.Feedback:FireClient(player, "arrive", travel.id)
+	end
+end
+-- A miner who has yet to break their first block starts at the mine door, facing in, rather than at
+-- the plaza: the first thing they do is mine. Everyone else starts at the plaza.
+local doorstep = entrance + Vector3.zAxis * 10
+local function spawnSpot(player)
+	local s = sessions[player]
+	if s and Profile.expeditionStep(s.profile) == "Dig" then
+		return CFrame.lookAt(doorstep, doorstep - Vector3.zAxis)
+	end
+	return CFrame.new(landing)
+end
+-- Sends a new character to its spawn spot. A move made just as a character spawns can be lost to its
+-- own client, which moves it, so the client makes sure of the door too (client/init).
+local function placeSpawned(player, character)
+	moveCharacter(character, spawnSpot(player))
+end
 local function onCharacter(player, character)
 	local root = character:WaitForChild("HumanoidRootPart", 10)
 	if not root or player.Character ~= character then
 		return
 	end
-	moveCharacter(character, CFrame.new(landing))
+	placeSpawned(player, character)
 	-- Avatar appearance can replace the head after spawn. Keep the light on the rig.
 	if not root:FindFirstChild("Lamp mount") then
 		local mount = Instance.new("Attachment")
@@ -318,6 +351,13 @@ local function join(player)
 	sync(player, session.profile)
 	applySkills(player, session.profile)
 	player:SetAttribute("IntroSeen", session.profile.introSeen)
+	-- The character usually spawns before the save has loaded, at the plaza: a miner who has yet to
+	-- mine goes on to the mine door now.
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if root and (root.Position - landing).Magnitude < 12 and Profile.expeditionStep(session.profile) == "Dig" then
+		placeSpawned(player, char)
+	end
 	player:SetAttribute("ProfileReady", true)
 	-- Skills that stopped connecting after a tree update came back as points (Skills.prune).
 	local refunded = session.profile.refunded
@@ -328,6 +368,8 @@ local function join(player)
 		end)
 	end
 end
+local CaveCaches = require(game:GetService("ReplicatedStorage").Shared.CaveCaches)
+local cacheRng = Random.new()
 world.grid.onFeature = function(player, kind, item)
 	local s, char = sessions[player], player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -373,15 +415,27 @@ world.grid.onFeature = function(player, kind, item)
 		return false
 	end
 	local depth = Config.depthInBlocks(world.origin.Y - item.Position.Y)
-	local gold = 25 + 5 * math.floor(depth / 10)
-	s.profile.gold += gold
-	-- A drake egg deep in the mine holds a Starfall Crate.
-	local egg = kind == "Egg"
-	if egg then
+	if kind == "Egg" then
+		-- A drake egg deep in the mine holds a Starfall Crate, and some gold.
+		local gold = 25 + 5 * math.floor(depth / 10)
+		s.profile.gold += gold
 		s.profile.col.items.StarfallGeode = (s.profile.col.items.StarfallGeode or 0) + 1
+		sync(player, s.profile)
+		net.Feedback:FireClient(player, "caveCache", gold, true)
+		return true
+	end
+	-- A lost miner's chest: a reel spins (client/CacheReel) to what is rolled here (Shared.CaveCaches): gold,
+	-- XP or a field supply. A supply the miner can't carry another of comes as gold instead.
+	local entry = CaveCaches.roll(depth, cacheRng)
+	if entry.kind == "supply" and not Profile.packSupply(s.profile, entry.id) then entry = CaveCaches.pool[1] end
+	local amount = CaveCaches.amount(entry, depth)
+	if entry.kind == "gold" then
+		s.profile.gold += amount
+	elseif entry.kind == "xp" then
+		s.profile.xp += amount
 	end
 	sync(player, s.profile)
-	net.Feedback:FireClient(player, "caveCache", gold, egg)
+	net.Feedback:FireClient(player, "caveReel", entry.index, amount, depth)
 	return true
 end
 local function leave(player)
@@ -391,6 +445,16 @@ local function leave(player)
 	end
 	sessions[player], closing[player], nextAction[player] = nil, true, nil
 	Store.leave(player)
+	-- Where a new miner gave up on the first trip (Analytics.place). Their character is usually gone
+	-- by now, so it's where the server last saw them. Guarded, so nothing here can stop the save below.
+	local logged, problem = pcall(function()
+		local p = session.profile
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+		local place = Analytics.place(p, root and root.Position - world.origin, Profile.stat(p, "Power"))
+			or session.place or "No character"
+		Analytics.left(player, p, Profile.expeditionStep(p), place, Profile.used(p), Profile.stat(p, "Capacity"))
+	end)
+	if not logged then warn("Analytics on leave", problem) end
 	Analytics.leave(player)
 	Data.save(player, session, true)
 	closing[player] = nil
@@ -479,9 +543,14 @@ local function fling(player)
 	if not root then return end
 	local wanted = flingTargets[player]
 	flingTargets[player] = nil
-	local target, best = nil, 22
+	local target, best, spared = nil, 22, false
 	for _, other in Players:GetPlayers() do
 		local there = other ~= player and other.Character and other.Character:FindFirstChild("HumanoidRootPart")
+		-- Nobody at the counters is flung (Config.FlingFreeRadius).
+		if there and Config.atCounters(there.Position) then
+			spared = spared or (there.Position - root.Position).Magnitude <= 22
+			there = nil
+		end
 		if there then
 			local gap = (there.Position - root.Position).Magnitude
 			-- The miner they chose, if still close; otherwise whoever is nearest.
@@ -490,7 +559,7 @@ local function fling(player)
 		end
 	end
 	if not target then
-		net.Feedback:FireClient(player, "hint", "Nobody close enough to fling")
+		net.Feedback:FireClient(player, "hint", if spared then "Miners at the counters can't be flung" else "Nobody close enough to fling")
 		return
 	end
 	local away = (target.Character.HumanoidRootPart.Position - root.Position) * Vector3.new(1, 0, 1)
@@ -603,9 +672,40 @@ local function action(player, key, option, value)
 		Analytics.shopOpened(player)
 		return
 	end
+	-- The intro film's sets (17,000 parts, src/film) go to one miner, only while they watch it: a
+	-- holder in their PlayerGui replicates to them alone (see src/client/Starfall/Sets.luau).
+	if key == "FilmSets" then
+		local gui = player:FindFirstChildOfClass("PlayerGui")
+		local sets = game:GetService("ServerStorage"):FindFirstChild("FilmSets")
+		-- Cloning 17,000 parts is real work: at most once every 20 seconds a miner.
+		local now = os.clock()
+		if gui and sets and not gui:FindFirstChild("Film sets") and now >= (s.filmSetsAt or 0) then
+			s.filmSetsAt = now + 20
+			local holder = Instance.new("ScreenGui")
+			holder.Name, holder.Enabled, holder.ResetOnSpawn = "Film sets", false, false
+			local count = 0
+			for _, set in sets:GetChildren() do
+				local copy = set:Clone()
+				count += 1 + #copy:GetDescendants()
+				copy.Parent = holder
+			end
+			holder:SetAttribute("Count", count)
+			holder.Parent = gui
+		end
+		return
+	end
+	if key == "FilmSetsDone" then
+		local gui = player:FindFirstChildOfClass("PlayerGui")
+		local holder = gui and gui:FindFirstChild("Film sets")
+		if holder then holder:Destroy() end
+		return
+	end
 	if key == "IntroSeen" then
 		s.profile.introSeen = true
 		player:SetAttribute("IntroSeen", true)
+		-- The onboarding funnel's "Finished or skipped the opening", now (not with the next sync, which
+		-- never comes for a miner who leaves before mining).
+		Analytics.progress(player, s.profile, Profile.facts(s.profile))
 		return
 	end
 	if key == "SkipExpedition" then
@@ -617,16 +717,7 @@ local function action(player, key, option, value)
 	end
 	if key == "ReturnReady" then
 		local travel = s.travel
-		if travel and travel.id == option then
-			s.travel = nil
-			if player.Character == travel.character then
-				mineFit(travel.character, false)
-				applySkills(player, s.profile)
-				-- A renewal stands its miners in rows facing the boarded doorway.
-				moveCharacter(travel.character, travel.spot or CFrame.lookAt(entrance, entrance + Vector3.zAxis))
-			end
-			net.Feedback:FireClient(player, "arrive", option)
-		end
+		if travel and travel.id == option then land(player, s, travel) end
 		return
 	end
 	if key == "Viewed" then
@@ -893,14 +984,8 @@ local function action(player, key, option, value)
 		s.travel = travel
 		local depth = math.max(0, Config.depthInBlocks(world.origin.Y + Config.FloorY - root.Position.Y))
 		net.Feedback:FireClient(player, "depart", travel.id, depth)
-		task.delay(10, function()
-			if s.travel == travel then
-				s.travel = nil
-				if player.Parent == Players then
-					net.Feedback:FireClient(player, "arrive", travel.id)
-				end
-			end
-		end)
+		-- A screen that hasn't said it's black by now is on a slow connection: up they come anyway.
+		task.delay(surfaceDeadline, land, player, s, travel)
 	elseif key == "Sell" then
 		local gold, award, quantity, kept = Profile.sell(p, Bonuses.gold(bonusState(player, p)), option, value, p.preferences.KeepAltarOres ~= false)
 		if gold == nil then
@@ -1021,6 +1106,47 @@ task.spawn(function()
 		end
 	end
 end)
+-- The ore compass (a Field Supplies craft): every 1.5 seconds underground, the best ore within
+-- oreCompassRadius blocks of its owner, buried or not, that their pick can cut and their rebirths have
+-- opened: the most valuable, then the nearest. Starfall is the Starfall Compass's to find. OreCompassAt
+-- is that block's world position and OreCompassOre its ore's name; neither is set when there is none.
+local oreCompassRadius = 6
+task.spawn(function()
+	while true do
+		task.wait(1.5)
+		for player, s in sessions do
+			local p = s.profile
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			local found, at
+			if p and p.oreCompass and root and world.ready and not s.resetting
+				and Config.inMine(root.Position - world.origin) then
+				local grid, power, rebirths = world.grid, Profile.stat(p, "Power"), p.rebirths or 0
+				local center, r = grid:cellAt(root.Position), oreCompassRadius
+				local value, distance = 0, math.huge
+				for x = -r, r do
+					for y = -r, r do
+						for z = -r, r do
+							local d = Vector3.new(x, y, z).Magnitude
+							if d > r + 0.5 then continue end
+							local cell = center + Vector3.new(x, y, z)
+							local ore = grid:oreAt(cell)
+							if not ore or ore.host or ore.name == "Starfall" then continue end
+							if ore.value < value or (ore.value == value and d >= distance) then continue end
+							local localY = grid:center(cell).Y - world.origin.Y
+							local required = if grid:practice(cell) then 1 else math.max(ore.hardness, Config.strength(localY))
+							if required > power or Config.rebirthsAt(Config.depthInBlocks(Config.FloorY - localY)) > rebirths then continue end
+							found, at, value, distance = ore, cell, ore.value, d
+						end
+					end
+				end
+			end
+			local position = if at then world.grid:center(at) else nil
+			if player:GetAttribute("OreCompassAt") ~= position then player:SetAttribute("OreCompassAt", position) end
+			local name = if found then found.name else nil
+			if player:GetAttribute("OreCompassOre") ~= name then player:SetAttribute("OreCompassOre", name) end
+		end
+	end
+end)
 -- Auto Sell (the timed boost) also empties a pack that was already full when it started, or that
 -- filled some other way: once a second, anyone with Auto Sell running and a full pack sells.
 task.spawn(function()
@@ -1048,6 +1174,7 @@ Mining.start(world, net, sessions, sync, {
 FriendsHere.start()
 require(script.Standings).start(site.court)
 require(script.JoinLog).start(net, { PIXELII_USER_ID })
+require(script.Feedback).start(net, site.spawn)
 -- A keeper behind each counter, in a chosen miner's avatar (the owner keeps the Upgrades stall).
 require(script.StallKeepers).start(site.stations, PIXELII_USER_ID)
 -- Studio only: /test commands in chat that skip the grind (server/StudioTest lists them).
@@ -1056,6 +1183,11 @@ if game:GetService("RunService"):IsStudio() then
 	-- The ore range: every block in labelled rows on the dig floor, for trying each one with the real
 	-- pick. It turns on with ReplicatedStorage's OreRange attribute or "/test range".
 	require(script.OreRange).start({ sessions = sessions, sync = sync, world = world, net = net })
+end
+-- The trailer place only: its project (trailer/trailer.project.json) adds this module, and the game's
+-- own place never has it. Bot miners and scenes for recording the trailer.
+if script:FindFirstChild("TrailerStage") then
+	require(script.TrailerStage).start({ sessions = sessions, sync = sync, world = world, net = net, mineFit = mineFit, moveCharacter = moveCharacter })
 end
 Players.PlayerAdded:Connect(join)
 Players.PlayerRemoving:Connect(leave)
@@ -1107,15 +1239,7 @@ local function bringEveryoneUp()
 	until not waiting or os.clock() >= deadline
 	for player, travel in leaving do
 		local s = sessions[player]
-		if s and s.travel == travel then
-			s.travel = nil
-			if player.Character == travel.character then
-				mineFit(travel.character, false)
-				applySkills(player, s.profile)
-				moveCharacter(travel.character, travel.spot)
-			end
-			net.Feedback:FireClient(player, "arrive", travel.id)
-		end
+		if s then land(player, s, travel) end
 	end
 end
 -- Miners who join mid-hour hear which theme the mine is in and what it favours, and about the weekend
@@ -1231,6 +1355,11 @@ task.spawn(function()
 			end
 			local localPos = root.Position - world.origin
 			local mining = Config.inMine(localPos)
+			-- Where a new miner is, in case they leave partway through the first trip (see leave).
+			local a = s.profile.analytics
+			if a and a.onboarding < #Analytics.onboarding then
+				s.place = Analytics.place(s.profile, localPos, Profile.stat(s.profile, "Power"))
+			end
 			-- Nobody is in the mine while it is boarded up: anyone who gets in is put back outside.
 			if mineClosed and mining and not s.travel then
 				mineFit(player.Character, false)
@@ -1238,10 +1367,21 @@ task.spawn(function()
 				moveCharacter(player.Character, renewalSpot(1))
 				continue
 			end
+			-- Below the dig floor, in a cell the server hasn't opened: inside rock. That happens when a
+			-- device drops a miner through ground that hadn't reached it (client/GroundGuard stops it).
+			local buried = false
 			if mining and localPos.Y < Config.FloorY then
 				local cell = world.grid:cellAt(root.Position)
 				local chunk, index = world.grid:slot(cell, false)
 				mining = chunk ~= nil and chunk[index] ~= nil
+				buried = not mining
+				-- Where they last stood still in the dug mine, to put them back there (MiningService also
+				-- notes each cut it makes). Not just after a refused cut: the client is putting them back.
+				if buried and os.clock() - (s.refusedAt or 0) < 2 then
+					continue
+				elseif mining and math.abs(root.AssemblyLinearVelocity.Y) < 2 then
+					s.safe, s.safeGeneration = root.CFrame, world.generation
+				end
 			end
 			local char = player.Character
 			local human = char:FindFirstChildOfClass("Humanoid")
@@ -1250,7 +1390,8 @@ task.spawn(function()
 			elseif Ascent.sample(s, char, localPos, mining, os.clock()) then
 				sync(player, s.profile, Profile.unlock(s.profile, "Ascent"))
 			end
-			if mining ~= (char:GetAttribute("SurfaceScale") ~= nil) then
+			-- (A miner in rock is put back in the mine below, or leaves it there and is fitted then.)
+			if not buried and mining ~= (char:GetAttribute("SurfaceScale") ~= nil) then
 				mineFit(char, mining)
 				applySkills(player, s.profile)
 			end
@@ -1259,15 +1400,43 @@ task.spawn(function()
 				if Profile.recordDepth(s.profile, blocks) then
 					player.leaderstats.Depth.Value = blocks
 				end
+			elseif buried and s.safe and s.safeGeneration == world.generation and (s.rescues or 0) < 3 then
+				-- Back where they last stood down there, not up on the surface: their trip goes on. Three
+				-- times running and it's the surface after all.
+				s.rescues = (s.rescues or 0) + 1
+				task.delay(30, function()
+					s.rescues = math.max(0, (s.rescues or 1) - 1)
+				end)
+				if Rep:GetAttribute("MiningTrace") then
+					print("MINING_TRACE_SERVER", string.format("%.2f", os.clock()), "fell into rock at", tostring(localPos), "put back")
+				end
+				moveCharacter(char, s.safe + Vector3.yAxis)
 			elseif
 				localPos.Y < -35
 				or math.abs(localPos.X) > Config.SurfaceMax.X + 12
 				or localPos.Z > Config.SurfaceMax.Z + 12
 				or localPos.Z < Config.SiteMin.Z - 25
 			then
+				if Rep:GetAttribute("MiningTrace") then
+					print("MINING_TRACE_SERVER", string.format("%.2f", os.clock()), "outside the mine at", tostring(localPos))
+				end
 				mineFit(player.Character, false)
 				applySkills(player, s.profile)
 				moveCharacter(player.Character, CFrame.new(landing))
+			end
+		end
+	end
+end)
+-- The big caves (Shared.Caves) open only near miners: four times a second, whatever waits within reach
+-- of each miner underground opens (server/MineBlocks revealNear). A fall is caught well before it can
+-- outrun this (client/FallGuard caps it at 110 studs a second).
+task.spawn(function()
+	while task.wait(0.25) do
+		if not world.ready then continue end
+		for _, player in Players:GetPlayers() do
+			local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+			if root and root.Position.Y < world.origin.Y + Config.FloorY + 12 then
+				world.grid:revealNear(world.grid:cellAt(root.Position))
 			end
 		end
 	end

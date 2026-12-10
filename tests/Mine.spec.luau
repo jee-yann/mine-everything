@@ -1,6 +1,8 @@
 -- Studio CLI RunScript test. Run in the local build. All changes are in memory.
 local Server = game:GetService("ServerScriptService").Server
 local Shared = game:GetService("ReplicatedStorage").Shared
+-- These checks dig a plain mine: the big caves (Shared.Caves) stay shut.
+game:GetService("ReplicatedStorage"):SetAttribute("TestCaves", false)
 local Config, Ores = require(Shared.GameConfig), require(Shared.Ores)
 local Geology, World = require(Server.Geology), require(Server.MineWorld)
 local Pattern = require(Shared.BlockPattern)
@@ -43,6 +45,10 @@ do
 	local quote = Purity.quote(gold, 3, stock, 2, false)
 	assert(quote == 200 and Profile.value(miner.bag, miner.grades) == quote + 160)
 	assert(Profile.sell(miner, 2, "Gold", 2) == quote * 2 and miner.bag.Gold == 1)
+	-- A second tap asking for more than is left sells nothing, and says nothing was kept either
+	-- (the server compares that count, so it must be a number).
+	local none, noAward, noneSold, noneKept = Profile.sell(miner, 2, "Gold", 2)
+	assert(none == 0 and noAward == nil and noneSold == 0 and noneKept == 0 and miner.bag.Gold == 1)
 	assert(not miner.grades.Gold["98"] and saved.grades.Gold["98"] == 1)
 	local restored = Data.claim({profile = saved}, "rejoin-assay", 1050).profile
 	assert(Profile.used(restored) == 3 and restored.bestPurity.Gold == 100)
@@ -117,13 +123,13 @@ do
 	local checkpoint = Data.snapshot(first)
 	assert(Profile.expeditionStep(Data.claim({ profile = checkpoint }, "resume", 10).profile) == "Upgrade")
 	first.gold = 30
-	assert(Profile.buy(first, "Speed") and Profile.expeditionStep(first) == "Return")
+	assert(Profile.buy(first, "Capacity") and Profile.expeditionStep(first) == "Return")
 	Profile.recordCut(first, "Stone")
 	assert(Profile.expeditionStep(first) == "Done" and not checkpoint.firstTrip.tried)
 	assert(Profile.expeditionStep(Data.claim({ profile = Data.snapshot(first) }, "later", 20).profile) == "Done")
 	local free = Profile.new()
 	free.gold = 30
-	Profile.buy(free, "Speed")
+	Profile.buy(free, "Capacity")
 	Profile.recordCut(free, "Dirt")
 	Profile.sell(free)
 	Profile.recordCut(free, "Coal")
@@ -156,8 +162,9 @@ do
 	Profile.recordCut(starter, "Dirt")
 	assert(Profile.expeditionStep(starter) == "Sell" and starter.xp == 0)
 	assert(Profile.sell(starter) == 8 and Profile.expeditionStep(starter) == "Upgrade")
-	assert(Upgrades.onboardingPick(starter.gold) == "Capacity" and Profile.buy(starter, "Capacity"))
-	assert(starter.gold == 0 and Upgrades.price("Capacity", 2) == 36 and Profile.expeditionStep(starter) == "Return")
+	-- The first sale (eight dirt, 8 G) pays for the Copper Pick, the first expedition's upgrade.
+	assert(Upgrades.onboardingPick(starter.gold) == "Power" and Upgrades.price("Power", 1) == 8 and Profile.buy(starter, "Power"))
+	assert(starter.gold == 0 and starter.levels.Power == 2 and Profile.expeditionStep(starter) == "Return")
 	Profile.recordCut(starter, "Dirt")
 	assert(Profile.expeditionStep(starter) == "Done")
 
@@ -204,7 +211,10 @@ for _, bag in { {}, { Dirt = 2, Stone = 3, Coal = 1, Copper = 2, Gold = 1 } } do
 			assert(miner.bag[name] == count, "workshop changed a stack of " .. name)
 		end
 	end
-	for _, key in { "Speed", "Power", "Capacity" } do
+	-- The Workshop sells two things: the Pickaxe (Power, which brings its speed) and the Backpack.
+	assert(#Upgrades.order == 2 and Upgrades.order[1] == "Power" and Upgrades.order[2] == "Capacity" and not Upgrades.items.Speed)
+	assert(not Profile.buy(miner, "Speed"), "Speed is no longer for sale")
+	for _, key in Upgrades.order do
 		local values = Upgrades.items[key].values
 		for level = 1, #values - 1 do
 			local price = Upgrades.price(key, level)
@@ -214,13 +224,16 @@ for _, bag in { {}, { Dirt = 2, Stone = 3, Coal = 1, Copper = 2, Gold = 1 } } do
 			miner.gold = price
 			assert(Profile.buy(miner, key) and miner.gold == 0 and miner.levels[key] == level + 1)
 			assert(Profile.stat(miner, key) == values[level + 1])
+			if key == "Power" then
+				assert(Profile.stat(miner, "Speed") == Upgrades.swing[level + 1] and Upgrades.swing[level + 1] < Upgrades.swing[level], "every pick swings faster")
+			end
 			checkBag()
 		end
 		miner.gold = 1e7
 		assert(not Profile.buy(miner, key) and miner.gold == 1e7 and miner.levels[key] == #values)
 		checkBag()
 	end
-	for _, key in { "Speed", "Power", "Capacity" } do
+	for _, key in Upgrades.order do
 		local values = Upgrades.items[key].values
 		assert(Profile.stat(miner, key) == values[#values], key .. " reaches its top level")
 	end
@@ -245,7 +258,7 @@ assert(not Profile.claimJob(upgraded, 3) and not Profile.claimJob(upgraded, -1))
 assert(not Profile.claimJob(upgraded, 1.5) and not Profile.claimJob(upgraded, "1"))
 assert(Profile.claimJob(upgraded, 1).reward == 25 and not Profile.claimJob(upgraded, 1))
 assert(Profile.sell(upgraded, 2) == 30 and upgraded.gold == 135 and upgraded.discoveries.Coal)
-assert(upgraded.preferences.MusicVolume == 55 and upgraded.preferences.SfxVolume == 80)
+assert(upgraded.preferences.MusicVolume == 50 and upgraded.preferences.SfxVolume == 50)
 assert(upgraded.preferences.MusicMuted == false and upgraded.preferences.SfxMuted == false)
 upgraded.preferences.SfxMuted = true
 upgraded.preferences.MusicVolume, upgraded.preferences.MenuMotion = 0, false
@@ -267,8 +280,17 @@ assert(loaded.bestDepth == 450 and Profile.depthRecord(loaded) == 90)
 assert(not Profile.recordDepth(loaded, 89) and Profile.recordDepth(loaded, 91))
 assert(Profile.depthRecord(Data.claim({ profile = Data.snapshot(loaded) }, "depth", 102).profile) == 91)
 assert(loaded.preferences.MusicVolume == 0 and not loaded.preferences.MenuMotion)
-assert(loaded.preferences.SfxMuted and loaded.preferences.SfxVolume == 80 and not loaded.preferences.MusicMuted)
+assert(loaded.preferences.SfxMuted and loaded.preferences.SfxVolume == 50 and not loaded.preferences.MusicMuted)
 assert(Profile.valid(loaded) and loaded.jobs == 2 and loaded.discoveries.Coal)
+-- The old untouched volume defaults (music 55, effects 80) move to the new ones once; a level chosen
+-- after that stays.
+local oldMix = Data.snapshot(Profile.new())
+oldMix.volumeMix, oldMix.preferences.MusicVolume, oldMix.preferences.SfxVolume = nil, 55, 80
+local remixed = Data.claim({ profile = oldMix }, "mix", 103).profile
+assert(remixed.preferences.MusicVolume == 50 and remixed.preferences.SfxVolume == 50 and remixed.volumeMix == 2)
+remixed.preferences.MusicVolume, remixed.preferences.SfxVolume = 55, 80
+local chosen = Data.claim({ profile = Data.snapshot(remixed) }, "mix", 104).profile
+assert(chosen.preferences.MusicVolume == 55 and chosen.preferences.SfxVolume == 80)
 do
 	local session = { profile = loaded, writable = false }
 	assert(not Data.resetProgress(nil, session) and session.profile == loaded, "protect unavailable saves")
@@ -323,7 +345,7 @@ do
 	veteran.xp, veteran.title = 10 * 68 * 69, 8
 	assert(titles.oldLevel(veteran.xp) == 69 and Profile.valid(veteran), "an old-curve save still loads")
 	local moved = Data.claim({ profile = veteran }, "level-curve", 60).profile
-	assert(moved.progression == 5 and moved.xp == 46920 and titles.level(moved.xp) == 34, "XP kept, level recomputed")
+	assert(moved.progression == 6 and moved.xp == 46920 and titles.level(moved.xp) == 34, "XP kept, level recomputed")
 	assert(moved.crateLevel == 69 and moved.title == nil, "crates already given; the level 55 title comes off")
 	local keeper = Profile.new()
 	keeper.progression, keeper.crateLevel, keeper.xp, keeper.title = 4, nil, 10 * 68 * 69, 6
@@ -553,9 +575,37 @@ assert(Profile.buySupply(specialist, "Temper") and specialist.temper == 55)
 	newcomer.introSeen = true
 	Analytics.progress(who, newcomer, Profile.facts(newcomer))
 	assert(newcomer.analytics.onboarding == 4, "joined, opening, mined, sold")
+	local timed
+	for _, event in Analytics.sent do
+		if event[1] == "LogCustomEvent" and event[3] == "Minutes to first sale" then timed = event end
+	end
+	assert(timed and type(timed[4]) == "number" and timed[5].CustomField01 == "Under 2 min", "the first sale is timed once")
 	local logged = #Analytics.sent
 	Analytics.progress(who, newcomer, Profile.facts(newcomer))
 	assert(#Analytics.sent == logged, "each step once")
+	-- Leaving partway through the first trip says where; past the funnel, nothing.
+	local leaver = Profile.new()
+	leaver.introSeen, leaver.mined, leaver.bag.Dirt = true, 3, 3
+	Analytics.progress(who, leaver, Profile.facts(leaver))
+	table.clear(Analytics.sent)
+	Analytics.left(who, leaver, Profile.expeditionStep(leaver), "In the mine", Profile.used(leaver), Profile.stat(leaver, "Capacity"))
+	local left = Analytics.sent[1]
+	assert(left and left[3] == "Left during first trip" and left[5].CustomField01 == "2 Fill the pack"
+		and left[5].CustomField02 == "In the mine" and left[5].CustomField03 == "Pack part full", "where a new miner left")
+	-- Where they are: still in the opening (even with no character left), on the surface, in the mine,
+	-- or below rock their pick can't cut; with no character after the opening, nothing (the server
+	-- then sends the last place it saw).
+	local hall, cell = Vector3.new(0, Config.FloorY - 3 * Config.Cell, -5 * Config.Cell), Config.Cell
+	local deep = Vector3.new(0, Config.FloorY - (Config.StoneGrades[2].depth + 2) * cell, -5 * cell)
+	assert(Analytics.place(Profile.new(), nil, 1) == "In the opening", "a new miner still in the opening")
+	assert(Analytics.place(leaver, nil, 1) == nil, "no character, no place")
+	assert(Analytics.place(leaver, Vector3.new(0, Config.FloorY + 4, 60), 1) == "On the surface")
+	assert(Analytics.place(leaver, hall, 1) == "In the mine")
+	assert(Analytics.place(leaver, deep, 1) == "Too deep for the pick" and Analytics.place(leaver, deep, 2) == "In the mine")
+	Analytics.leave(who)
+	table.clear(Analytics.sent)
+	Analytics.left(who, leaver, "Done", "On the surface", 0, 8)
+	assert(#Analytics.sent == 0, "nothing once the first trip is done")
 	newcomer.levels.Power = 3
 	Analytics.progress(who, newcomer, Profile.facts(newcomer))
 	assert(newcomer.analytics.onboarding == 5 and newcomer.analytics.road == 2, "upgrade step and Power 2, 3 on the road")
@@ -829,7 +879,7 @@ do
 		assert(Ores.byName.Eternium.hardness == #grades and Ores.byName.Duskiron.hardness == caller + 1)
 		assert(math.abs(seconds(caller, #grades) / seconds(caller, caller) - 0.72) < 1e-9, "the Eternal Pick has Power to spare in the crater")
 		assert(string.sub(Upgrades.benefitTexts(2)[1], 1, 12) == "Mines Copper")
-		assert(Upgrades.rebirthsFor("Power", caller) == 0 and Upgrades.rebirthsFor("Power", 1) == 0 and Upgrades.rebirthsFor("Speed", 20) == 0)
+		assert(Upgrades.rebirthsFor("Power", caller) == 0 and Upgrades.rebirthsFor("Power", 1) == 0 and Upgrades.rebirthsFor("Capacity", 20) == 0)
 		-- The Starcaller can't cut a rebirth layer's rock, whatever the miner's rebirths.
 		local cells, locked, required = Pattern.select(Vector3.zero, Vector3.new(3, Config.FloorY - (layers[craterIndex + 1].depthBlocks + 2.5) * Config.Cell, 3),
 			stone, caller, 10, false)
@@ -847,8 +897,10 @@ do
 		rich.runStarfalls = 99
 		Profile.rebirth(rich)
 		assert(rich.levels.Power == 1 and rich.rebirths == 3)
-		-- The Speed benchmark still times the Starcaller: over nine seconds at top Speed.
-		assert(Upgrades.starfallSeconds(30) > 9 and Upgrades.starfallSeconds(30) < 10.5, Upgrades.starfallSeconds(30))
+		-- The Starcaller swings at the old top Speed (0.20 s): a Starfall still takes over nine seconds.
+		local starfall = Ores.cutTime(Upgrades.swing[caller], Ores.byName.Starfall,
+			Config.strength(Config.FloorY - Config.Crater.depthBlocks * Config.Cell - Config.Cell / 2), 0, nil, caller)
+		assert(Upgrades.swing[caller] == 0.2 and starfall > 9 and starfall < 10.5, starfall)
 	end
 	assert(#appears.Sunstone == 1 and appears.Sunstone[1] == 1, "Sunstone is found only in the first stone region")
 	assert(Ores.byName.Sunstone.hardness <= tierAt(layers[1].depthBlocks), "a starter pick can mine Sunstone")
@@ -948,11 +1000,12 @@ do
 	-- Rebirth: locked until a Starfall is mined this run; resets the run and keeps the miner.
 	do
 		local Rebirth = require(Shared.Rebirth)
-		-- Mining speed is the big reward (+20% a rebirth, three times as fast at ten and no more);
-		-- gold and XP grow slowly beside it.
+		-- Mining speed is the big reward (+20% a rebirth to three times as fast at ten, then +10% a
+		-- rebirth to five times as fast at thirty and no more); gold and XP grow slowly beside it.
 		assert(Rebirth.goldMultiplier(1) == 1.25 and Rebirth.goldMultiplier(4) == 2 and math.abs(Rebirth.xpMultiplier(2) - 1.2) < 1e-9)
 		assert(math.abs(Rebirth.cutMultiplier(1) - 1 / 1.2) < 1e-9 and math.abs(Rebirth.cutMultiplier(10) - 1 / 3) < 1e-9)
-		assert(Rebirth.cutMultiplier(40) == Rebirth.cutMultiplier(10) and Rebirth.cutMultiplier(0) == 1)
+		assert(math.abs(Rebirth.speed(12) - 2.2) < 1e-9 and math.abs(Rebirth.cutMultiplier(30) - 1 / 5) < 1e-9)
+		assert(Rebirth.cutMultiplier(40) == Rebirth.cutMultiplier(30) and Rebirth.cutMultiplier(0) == 1)
 		assert(Rebirth.perks[1].text(2) == "+40% speed" and Rebirth.perks[2].text(2) == "+50% gold" and Rebirth.perks[3].text(2) == "+20% XP")
 		-- Kept gold shrinks as a share as the pile grows, and never exceeds it.
 		local small, big = Rebirth.keptGold(10000, 0), Rebirth.keptGold(10000000, 0)
@@ -971,7 +1024,7 @@ do
 		assert(Profile.rebirth(run) == 1, "rebirth after a Starfall")
 		assert(run.gold == Rebirth.keptGold(5000, 0) and run.gold > 0 and run.flares == 0 and run.temper == 0 and next(run.bag) == nil and next(run.grades) == nil)
 		assert(run.col.items.StarfallGeode == 1, "a rebirth gives a Starfall Crate")
-		assert(run.levels.Speed == 1 and run.levels.Power == 1 and run.levels.Capacity == 1, "workshop resets")
+		assert(run.levels.Speed == nil and run.levels.Power == 1 and run.levels.Capacity == 1, "workshop resets")
 		assert(run.xp == xpBefore and run.skills.Reach and run.gems == 40 and run.bestDepth == 900 and run.title == 2)
 		assert(run.discoveries.Starfall and run.counts.Starfall == 1 and run.bestPurity.Coal, "the Index stays")
 		assert(run.runStarfalls == 0 and Profile.rebirth(run) == nil, "the next rebirth needs a new Starfall")
@@ -1029,11 +1082,15 @@ do
 	oldSave.discoveries = { Coal = true, Emerald = true, Starfall = true, Amethyst = true }
 	oldSave.progression = nil
 	assert(Profile.valid(oldSave), "a save from before the expansion is still valid")
+	local goldBefore = oldSave.gold
 	local reloaded = Data.claim({ profile = oldSave }, "oldSave-expansion", 60).profile
 	assert(reloaded.levels.Power == 6 and Profile.stat(reloaded, "Power") == 6 and Upgrades.pickNames[6] == "Prismheart Pick", "old pick kept")
-	-- Old Speed 7 (0.20 s) and Capacity 8 (64 slots) move to the first long-curve level as good.
-	assert(reloaded.progression == 5 and reloaded.levels.Speed == 30, "old gear migrated")
-	assert(Profile.stat(reloaded, "Speed") == 0.2 and Profile.stat(reloaded, "Capacity") >= 64
+	-- Old Speed 7 (0.20 s) moved to the 30-level curve's top, then Speed stopped being sold: every
+	-- level of it comes back as gold. Capacity 8 (64 slots) moves to the first long-curve level as good.
+	local refund = 0
+	for level = 1, 29 do refund += Upgrades.retiredSpeedPrice(level) end
+	assert(reloaded.progression == 6 and reloaded.levels.Speed == nil and reloaded.gold == goldBefore + refund, "old Speed refunded")
+	assert(Profile.stat(reloaded, "Speed") == Upgrades.swing[6] and Profile.stat(reloaded, "Capacity") >= 64
 		and Upgrades.items.Capacity.values[reloaded.levels.Capacity - 1] < 64, "old gear kept")
 	local packs = Upgrades.items.Capacity.values
 	assert(packs[1] == 8 and packs[2] == 16 and packs[40] == 852, "the smaller pack curve")
@@ -1047,21 +1104,25 @@ do
 		assert(scale > Upgrades.packScale(level - 1) or level > 150, "every level's pack is a little bigger")
 		assert(1.62 * scale <= 2 + 1e-6 and 1.58 * scale <= 2 and 0.80 * scale <= 1, "never bigger than a torso at level " .. level)
 	end
-	assert(Upgrades.price("Power", 6) and not Upgrades.price("Speed", 30) and Upgrades.price("Capacity", 5), "migrated gear upgrades further")
-	-- The 30-level Speed curve: every level about 5% faster (none too small to feel), 0.90 s to 0.20 s,
-	-- and a save on the old 100-level curve keeps at least its speed.
-	local speeds = Upgrades.items.Speed.values
-	assert(#speeds == 30 and speeds[1] == 0.9 and speeds[30] == 0.2)
-	for level = 2, #speeds do
+	assert(Upgrades.price("Power", 6) and Upgrades.price("Capacity", 5), "migrated gear upgrades further")
+	-- Speed comes with the pick: every pick about 11% faster (none too small to feel), 0.90 s with the
+	-- Field Pick, 0.20 s with the Starcaller, faster again with each deep pick.
+	local swing = Upgrades.swing
+	assert(#swing == #Upgrades.pickNames and swing[1] == 0.9 and swing[Upgrades.starcaller] == 0.2 and swing[#swing] < 0.12)
+	for level = 2, #swing do
 		local gain = Upgrades.speedGain(level)
-		assert(gain >= 4 and gain <= 7, "Speed level " .. level .. " is " .. gain .. "% faster")
+		assert(gain >= 10 and gain <= 14, "pick " .. level .. " is " .. gain .. "% faster")
 	end
+	-- A save on the old 100-level Speed curve is moved to the 30-level one and refunded from there.
 	local midway = Profile.new()
 	midway.progression, midway.levels.Speed = 2, 50
 	assert(Profile.valid(midway), "a save on the old Speed curve still loads")
+	local midwayGold = midway.gold
 	local moved = Data.claim({ profile = midway }, "speed-curve", 60).profile
-	local oldSeconds = 0.8 * 50 ^ (-math.log(4) / math.log(100))
-	assert(moved.progression == 5 and Profile.stat(moved, "Speed") <= oldSeconds and speeds[moved.levels.Speed - 1] > oldSeconds, "old Speed 50 keeps its speed")
+	local paid = 0
+	for level = 1, Upgrades.migrateSpeed(50) - 1 do paid += Upgrades.retiredSpeedPrice(level) end
+	assert(moved.progression == 6 and moved.levels.Speed == nil and moved.gold == midwayGold + paid and paid > 0, "old Speed 50 refunded")
+	local speeds = Upgrades.retiredSpeed
 	assert(speeds[Upgrades.migrateSpeed(1)] <= 0.8 and speeds[Upgrades.migrateSpeed(1) - 1] > 0.8, "an old first level keeps its 0.80 s")
 	Profile.recordCut(reloaded, "Sunstone", 5)
 	Profile.recordCut(reloaded, "Voidshard", 600)

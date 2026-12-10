@@ -251,7 +251,7 @@ function Face.new(stage, place, sun)
 	local root = S.group("Working face")
 	local lamps, key = set(root)
 	root:PivotTo(at)
-	local source = script.Parent.CoveCast.Miner
+	local source = require(script.Parent.Sets).get("CoveCast").Miner
 	local rig = Avatar.new(source)
 	local self = setmetatable({
 		stage = stage, root = root, at = at, rig = rig, lamps = lamps, key = key,

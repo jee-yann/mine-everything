@@ -12,6 +12,7 @@ local sheet = require(script.ExposureSheet)
 local W = require(script.Parent.Widgets)
 local Opening = {}
 local hideOtherMiners = require(script.HideOtherMiners)
+local Sets = require(script.Sets)
 
 local function layer(owner, name, order, insets)
 	local gui = Instance.new("ScreenGui")
@@ -219,6 +220,11 @@ function Opening.play(player, net, hud)
 			Run.PreRender:Wait()
 			return not skipped and player.Character == char and root.Parent and camera == workspace.CurrentCamera
 		end
+		-- The sets come from the server now, behind the opening's black (Sets.luau). Skip still works.
+		if not Sets.load(net, 30, function() return skipped end) then
+			if not skipped then error("the film's sets did not arrive") end
+			return
+		end
 		local nightLook
 		local previewFrame = if Run:IsStudio() then workspace:GetAttribute("StarfallPreviewFrame") else nil
 		if typeof(previewFrame) == "number" and previewFrame >= 0 then
@@ -317,6 +323,7 @@ function Opening.play(player, net, hud)
 		film:Destroy()
 	end
 	stage:Destroy()
+	Sets.release(net)
 	if workspace.CurrentCamera == camera then
 		if player.Character == char and h.playable and finished and not remote then
 			camera.CFrame, camera.Focus = h.playable.view, h.playable.focus
